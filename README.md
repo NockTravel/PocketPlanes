@@ -44,6 +44,10 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
 
+### Body proportions
+
+`tier()` in `modular.ts` lays out each body. A prop in the nose gets its own short layout on the Jet age and Modern bodies, with the pilot right behind the engine and a low wing. Early jets are short and deep. Prop planes also weigh less than a jet on the same body.
+
 ### Intakes
 
 Only matter with a jet inside the tail.

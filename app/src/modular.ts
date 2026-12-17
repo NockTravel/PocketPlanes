@@ -58,9 +58,13 @@ interface Tier {
 }
 /** The three bodies. Cockpit, wing and tail positions belong to the body, so they stay put whatever engine goes in. */
 function tier(s: Modular): Tier {
-  const a = s.role === 'aerobatic', L = a ? (s.body === 3 ? 0.84 : 0.91) : 1, g = a ? 0.9 : 1, m = (q: P5): P5 => [q[0] * (s.body === 1 ? 1 : L), q[1] * g, q[2] * g, q[3] * g, q[4]];
+  const a = s.role === 'aerobatic', early = s.body === 2 && !a && s.engine !== 'prop', /* first jets: short and deep */ L = early ? 0.89 : a || s.engine === 'prop' ? (s.body === 3 ? 0.84 : 0.91) : 1, g = early ? 1.14 : a ? 0.9 : 1, m = (q: P5): P5 => [q[0] * (s.body === 1 ? 1 : L), q[1] * g, q[2] * g, q[3] * g, q[4]];
   if (s.body === 1) return { k: a ? 0.82 : 0.92, kp: a ? 0.705 : 0.79, kf: a ? 0.656 : 0.736, cs: 0.8, fw: 1.25, zc: { fwd: 0.4, mid: -0.2, aft: -1.75 + (s.crew === 'two' ? 0.85 : 0) }, nose: 3.25, A: m([1.3, 0.52, 0.52, 0.66, 2.3]), B: m([0.1, 0.54, 0.56, 0.68, 2.4]), C: m([-1.4, 0.5, 0.56, 0.6, 2.3]), D: m([-3.1, 0.47, 0.5, 0.48, 2.1]), zT: a ? -4.6 : -5.1, zShut: a ? -4.9 : -5.7, r0: [0.4, 0.62, 0.4], wz: a ? 1.25 : 1.45, wy: blended(s) ? -0.04 : -0.38 * g, zi: 1.6, zM: -0.5, zG: 1.95, c3: -2.9, can: { front: 1.0, back: 1.2, width: 0.37, height: 0.46, tub: 0.53 } };
-  if (s.body === 2) return { k: 0.88 * L, kp: 0.88 * L, kf: 0.86 * L, cs: 0.9, fw: 4.1 * L, zc: { fwd: 2.95 * L, mid: 1.85 * L, aft: 0.25 * L }, nose: 5.7 * L, A: m([3.3, 0.55, 0.53, 0.58, 2.1]), B: m([1.6, 0.62, 0.61, 0.64, 2.2]), C: m([-0.4, 0.67, 0.65, 0.65, 2.2]), D: m([-2.9, 0.64, 0.62, 0.62, 2.1]), zT: -5.3 * L, zShut: -5.8 * L, r0: [0.42, 0.64, 0.42], wz: 1.9 * L, wy: -0.04, zi: 2.05 * L, zM: -1.15 * L, zG: 2.9 * L, c3: -2.45 * L, can: { front: 1.15, back: 1.35, width: 0.4, height: 0.48, tub: 0.55 } };
+  if (s.engine === 'prop' && (s.loc === 'nose' || s.loc === 'pushpull')) { // an engine in the nose wants a short plane around it: pilot right behind, low wing under the seat, long slim tail
+    const n = s.body === 3, q = (a ? 0.9 : 1) * (n ? 1 : 0.96), e = (x: P5): P5 => [x[0] * q, x[1] * g, x[2] * g, x[3] * g, x[4]];
+    return { k: 0.84 * q, kp: (n ? 1.04 : 1) * q, kf: 0.84 * q, cs: 0.85, fw: 2.5 * q, zc: { fwd: 1.2 * q, mid: 0.75 * q, aft: -0.25 * q }, nose: 4.6 * q, A: e([1.5, 0.52, 0.55, 0.66, 2.2]), B: e([0.2, 0.55, 0.58, 0.68, 2.3]), C: e([-1.3, 0.53, 0.55, 0.6, 2.3]), D: e([-3.2, 0.42, 0.44, 0.44, 2.1]), zT: -5.4 * q, zShut: -5.9 * q, r0: n ? [0.3, 0.3, 0.3] : [0.42, 0.62, 0.42], wz: 1.85 * q, wy: blended(s) ? -0.04 : -0.36 * g, zi: 1.6, zM: -0.4 * q, zG: 2.25 * q, c3: -2.6 * q, can: { front: 1.2, back: 1.45, width: 0.4, height: 0.52, tub: 0.55 } };
+  }
+  if (s.body === 2) return { k: 0.88 * L, kp: early ? 0.86 : 0.88 * L, kf: early ? 0.8 : 0.86 * L, cs: early ? 0.98 : 0.9, fw: 4.1 * L, zc: { fwd: 2.95 * L, mid: 1.85 * L, aft: 0.25 * L }, nose: 5.7 * L, A: m([3.3, 0.55, 0.53, 0.58, 2.1]), B: m([1.6, 0.62, 0.61, 0.64, 2.2]), C: m([-0.4, 0.67, 0.65, 0.65, 2.2]), D: m([-2.9, 0.64, 0.62, 0.62, 2.1]), zT: -5.3 * L, zShut: -5.8 * L, r0: [0.42, 0.64, 0.42], wz: 1.9 * L, wy: -0.04, zi: 2.05 * L, zM: -1.15 * L, zG: 2.9 * L, c3: -2.45 * L, can: { front: 1.15, back: 1.35, width: 0.4, height: 0.48, tub: 0.55 } };
   return { k: L, kp: L, kf: L, cs: 1, fw: 5.75 * L, zc: { fwd: 4.35 * L, mid: 2.9 * L, aft: 0.95 * L }, nose: 7.0 * L, A: m([4.35, 0.57, 0.54, 0.62, 2.1]), B: m([2.4, 0.66, 0.64, 0.68, 2.3]), C: m([-0.4, 0.8, 0.7, 0.7, 2.3]), D: m([-3.2, 0.8, 0.68, 0.68, 2.2]), zT: -6.3 * L, zShut: -6.7 * L, r0: [0.44, 0.66, 0.46], wz: 2.1 * L, wy: s.stealth || blended(s) ? 0.02 : 0.2, zi: 2.5 * L, zM: -1.75 * L, zG: 3.7 * L, c3: -2.7 * L, can: { front: 1.3, back: 1.45, width: 0.43, height: s.stealth ? 0.42 : 0.5, tub: 0.56 } };
 }
 
@@ -72,12 +76,12 @@ function frame(s: Modular): Frame {
   const zc = T.zc[s.seat], zT = (inT || push ? T.zT : T.zShut) - sc * 0.6 * k + (s.fins === 'none' ? (push ? 0.8 : 1.9) : s.fins === 'tailless' ? 0.6 : 0) * k, intake = s.intake === 'nose' && inT && !ne;
   { // Set the wing back. With a tailplane it stops just ahead of it; with no tailplane it runs back to the end of the body, and the body itself is shorter.
     const te = T.wz - { straight: 2.9, biplane: 2.35, swept: 3.35, delta: 5.85, cropped: 5.1, forward: 4, swing: 4.4, diamond: 6.05, lambda: 7.05 }[s.wing] * T.kp, bare = s.fins === 'none' || s.fins === 'tailless', wb = s.body === 1;
-    const stabLE = wb ? zT + (inT || push ? 1.6 : 1.95) - 0.45 * T.kf : zT + (inT || push ? 2.75 : 2.5) * k - T.kf, want = wb ? 0.3 : blended(s) ? 0.4 : s.wing === 'swing' ? 0.5 : s.body === 2 ? 0.55 : s.wing === 'forward' ? 1.3 : s.wing === 'swept' || s.wing === 'straight' ? 0.85 : 0.7;
+    const stabLE = wb ? zT + (inT || push ? 1.6 : 1.95) - 0.45 * T.kf : zT + (inT || push ? 2.75 : 2.5) * k - T.kf, want = wb ? 0.3 : ne ? 0.2 : blended(s) ? 0.4 : s.wing === 'swing' ? 0.5 : s.body === 2 ? 0.55 : s.wing === 'forward' ? 1.3 : s.wing === 'swept' || s.wing === 'straight' ? 0.85 : 0.7;
     const back = s.fins === 'none' ? (push ? clamp(te - zT - 0.35 * k, 0, 1.6 * k) : clamp(te - zT + 0.8 * k, 0.8 * k, 2.1 * k)) : bare ? clamp(te - zT - 0.5 * k, 0.6 * k, 1.9 * k) : s.fins === 'vtail' || s.fins === 'ttail' ? want : Math.min(want, Math.max(0.1, te - stabLE - 0.15 * k));
     T.wz -= back; T.zM -= back * 0.55; T.back = back;
   }
   const rr = [0.3, 0.34, 0.42, 0.47][s.radar] * (f ? 1.05 : 1) * (0.5 + cs / 2), rl = [1.2, 1.35, 1.75, 1.95][s.radar] * (0.3 + 0.7 * k);
-  const slimNose = ne && s.body === 3, len = slimNose ? 2.5 : [1.8, 1.35, 2.1][s.stage - 1], r0 = slimNose ? 0.3 : T.r0[s.stage - 1]; // the modern body only takes turboprops, behind a long tapered nose
+  const slimNose = ne && s.body === 3, len = slimNose ? 2.15 * (aero ? 0.92 : 1) : [1.8, 1.35, 2.1][s.stage - 1], r0 = slimNose ? 0.3 : T.r0[s.stage - 1]; // the modern body only takes turboprops, behind a long tapered nose
   const tip = intake ? T.nose - 0.35 * k + sc * 0.5 + (s.seat === 'fwd' ? 0.25 : 0) : Math.max(T.nose + sc * 0.7 * k + (two && !T.zM ? 0 : 0), zc + T.can.front + 0.16 + rl + (s.radar === 3 ? 0.3 : 0.12));
   const zN = ne ? T.fw + len : intake ? tip - 1.1 * k : tip;
   const re = twin || stack ? 0.47 * wd * cs : ({ prop: 0.2, turbofan: 0.6, turbojet: 0.48, afterburner: 0.54, vector: 0.56, ramjet: 0.6 }[s.engine] + (jetT ? s.stage * 0.015 : 0)) * wd * (push ? 1 : cs);
@@ -415,7 +419,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
   const L2 = aero ? 0.91 : 1;
   if (s.canards) for (const sd of [1, -1] as const) {
-    const z = F.wb ? 2.0 : s.body === 2 ? (s.seat === 'fwd' ? 2.35 : 3.3) * L2 : (s.seat === 'fwd' ? 3.1 : 3.9) * F.k, cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < F.T.zi + 0.4 ? body.at(z).w + 0.5 * F.T.cs : body.at(z).w * 0.8, y = F.wb ? 0.18 : 0.3;
+    const z = F.wb ? 2.0 : F.ne ? 1.9 : s.body === 2 ? (s.seat === 'fwd' ? 2.35 : 3.3) * L2 : (s.seat === 'fwd' ? 3.1 : 3.9) * F.k, cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < F.T.zi + 0.4 ? body.at(z).w + 0.5 * F.T.cs : body.at(z).w * 0.8, y = F.wb ? 0.18 : 0.3;
     const w = new Wing([{ x: x0, y, z, ch: 1.35 * K, th: 0.1 }, { x: x0 + 1.45 * K, y: y + 0.12, z: z - 1.05 * K, ch: 0.5 * K, th: 0.04 }], sd, { round: 0.2, ur: 0.95 }), n = mk('Canard ' + sd, 'aero', V(sd * 1.5, 0.3, 1.0), w.mid(0, 0.5));
     n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'canard', side: sd });
   }
@@ -575,7 +579,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     contact = [V(0, yA, zM), V(0, yW - 0.32, zW - 0.05)];
   } else {
     const gy = Math.min(low - 0.4 - bayOpen, minB - 0.72, push ? -propR - 0.3 : 0, F.ne ? -propR - 0.22 : 0, s.loc === 'wing' && s.engine === 'prop' ? -1.5 : 0);
-    const zM = F.T.zM, zNs = Math.min(s.body === 3 ? zc + 0.15 : 99, F.T.zG, F.ne ? F.fw - 0.25 : 99, front - 0.25), chin = duct.find((d) => Math.abs(d.at(0).x) < 0.1 && d.at(0).y < 0), yN = chin && zNs < chin.z0 ? chin.at(zNs).y - chin.at(zNs).b : F.belly(zNs), zNg = chin ? Math.min(zNs, chin.z0 - 0.7) : zNs;
+    const zM = F.T.zM, zNs = Math.min(s.body === 3 && !F.ne ? zc + 0.15 : 99, F.T.zG, F.ne ? F.fw - 0.25 : 99, front - 0.25), chin = duct.find((d) => Math.abs(d.at(0).x) < 0.1 && d.at(0).y < 0), yN = chin && zNs < chin.z0 ? chin.at(zNs).y - chin.at(zNs).b : F.belly(zNs), zNg = chin ? Math.min(zNs, chin.z0 - 0.7) : zNs;
     const yTopN = chin ? chin.at(zNg).y - chin.at(zNg).b : yN, xm = Math.max(F.bw * 0.9, (F.wb ? 1.2 : 1.15) * k), topM = Math.min(wings[0].at(clamp(wings[0].u(xm)), 0.6).y, -0.05);
     gn('Nose gear', V(0, yTopN, zNg), V(-1, 0, 0), leg({ top: V(0, yTopN + 0.15, zNg), axle: V(0, gy + 0.23, zNg - 0.08), r: 0.23, w: 0.13, twin: naval || (s.body === 3 && !aero), door: 1, light: true, steer: true, heavy: naval ? 1.15 : 0.85 }));
     if (naval) { const n = nodes[nodes.length - 1]; n.s('lampW', bar(V(0, gy + 0.34, zNg + 0.02), V(0, gy + 0.16, zNg + 0.62), 0.03, 8)); n.s('red', bar(V(0, gy + 0.2, zNg + 0.5), V(0, gy + 0.15, zNg + 0.64), 0.04, 8)); } // launch bar

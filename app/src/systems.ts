@@ -24,13 +24,13 @@ export function analyse(raw: Modular, stores: StoreKey[], wingKg: number, /** in
 
   // ---- thrust (kN) and weight (t)
   const size = jet ? by(s, [0.5, 0.75, 1]) : 1;
-  const gross = { prop: [11, 16, 21], turbofan: [40, 50, 62], turbojet: [44, 53, 62], afterburner: [78, 96, 118], vector: [104, 122, 140], ramjet: [126, 148, 172] }[s.engine][g] * count * size * (aero && jet ? 0.8 : 1);
+  const gross = { prop: s.body === 3 ? [18, 23, 28] : [11, 16, 21], turbofan: [40, 50, 62], turbojet: [44, 53, 62], afterburner: [78, 96, 118], vector: [104, 122, 140], ramjet: [126, 148, 172] }[s.engine][g] * count * size * (aero && jet ? 0.8 : 1);
   const engine = { prop: [0.75, 1.0, 0.8], turbofan: [0.9, 1.05, 1.25], turbojet: [1.0, 1.1, 1.25], afterburner: [1.3, 1.5, 1.7], vector: [1.6, 1.8, 2.0], ramjet: [1.9, 2.1, 2.4] }[s.engine][g] * count * (jet ? by(s, [0.65, 0.82, 1]) : 1);
-  const wingT = { straight: 0.6, biplane: 0.75, swept: 0.9, delta: 1.1, cropped: 1.15, forward: 1.25, swing: 1.9, diamond: 1.3, lambda: 1.45 }[s.wing] * by(s, [0.55, 0.82, 1]) * (aero ? 0.75 : 1) * (boom ? 1.25 : 1);
+  const wingT = { straight: 0.6, biplane: 0.75, swept: 0.9, delta: 1.1, cropped: 1.15, forward: 1.25, swing: 1.9, diamond: 1.3, lambda: 1.45 }[s.wing] * by(s, jet ? [0.55, 0.82, 1] : [0.55, 0.6, 0.65]) * (aero ? 0.75 : 1) * (boom ? 1.25 : 1);
   // two ducts feed more air than one, but they are twice the metal and run where fuel would go
   const ducts = jet && tail && (s.intake === 'cheek' || s.intake === 'shoulder'), kit = (ducts ? 0.28 : 0) * by(s, [0.5, 0.75, 1]) + (s.crew === 'two' ? 0.35 : s.crew === 'computer' ? 0.16 : 0) + (s.armour ? 0.85 : 0) + (s.flares ? 0.1 : 0) + (s.jammer ? 0.12 : 0) + (s.turret ? 0.12 : 0) + [0, 0.12, 0.34, 0.42][s.radar] + (s.stealth ? 0.7 : 0) + (s.supercruise ? 0.25 : 0) + { none: 0, mg: 0.08, cannon: 0.22, rotary: 0.3 }[s.gun] + (s.canards ? 0.1 : 0) + (s.ventral ? 0.05 : 0) + (s.probe ? 0.06 : 0) + by(s, [0.55, 0.8, 1]) * (s.ops === 'carrier' ? 0.35 : s.ops === 'vertical' ? 0.85 : 0);
-  const fuelFull = by(s, [0.5, 1.4, 2.4]) * (aero ? 0.6 : 1) * (boom ? 1.9 : two ? 1.35 : 1) * (s.ops === 'vertical' ? 0.8 : 1) * (ducts ? 0.9 : 1), fuel = fuelFull * s.fuel, tanks = stores.filter((k) => k === 'tank').length;
-  const load = stores.reduce((n, k) => n + STORE_KG[k], 0) / 1000 + (s.smoke && aero ? 0.09 : 0), mass = by(s, [1.1, 2.1, 3.1]) * (aero ? 0.65 : 1) * (boom ? 1.7 : two ? 1.1 : 1) + engine + wingT + kit + fuel + load - tanks * 0.75 * (1 - s.fuel);
+  const fuelFull = by(s, jet ? [0.5, 1.4, 2.4] : [0.5, 0.6, 0.7]) * (aero ? 0.6 : 1) * (boom ? 1.9 : two ? 1.35 : 1) * (s.ops === 'vertical' ? 0.8 : 1) * (ducts ? 0.9 : 1), fuel = fuelFull * s.fuel, tanks = stores.filter((k) => k === 'tank').length;
+  const load = stores.reduce((n, k) => n + STORE_KG[k], 0) / 1000 + (s.smoke && aero ? 0.09 : 0), mass = by(s, jet ? [1.1, 2.1, 3.1] : [1.1, 1.35, 1.6]) * (aero ? 0.65 : 1) * (boom ? 1.7 : two ? 1.1 : 1) + engine + wingT + kit + fuel + load - tanks * 0.75 * (1 - s.fuel);
 
   // ---- airflow
   const want = !jet || pods ? 0 : ({ turbofan: 1.08, turbojet: 0.8, afterburner: 1.0, vector: 1.0, ramjet: 1.15 } as Record<string, number>)[s.engine] + g * 0.04;
@@ -43,11 +43,11 @@ export function analyse(raw: Modular, stores: StoreKey[], wingKg: number, /** in
   const heatSeconds = heat > 1.02 ? Math.min(600, 18 / Math.pow(heat - 1, 1.1)) : Infinity;
 
   // ---- wings: strength, and the speed they can take
-  const sweep = s.wing === 'swing' ? s.sweep : 0, strength = { straight: 3.2, biplane: 3.7, swept: 3.7, delta: 5.6, cropped: 5.6, forward: 3.4, swing: 4.3, diamond: 5.6, lambda: 5.2 }[s.wing] * by(s, [0.62, 0.85, 1.12]) * (aero ? 1.25 : 1) * (boom ? 1.5 : 1);
+  const sweep = s.wing === 'swing' ? s.sweep : 0, strength = { straight: 3.2, biplane: 3.7, swept: 3.7, delta: 5.6, cropped: 5.6, forward: 3.4, swing: 4.3, diamond: 5.6, lambda: 5.2 }[s.wing] * by(s, jet ? [0.62, 0.85, 1.12] : [0.62, 0.7, 0.8]) * (aero ? 1.25 : 1) * (boom ? 1.5 : 1);
   const hung = wingKg / 1000 + (s.loc === 'wing' ? engine * 0.3 : 0), wing = (0.13 * mass + hung) / strength, gMax = by(s, [7, 8, 9]) + (aero ? 2 : 0), gLimit = Math.max(1.5, gMax * Math.min(1, 0.85 / wing));
   const wingV = s.wing === 'swing' ? lerp(1000, 2600, sweep) : { straight: 930, biplane: 560, swept: 1400, delta: 2700, cropped: 2600, forward: 1750, diamond: 2800, lambda: 2700 }[s.wing], bodyV = by(s, [980, 1800, 4000]), speedLimit = Math.min(wingV, bodyV);
   const cap = { prop: [520, 640, 760], turbofan: [880, 940, 990], turbojet: [1020, 1130, 1260], afterburner: [1750, 2050, 2350], vector: [2000, 2200, 2350], ramjet: [2900, 3300, 3700] }[s.engine][g], drag = s.stealth ? 0.4 * Math.sign(stores.length) : stores.reduce((n, k) => n + STORE_DRAG[k], 0);
-  const engineSpeed = cap * by(s, [jet ? 0.84 : 1, 0.94, jet ? 1 : 0.86]) * (s.wing === 'biplane' ? 0.76 : s.wing === 'straight' && cap > 1100 ? 0.9 : 1) * (aero ? 0.9 : 1) * (pods ? (jet ? 0.92 : 1.02) : boom ? 1.04 : s.loc === 'pushpull' ? 1.14 : s.loc === 'stack' ? 1.04 : 1) * (s.supercruise ? 1.08 : 1) * (s.armour ? 0.96 : 1) * (1 - Math.min(0.42, drag * 0.0105)) * Math.min(1, 0.72 + tw * 0.36) / Math.max(1, Math.sqrt(air));
+  const engineSpeed = cap * by(s, [jet ? 0.84 : 1, jet ? 0.94 : 1, 1]) * (s.wing === 'biplane' ? 0.76 : s.wing === 'straight' && cap > 1100 ? 0.9 : 1) * (aero ? 0.9 : 1) * (pods ? (jet ? 0.92 : 1.02) : boom ? 1.04 : s.loc === 'pushpull' ? 1.14 : s.loc === 'stack' ? 1.04 : 1) * (s.supercruise ? 1.08 : 1) * (s.armour ? 0.96 : 1) * (1 - Math.min(0.42, drag * 0.0105)) * Math.min(1, 0.72 + tw * 0.36) / Math.max(1, Math.sqrt(air));
   const speed = Math.min(engineSpeed, speedLimit);
 
   // ---- balance

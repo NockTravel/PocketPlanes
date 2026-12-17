@@ -20,7 +20,7 @@ export const ONE: StoreKey[] = ['jammer', 'pod'];
 const podded = (s: Modular) => s.loc === 'wing';
 export function points(s: Modular): Point[] {
   if (s.role === 'aerobatic') return [];
-  const b = s.body - 1, out: Point[] = [], add = (id: Slot, name: string, limit: number, o = true, wing = false) => out.push({ id, name, limit, out: o, wing });
+  const b = s.engine === 'prop' ? Math.min(1, s.body - 1) : s.body - 1, /* prop planes are smaller, whatever the body */ out: Point[] = [], add = (id: Slot, name: string, limit: number, o = true, wing = false) => out.push({ id, name, limit, out: o, wing });
   const pair = (id: Pair, name: string, limit: number, o = true, wing = false) => { for (const [q, side] of [['L', 'left'], ['R', 'right']] as const) { const t = name.replace('*', side); add(`${id}${q}`, t[0].toUpperCase() + t.slice(1), limit, o, wing); } };
   if (s.stealth) { pair('big', '* large bay', 1000, false); pair('small', '* small bay', 130, false); }
   else if (s.loc === 'boom') { add('mid', 'Between the bodies', [1500, 2000, 2400][b]); pair('belly', '* body', [1000, 1200, 1600][b]); }
