@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-// One self-contained index.html, so the build runs offline and uploads as a single file.
-export default defineConfig({ base: './', plugins: [viteSingleFile({ removeViteModuleLoader: true })], build: { target: 'es2022', cssMinify: false, // the minifier writes an invalid font shorthand for font-stretch
-   assetsInlineLimit: 1e8, chunkSizeWarningLimit: 4000 } });
+// Source lives in app/. The build writes one self-contained index.html at the repo root, which is what GitHub Pages serves.
+export default defineConfig({
+  root: 'app', base: './', plugins: [viteSingleFile({ removeViteModuleLoader: true })],
+  // cssMinify off: the minifier writes an invalid font shorthand for font-stretch
+  build: { outDir: '..', emptyOutDir: false, target: 'es2022', cssMinify: false, assetsInlineLimit: 1e8, chunkSizeWarningLimit: 4000 },
+});

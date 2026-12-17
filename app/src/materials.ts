@@ -176,6 +176,7 @@ export const LIVERIES: Record<string, Livery> = {
   metal: L('Bare metal', 5, [0xc9cdd0, 0xb7bcc0, 0xc4311f, 0xe9b41a], 0.3, 0.5, 'd', 'badge', 0.96),
   proto: L('Prototype', 8, [0xa9ac55, 0x8d969c, 0xb9bec1, 0x5a6b62], 0.6, 0.5),
   ram: L('Night coat', 6, [0x2c3137, 0x343a41, 0x454c54, 0x24282d], 0.48, 0.35, 'n', 'badgeLow', 0.25),
+  pale: L('Pale coat', 6, [0x7f888f, 0x8b949b, 0x6b747b, 0x727b83], 0.46, 0.3, 'd', 'badgeLow', 0.2),
   sunburst: L('Sunburst', 3, [0xf1efe8, 0xd32f1f, 0x163a6b, 0xf3b41f], 0.2, 0.12, 'd'),
   lorikeet: L('Lorikeet', 4, [0x0f7f4f, 0xf2c318, 0xe4491c, 0x1c4fa3], 0.2, 0.12, 'n'),
   galah: L('Galah', 3, [0xd9d8d6, 0xe0607c, 0x6e747c, 0xf2a0b0], 0.22, 0.15, 'd'),
@@ -188,7 +189,7 @@ export const LIVERIES: Record<string, Livery> = {
 for (const k of ['sunburst', 'metal', 'galah']) LIVERIES[k].fin = 'n'; // light numbers on a dark fin
 
 const GLSL = /* glsl */ `
-uniform sampler2D uPanel; uniform int uPat; uniform vec3 uC0,uC1,uC2,uC3; uniform float uDirt,uZN,uZT,uSpan,uPulse;
+uniform sampler2D uPanel; uniform int uPat; uniform vec3 uC0,uC1,uC2,uC3; uniform float uDirt,uZN,uZT,uSpan,uHot;
 varying vec3 vP; varying vec3 vNo; varying vec2 vPU;
 float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -268,7 +269,7 @@ export class Kit {
     });
     const u = {
       uPanel: { value: this.panel }, uPat: { value: lv.pat }, uC0: { value: c[0] }, uC1: { value: c[1] }, uC2: { value: c[2] }, uC3: { value: c[3] },
-      uDirt: { value: lv.dirt }, uZN: { value: zN }, uZT: { value: zT }, uSpan: { value: bodyW }, uPulse: { value: 0 },
+      uDirt: { value: lv.dirt }, uZN: { value: zN }, uZT: { value: zT }, uSpan: { value: bodyW }, uHot: { value: 0 },
     };
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
@@ -284,10 +285,10 @@ export class Kit {
           diffuseColor.rgb=lc;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness+(grime-.45)*.35*uDirt+seam*.2+(pn.g-.5)*.18,.05,1.);')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=metalness*(1.-soot*.6);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vec3(1.,.42,.12)*uPulse;');
+        .replace('#include <emissivemap_fragment>', 'float hz=smoothstep(uZT+2.1,uZT-.1,vP.z)*(1.-smoothstep(.55,.95,length(vP.xy)))*(1.-.5*seam)*(.7+.6*grime); totalEmissiveRadiance+=mix(vec3(.45,.02,.0),vec3(1.15,.26,.03),hz*uHot)*pow(hz,1.8)*uHot;');
     };
     m.customProgramCacheKey = () => 'pp-paint';
-    m.userData.u = u;
+    Object.defineProperty(m.userData, 'u', { value: u, enumerable: false }); // hidden from clone(), which would serialise the textures
     return m;
   }
 }

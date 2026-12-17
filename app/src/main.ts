@@ -1,0 +1,193 @@
+// Page wiring: fleet strip, upgrade zones, performance readout.
+import '@fontsource/saira-stencil-one/latin-400.css';
+import './fonts.css';
+import { LIVERIES } from './materials';
+import { normalise, type Modular } from './modular';
+import { normaliseDelivery, type Delivery } from './delivery';
+import { change, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
+import { analyse, type Report, type Tab } from './systems';
+import { BODIES, CLEAN, ENGINES, FINS, FLEET, INTAKES, WINGS, deliveryStats, type Klass, type Spec } from './specs';
+import { Viewer } from './viewer';
+import type { Zone } from './parts';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const KEY = 'pocket-planes-1';
+const TABS: Record<Klass, [Tab, string][]> = {
+  combat: [['engine', 'Engine'], ['aero', 'Shape'], ['weapons', 'Weapons'], ['defence', 'Defences'], ['radar', 'Radar'], ['special', 'Special'], ['paint', 'Paint']],
+  aerobatic: [['engine', 'Engine'], ['aero', 'Shape'], ['show', 'Display kit'], ['special', 'Crew'], ['paint', 'Paint']],
+  delivery: [['engine', 'Engine'], ['cargo', 'Hold'], ['gear', 'Undercarriage'], ['paint', 'Paint']],
+};
+const state = { id: 'larrikin', tab: 'engine' as Tab, specs: {} as Record<string, Spec> };
+try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); for (const p of FLEET) if (s.specs?.[p.id]?.kind === p.spec.kind) state.specs[p.id] = { ...p.spec, ...s.specs[p.id] } as Spec; if (FLEET.some((p) => p.id === s.id)) state.id = s.id; } catch { /* storage may be blocked */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ id: state.id, specs: state.specs })); } catch { /* fine without it */ } };
+const preset = () => FLEET.find((p) => p.id === state.id)!;
+const spec = (): Spec => state.specs[state.id] ?? preset().spec;
+
+let view: Viewer;
+const wait = (p: number, t?: string) => { $('wait').style.setProperty('--p', p + '%'); if (t) $('waitText').textContent = t; return new Promise((r) => setTimeout(r, 16)); };
+
+// ---------------------------------------------------------------- option widgets
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const chips = (k: string, cur: unknown, list: [unknown, string, string?][]) => `<div class="ch">${list.map(([v, n, off]) => `<button data-k="${k}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${v === cur}" ${off ? `disabled title="${esc(off)}"` : ''}>${n}</button>`).join('')}</div>`;
+const flag = (s: any, list: [string, string][]) => `<div class="ch">${list.map(([k, n]) => { const l = !s[k] && lockText(s, k, true); return `<button data-k="${k}" data-v="${!s[k]}" aria-pressed="${!!s[k]}" ${l ? `class="lock" title="Needs ${esc(l)}"` : ''}>${n}</button>`; }).join('')}</div>`;
+/** What an option still needs, in words. Empty when it fits now. */
+const lockText = (s: any, k: string, v: unknown) => (s.kind === 'modular' ? missing(s, k as keyof Modular, v).map((n) => n.say).join(' and ') : '');
+/** Chips for the modular plane: locked ones stay tappable and bring what they need. */
+const pick1 = (s: Modular, k: keyof Modular, list: [unknown, string][]) => `<div class="ch">${list.map(([v, n]) => { const l = v !== s[k] && lockText(s, k, v); return `<button data-k="${k}" data-v="${esc(JSON.stringify(v))}" aria-pressed="${v === s[k]}" ${l ? `class="lock" title="Needs ${esc(l)}"` : ''}>${n}</button>`; }).join('')}</div>`;
+const needs = (s: Modular, k: keyof Modular, list: [unknown, string][]) => list.map(([v, n]) => { const l = v !== s[k] && lockText(s, k, v); return l ? `${n} needs ${l}.` : ''; }).filter(Boolean).join(' ');
+const grp = (t: string, b: string, note = '') => `<div class="grp"><h2>${t}</h2>${b}${note ? `<p>${note}</p>` : ''}</div>`;
+const count = (k: string, v: number, min: number, max: number) => `<div class="step"><button data-k="${k}" data-v="${Math.max(min, v - 2)}" aria-label="Fewer">&minus;</button><output>${v}</output><button data-k="${k}" data-v="${Math.min(max, v + 2)}" aria-label="More">+</button></div>`;
+const MK: [number, string][] = [[1, 'Mk I'], [2, 'Mk II'], [3, 'Mk III']];
+const paints = (s: Spec) => grp('Paint', `<div class="paint">${Object.entries(LIVERIES).map(([k, l]) => `<button data-k="livery" data-v="&quot;${k}&quot;" aria-pressed="${s.livery === k}"><span class="sw">${l.sw.map((c) => `<i style="background:${c}"></i>`).join('')}</span>${l.name}</button>`).join('')}</div>`);
+
+const LAYOUT: Record<string, string> = { tail1: 'Sits behind the pilot.', tail2: 'Set closer or wider apart to suit the body and wing.', stack: 'One above the other: slim from the front, tall from the side, and hot.', wing: 'Runs cool and leaves the nose free, but rolls slower.', dorsal: 'High and clear of the dirt. Good for rough strips.', boom: 'Two bodies share a centre wing. Carries a lot, rolls slowly. The second pilot can aim guided bombs.', pushpull: 'One pulls, one pushes. Two engines with the drag of one.' };
+function options(raw: Spec, tab: Tab): string {
+  if (tab === 'paint') return paints(raw) + grp('Start again', `<div class="ch"><button id="reset">Reset ${preset().name}</button></div>`);
+  if (raw.kind === 'delivery') {
+    const s = normaliseDelivery(raw), big = s.frame === 'hauler' || s.frame === 'freighter';
+    if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.'); }
+    if (tab === 'cargo') return grp('Hold size', chips('hold', s.hold, [[1, 'Standard'], [2, big ? 'Upper hold' : 'Belly pod'], [3, 'Stretched, both']]), 'A bigger hold carries more but costs speed and runway.');
+    return grp('Undercarriage', chips('gear', s.gear, [['wheels', 'Wheels'], ['tundra', 'Tundra tyres', s.frame === 'freighter' ? 'Too heavy for tundra tyres' : ''], ['floats', 'Floats', big ? 'Small planes only' : ''], ['skis', 'Skis', big ? 'Small planes only' : '']]), big ? 'Floats and skis only fit the two smaller planes.' : 'Tundra tyres take off shorter. Floats open water stops.');
+  }
+  const s = normalise(raw), jet = s.engine !== 'prop', aero = s.role === 'aerobatic', inside = jet && inTail(s);
+  if (tab === 'engine') {
+    const e = ENGINES.find((q) => q.id === s.engine)!, kn = [14, 38, 46, 70, 84, 100];
+    return grp('Engine', `<div class="lad">${ENGINES.map((q, i) => { const l = q.id !== s.engine && lockText(s, 'engine', q.id); return `<button data-k="engine" data-v="&quot;${q.id}&quot;" aria-pressed="${q.id === s.engine}" ${l ? `class="lock" title="Needs ${l}"` : ''}>${q.name}<span class="bar" style="--w:${kn[i]}"></span></button>`; }).join('')}</div>`, needs(s, 'engine', [['vector', 'Vectoring']]))
+      + grp('Stage', chips('stage', s.stage, MK), e.stages[s.stage - 1]) + grp('How many', `<div class="ch"><button data-k="twin" data-v="false" aria-pressed="${!isTwin(s)}">One</button><button data-k="twin" data-v="true" aria-pressed="${isTwin(s)}">Two</button></div>`, isTwin(s) ? 'More thrust and a spare if one is hit, but heavier, thirstier and easier to see.' : '')
+      + grp('Layout', chips('loc', s.loc, layouts(s)), LAYOUT[s.loc] ?? '')
+      + grp('Intake position', pick1(inside ? s : { ...s, intake: '' as never }, 'intake', INTAKES), inside ? '' : 'Intakes only matter with a jet inside the tail. Picking one fits that too.');
+  }
+  if (tab === 'aero') return grp('Body', chips('body', s.body, BODIES.map(([v, n]) => [v, n])), BODIES[s.body - 1][2] + ' Every engine, wing and weapon fits every body.')
+    + grp('Wings', chips('wing', s.wing, WINGS)) + (s.wing === 'swing' ? grp('Wing sweep', `<input id="sweep" type="range" min="0" max="1" step="0.01" value="${s.sweep}" aria-label="Wing sweep" style="width:100%">`, 'Forward turns tighter. Back goes faster.') : '')
+    + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, needs(s, 'fins', FINS))
+    + grp('Pilot seat', chips('seat', s.seat, [['fwd', 'Forward'], ['mid', 'Middle'], ['aft', 'Aft']]), 'Moves the balance forward or back.');
+  if (tab === 'weapons') {
+    const ac = view.ac!, full = ac.dropped > 0, where = s.stealth ? 'in the internal bay' : 'on hardpoints', ms: [unknown, string][] = [['none', 'None'], ['heat', 'Heat seeker'], ['radar', 'Radar guided'], ['long', 'Long range']], bs: [unknown, string][] = [['none', 'None'], ['iron', 'Iron'], ['guided', 'Laser guided'], ['glide', 'Glide'], ['rockets', 'Rocket pods']];
+    return grp('Guns', chips('gun', s.gun, [['none', 'None'], ['mg', 'Twin machine guns'], ['cannon', 'Cannons'], ['rotary', 'Rotary cannon']]))
+      + grp('Missiles', pick1(s, 'missile', ms) + (s.missile === 'none' ? '' : `<div class="row">${count('missiles', s.missiles, 2, 12)}</div>`), needs(s, 'missile', ms))
+      + grp('Bombs', pick1(s, 'bomb', bs) + (s.bomb === 'none' ? '' : `<div class="row">${count('bombs', s.bombs, 2, 12)}</div>`), needs(s, 'bomb', bs))
+      + grp('Fuel', flag(s, [['tanks', 'Drop tanks']]), `${ac.hard.used} of ${ac.hard.max} stations used ${where}.${full ? ` No room for ${ac.dropped} more.` : ''}`);
+  }
+  if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['jammer', 'Radar jammer'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The jammer takes a station and, like the turret, needs electricity.');
+  if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' Bigger radars need more electricity.');
+  if (tab === 'show') return grp('Display kit', flag(s, [['smoke', 'Smoke pods']]), 'Press Engine to see the smoke.');
+  return grp('Second seat', chips('crew', s.crew, [['solo', 'Pilot only'], ['two', aero ? 'Passenger' : 'RIO / WSO'], ['computer', 'Flight computer']]), s.crew === 'computer' ? 'Tames a tail-heavy or forward-swept plane and aims laser-guided bombs.' : s.crew === 'two' ? 'Aims laser-guided bombs. Heavier than the computer.' : 'On your own you can only drop unguided bombs.')
+    + (aero ? '' : grp('Airframe', flag(s, [['stealth', 'Stealth'], ['supercruise', 'Supercruise']]), [needs(s, 'stealth', [[true, 'Stealth']]), needs(s, 'supercruise', [[true, 'Supercruise']])].filter(Boolean).join(' ') || 'Stealth moves weapons inside. Supercruise burns less fuel at speed.'));
+}
+
+const more = () => `<button id="more" aria-expanded="${$('stats').classList.contains('open')}">${$('stats').classList.contains('open') ? 'Less' : 'Stats'}</button>`;
+const fmt = (n: number, d = 0) => n.toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: d });
+let report: Report | null = null;
+const row = (n: string, v: number, clean: number, max: number, u: string, d = 0) => `<div class="s"><span>${n}</span><div class="t"><u style="width:${Math.min(100, (Math.max(v, clean) / max) * 100)}%"></u><i style="width:${Math.min(100, (Math.min(v, clean) / max) * 100)}%"></i></div><em>${fmt(v, d)} ${u}</em></div>`;
+function stats() {
+  const s = spec(), ac = view.ac!;
+  if (s.kind === 'delivery') {
+    const a = deliveryStats(s); report = null; view.strain = { droop: 0, hot: 0 };
+    $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span>${more()}</div>` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
+    return;
+  }
+  const a = (report = analyse(s, ac.stores, ac.wingKg)), c = analyse({ ...s, ...CLEAN } as Modular, ac.stores.filter((k) => k === 'radarpod' || k === 'jammer'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
+  view.strain = { droop: Math.min(1, Math.max(0, (a.wing - 0.7) * 1.5)), hot: isJet(s) && inTail(s) ? Math.min(1, Math.max(0, (a.heat - 0.95) * 1.6)) : 0 }; view.poke();
+  const lv = (x: number) => (x > 1.02 ? 'bad' : x > 0.85 ? 'warn' : 'ok'), g = (n: string, x: number, t: string) => `<div class="g ${lv(x)}"><span>${n}</span><em>${t}</em><div class="t"><i style="width:${Math.min(100, x * 80)}%"></i><s></s></div></div>`, off = Math.abs(a.balance);
+  $('stats').innerHTML = `<div class="w"><b>${fmt(a.mass, 1)} t</b><span>${a.load > 0.05 ? fmt(a.load * 1000) + ' kg carried' : 'nothing carried'}</span>${more()}</div>`
+    + `<div class="gs">${g('Heat', a.heat, Math.round(a.heat * 100) + '%')}${g('Wing load', a.wing, Math.round(a.wing * 100) + '%')}<div class="g ${off > 0.6 ? 'bad' : off > 0.25 ? 'warn' : 'ok'}"><span>Balance</span><em>${off <= 0.25 ? 'good' : a.balance > 0 ? 'tail' : 'nose'}</em><div class="t mid"><b style="left:${50 + a.balance * 48}%"></b></div></div></div>`
+    + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s')
+    + (aero ? '' : row('Radar return', a.seen, Math.min(a.seen, c.seen), 100, '%')) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
+}
+let openRisk = '', risksOpen = false;
+function risks() {
+  const W = report?.warns ?? [], box = $('risks'), small = matchMedia('(max-width:979px)').matches;
+  if (W.length === 1) risksOpen = false;
+  box.hidden = !W.length; if (!W.length) { openRisk = ''; risksOpen = false; box.innerHTML = ''; return; }
+  if (!W.some((w) => w.id === openRisk)) openRisk = '';
+  const n = W.filter((w) => w.bad).length;
+  box.innerHTML = (small && W.length > 1 ? `<button id="riskAll" class="${n ? 'bad' : 'warn'}" aria-expanded="${risksOpen}">${W.length} risks</button>` : '')
+    + (small && !risksOpen && W.length > 1 ? '' : W.map((w) => `<div class="rk ${w.bad ? 'bad' : 'warn'}"><button data-risk="${w.id}" aria-expanded="${w.id === openRisk}">${esc(w.title)}</button>${w.id === openRisk ? `<p>${esc(w.text)}</p><div class="ch">${w.fixes.map((f, i) => `<button data-fix="${w.id}:${i}">${esc(f.label)}</button>`).join('')}</div>` : ''}</div>`).join(''));
+}
+
+// ---------------------------------------------------------------- render
+function panel() {
+  const p = preset(), tabs = TABS[p.klass];
+  if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
+  $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
+  $('opts').innerHTML = options(spec(), state.tab);
+  stats(); risks();
+  $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
+  $('classes').innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
+  const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear;
+}
+let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
+function fleet() {
+  const kl = preset().klass, box = $('fleet'), list = FLEET.filter((p) => p.klass === kl); box.textContent = '';
+  for (const p of list) { const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); box.append(b); }
+  box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden) { const c = thumbs.get(p.id)!; view.snap(p.spec, c); c.dataset.ok = '1'; } setTimeout(next, 60); };
+  setTimeout(next, 350);
+}
+function load(reframe: boolean) { view.show(spec(), reframe); panel(); }
+function pick(id: string) { state.id = id; openRisk = ''; risksOpen = false; note([]); view.want.doors = true; $('bDoors').setAttribute('aria-pressed', 'true'); load(true); document.querySelectorAll<HTMLElement>('#fleet button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
+let undo: { id: string; spec: Spec | undefined } | null = null;
+function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); }
+/** Applies one or more choices, letting the rules fit or remove whatever depends on them. */
+function apply(patch: Record<string, unknown>) {
+  const s = spec();
+  if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } undo = { id: state.id, spec: state.specs[state.id] };
+  if (s.kind === 'modular') { const r = change(s, patch as Partial<Modular>); state.specs[state.id] = r.spec; load(false); note(r.notes); }
+  else { state.specs[state.id] = { ...s, ...patch } as Spec; load(false); note([]); }
+  save();
+}
+function set(k: string, v: unknown) { apply({ [k]: v }); const z = TABZ[state.tab]; if (z && k !== 'livery') view.flash(z); }
+const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapons: 'weapons', defence: 'defence', radar: 'radar', special: 'special', show: 'show', cargo: 'cargo', gear: 'gear' };
+
+/** A random but buildable set of upgrades. */
+function shuffle(a: Spec): Spec {
+  const r = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], yes = (p: number) => Math.random() < p, st = () => r([1, 2, 3] as const);
+  if (a.kind === 'delivery') return { ...a, engine: st(), hold: st(), gear: r(a.frame === 'hopper' || a.frame === 'courier' ? ['wheels', 'tundra', 'floats', 'skis'] as const : a.frame === 'hauler' ? ['wheels', 'tundra'] as const : ['wheels'] as const), winglets: yes(0.5), livery: r(['post', 'bush', 'freight', 'metal', 'galah', 'navy']) };
+  const jet = yes(0.7), combat = a.role === 'combat', stealth = combat && jet && yes(0.2);
+  return normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
+    wing: jet ? r(WINGS.filter((w) => w[0] !== 'biplane'))[0] : r(['straight', 'biplane', 'straight', 'swept'] as const), fins: stealth ? r(['canted', 'vtail', 'none'] as const) : r(FINS)[0], canards: !stealth && yes(0.35), ventral: yes(0.3), seat: r(['fwd', 'mid', 'aft'] as const), sweep: Math.random(),
+    gun: r(['none', 'mg', 'cannon', 'rotary'] as const), missile: r(['none', 'heat', 'radar', 'long'] as const), missiles: r([2, 4, 6]), bomb: r(['none', 'iron', 'guided', 'glide', 'rockets'] as const), bombs: r([2, 4]), tanks: yes(0.4), armour: yes(0.25), flares: yes(0.5), jammer: yes(0.3), turret: yes(0.25),
+    radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), stealth, supercruise: jet && yes(0.3), smoke: !combat, livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
+}
+
+async function boot() {
+  await wait(12);
+  await Promise.race([Promise.all(['400 40px "Saira Stencil One"', '600 20px "Saira Variable"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+  await wait(28, 'Painting panels');
+  const mobile = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
+  try { view = new Viewer($('stage'), mobile); } catch { $('waitText').textContent = 'This browser could not start 3D graphics (WebGL).'; return; }
+  await wait(70, 'Bolting on the wings');
+  view.onPick = (z) => { const t = (z === 'body' ? (preset().klass === 'delivery' ? 'paint' : 'aero') : z) as Tab; if (TABS[preset().klass].some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
+  const still = (window as any).__still; // tests drive frames by hand
+  load(true); if (!still) fleet();
+  await wait(100);
+  if (!still) view.start();
+  const w = $('wait'); w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450);
+
+  $('zones').onclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab; if (!t) return; state.tab = t; panel(); $(`tab-${t}`).focus(); $('opts').scrollTop = 0; $('scroll').scrollTop = 0; const z = TABZ[t]; view.frameUp(0.9, z ?? 'all'); if (z) view.flash(z); };
+  $('opts').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    if (b.id === 'reset') { delete state.specs[state.id]; load(true); save(); return; }
+    if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, $('scroll').scrollTop]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; $('scroll').scrollTop = top[1]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
+  };
+  $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };
+  $('stats').onclick = (e) => { if ((e.target as HTMLElement).id !== 'more') return; $('stats').classList.toggle('open'); stats(); $('more').focus({ preventScroll: true }); };
+  $('risks').onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button'); if (!t) return;
+    if (t.id === 'riskAll') { note([]); risksOpen = !risksOpen; risks(); return; }
+    if (t.dataset.risk && matchMedia('(max-width:979px)').matches) note([]);
+    if (t.dataset.risk) { openRisk = openRisk === t.dataset.risk ? '' : t.dataset.risk; risks(); document.querySelector<HTMLElement>(`[data-risk="${t.dataset.risk}"]`)?.focus(); return; }
+    if (t.dataset.fix) { const [id, i] = t.dataset.fix.split(':'), f = report?.warns.find((w) => w.id === id)?.fixes[+i]; if (f) apply(f.patch); }
+  };
+  $('undo').onclick = () => { if (!undo) return; if (undo.spec) state.specs[undo.id] = undo.spec; else delete state.specs[undo.id]; state.id = undo.id; undo = null; load(false); note([]); save(); };
+  $('classes').onclick = (e) => { const k = (e.target as HTMLElement).dataset.class; if (!k || k === preset().klass) return; state.id = FLEET.find((p) => p.klass === k)!.id; state.tab = 'engine'; pick(state.id); fleet(); };
+  $('fleet').onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) pick(id); };
+  $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
+  const tog = (id: string, k: 'engine' | 'gearUp' | 'doors') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
+  tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors');
+  $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
+  $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
+}
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET };
+boot();
+export type { Delivery };

@@ -14,8 +14,10 @@ export const build = (s: Spec, kit: Kit): Aircraft => (s.kind === 'delivery' ? b
 export class Viewer {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(28, 1, 0.1, 2000); ctl: OrbitControls; kit: Kit; world: World;
   ac: Aircraft | null = null; spec: Spec | null = null;
+  /** set from the systems report: 0..1 wing droop, 0..1 tail glow at full throttle */
+  strain = { droop: 0, hot: 0 };
   want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false };
-  private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0 };
+  private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0 };
   private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
   private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
   private smoke: THREE.Points | null = null; private smokeU = { uT: { value: 0 }, uA: { value: 0 }, uS: { value: 1 } };
@@ -50,7 +52,7 @@ export class Viewer {
   start() { const f = (t: number) => { requestAnimationFrame(f); this.frame(t); }; requestAnimationFrame(f); }
   private resize(h: HTMLElement) {
     const w = h.clientWidth, d = h.clientHeight; if (!w || !d) return;
-    this.renderer.setSize(w, d, true); this.cam.aspect = w / d; this.cam.updateProjectionMatrix(); this.poke(3);
+    this.renderer.setSize(w, d, true); this.cam.aspect = w / d; if (w > 700) this.cam.setViewOffset(w, d, -0.07 * w, 0, w, d); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); // leave room for the risk list this.poke(3);
   }
 
   show(spec: Spec, reframe: boolean) {
@@ -64,6 +66,7 @@ export class Viewer {
     if (ac.smoke.length) this.makeSmoke(ac);
     this.skin(); this.pose(0);
     if (reframe) this.frameUp(old ? 0.9 : 0);
+    else if (old && Math.abs(ac.size.len / old.size.len - 1) > 0.04) this.cam.position.sub(this.ctl.target).multiplyScalar(ac.size.len / old.size.len).add(this.ctl.target); // a longer body needs a step back
     this.renderer.shadowMap.needsUpdate = true; this.poke(4);
     return ac;
   }
@@ -95,11 +98,11 @@ export class Viewer {
   private pose(dt: number) {
     const ac = this.ac!; const n = this.now, w = this.want, T = this.t;
     const to = (a: number, b: number, r: number) => (Math.abs(a - b) < 0.0015 ? b : lerp(a, b, 1 - Math.exp(-dt * r)));
-    const before = n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000, snap = dt === 0;
-    if (!snap) { n.explode = to(n.explode, w.explode, 9); n.gear = to(n.gear, w.gearUp ? 1 : 0, 3.2); n.doors = to(n.doors, w.doors ? 1 : 0, 4); n.power = to(n.power, w.engine ? 1 : 0, 1.7); if (this.spec?.kind === 'modular') n.sweep = to(n.sweep, this.spec.sweep, 5); }
+    const before = n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4, snap = dt === 0;
+    if (!snap) { n.explode = to(n.explode, w.explode, 9); n.gear = to(n.gear, w.gearUp ? 1 : 0, 3.2); n.doors = to(n.doors, w.doors ? 1 : 0, 4); n.power = to(n.power, w.engine ? 1 : 0, 1.7); n.droop = to(n.droop, this.strain.droop, 5); n.hot = to(n.hot, w.engine ? this.strain.hot : 0, 0.55); if (this.spec?.kind === 'modular') n.sweep = to(n.sweep, this.spec.sweep, 5); }
     const e = n.explode, q = new THREE.Quaternion();
     if (e !== this.wasE) { const k = (1 + 0.34 * e) / (1 + 0.34 * this.wasE); this.cam.position.sub(this.ctl.target).multiplyScalar(k).add(this.ctl.target); this.wasE = e; } // step back as it comes apart
-    const walk = (k: Node) => { const u = k.g.userData; k.g.position.copy(u.base).addScaledVector(u.explode, e * 1.05); k.kids.forEach(walk); };
+    const walk = (k: Node) => { const u = k.g.userData; k.g.position.copy(u.base).addScaledVector(u.explode, e * 1.05); k.kids.forEach(walk); if (k.flex) k.g.rotation.z = -k.flex * n.droop * 0.09; };
     ac.nodes.forEach(walk);
     // control check while the engine runs
     const chk = this.reduced ? 0 : n.power, sx = Math.sin(T * 1.3) * chk, sy = Math.sin(T * 0.9 + 1) * chk;
@@ -113,6 +116,7 @@ export class Viewer {
     const gt = smooth(0, 1, n.gear);
     for (const c of ac.gear) { if (c.kind === 'fixed') continue; c.node.g.quaternion.copy(q.setFromAxisAngle(c.axis, gt * 1.5)); c.node.g.visible = n.gear < 0.97; c.node.g.scale.setScalar(1 - 0.35 * gt); }
     // props and fire
+    const u = ac.paint.userData.u; if (u) u.uHot.value = n.hot;
     this.kit.power.value = n.power; this.kit.time.value = T; this.kit.disc.opacity = smooth(0.35, 0.9, n.power) * 0.75;
     for (const p of ac.props) { p.spin.g.rotation.z += dt * n.power * 34 * p.dir; p.blades.g.visible = n.power < 0.72; p.disc.g.visible = n.power > 0.35; }
     for (const f of ac.flames) f.g.visible = n.power > 0.02;
@@ -121,9 +125,9 @@ export class Viewer {
     const [A, B] = ac.contact, th = Math.atan2(A.y - B.y, A.z - B.z), up = th > 1.6 ? th - Math.PI : th < -1.6 ? th + Math.PI : th, cz = ac.body.userData.cz, lift = e * 1.1;
     ac.body.position.set(0, 0, -cz);
     ac.group.rotation.set(up, 0, 0); ac.group.position.set(0, -(A.y * Math.cos(up) - (A.z - cz) * Math.sin(up)) + lift, 0);
-    const moved = before !== n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000;
+    const moved = before !== n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4;
     if (snap || moved || (n.power > 0.02 && n.power < 0.98)) this.renderer.shadowMap.needsUpdate = true;
-    return moved || n.power > 0.003;
+    return moved || n.power > 0.003 || n.hot > 0.003;
   }
   private highlight() {
     const ac = this.ac!, z = this.hi.zone, g = this.hi.t > 0 ? Math.sin(clamp(this.hi.t) * Math.PI) * 0.36 : 0;
@@ -148,7 +152,7 @@ export class Viewer {
     const r = this.renderer, pr = r.getPixelRatio(), el = r.domElement, w = Math.min(out.width, el.width), h = Math.min(out.height, el.height), keep = { ac: this.ac, spec: this.spec, want: { ...this.want }, now: { ...this.now }, smoke: this.smoke, hi: this.hiMats };
     if (keep.ac) keep.ac.group.visible = false;
     const ac = build(spec, this.kit); this.ac = ac; this.spec = spec; this.smoke = null; this.scene.add(ac.group);
-    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: spec.kind === 'modular' }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0 });
+    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: spec.kind === 'modular' }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0, droop: 0, hot: 0 });
     const bb = bounds(ac.body); ac.body.userData.cz = (bb.min.z + bb.max.z) / 2;
     this.pose(0);
     const hang = this.world.hangar.visible, sky = this.world.sky.visible, bg = this.scene.background, env = this.scene.environment, fog = this.scene.fog;

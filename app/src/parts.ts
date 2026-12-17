@@ -28,14 +28,27 @@ export interface Mats { paint: THREE.Material; solid: THREE.Material; glass: THR
 export class Node extends Pre {
   g = new THREE.Group();
   kids: Node[] = [];
+  /** +1 or -1 for parts that bend with the left or right wing */
+  flex = 0;
   constructor(public name: string, public zone: Zone, public pivot: V3 = V(), public explode: V3 = V()) { super(); }
   child(name: string, pivot: V3, zone: Zone = this.zone, explode: V3 = V()) { const n = new Node(name, zone, pivot, explode); this.kids.push(n); return n; }
+  /** Deep copy. Records old to new in `map` so moving parts can be found again. */
+  copy(map: Map<Node, Node>): Node {
+    const c = new Node(this.name, this.zone, this.pivot.clone(), this.explode.clone());
+    c.flex = this.flex; c.items = this.items.map(([b, g]) => [b, g.clone()]); c.kids = this.kids.map((k) => k.copy(map)); map.set(this, c);
+    return c;
+  }
+  /** Slides the module sideways but keeps its paint pattern as if it were still on the centreline. */
+  shift(dx: number) {
+    for (const [b, g] of this.items) { if (b === 'paint' && !g.attributes.aPos) g.setAttribute('aPos', g.attributes.position.clone()); g.translate(dx, 0, 0); }
+    this.pivot.x += dx; this.kids.forEach((k) => k.shift(dx));
+  }
   finish(m: Mats, parent: V3 = V()): THREE.Group {
     const by = new Map<Bucket, Geo[]>();
     for (const [b, g] of this.items) (by.get(b) ?? by.set(b, []).get(b)!).push(g);
     for (const [b, gs] of by) {
       const g = merge(gs);
-      if (b === 'paint') g.setAttribute('aPos', g.attributes.position.clone());
+      if (b === 'paint' && !g.attributes.aPos) g.setAttribute('aPos', g.attributes.position.clone());
       g.translate(-this.pivot.x, -this.pivot.y, -this.pivot.z);
       const mesh = new THREE.Mesh(g, m[b]);
       mesh.castShadow = b === 'paint' || b === 'solid';

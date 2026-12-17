@@ -121,8 +121,8 @@ export function cap(ring: V3[], n: V3, uvScale = 1): Geo {
 // ---------------------------------------------------------------- lofted bodies
 
 /** One cross-section. w/t/b: half width, height above and below centre. n: 2 = ellipse, 4 = boxy. f: 0 round, 1 faceted with side chines. tr: trench between twin engines. */
-export interface Sta { z: number; x?: number; y?: number; w: number; t: number; b?: number; n?: number; nb?: number; f?: number; tr?: number }
-const KEYS = ['x', 'y', 'w', 't', 'b', 'n', 'nb', 'f', 'tr'] as const;
+export interface Sta { z: number; x?: number; y?: number; w: number; t: number; b?: number; n?: number; nb?: number; f?: number; tr?: number; /** waist between stacked engines */ ts?: number }
+const KEYS = ['x', 'y', 'w', 't', 'b', 'n', 'nb', 'f', 'tr', 'ts'] as const;
 type Sec = Record<(typeof KEYS)[number], number>;
 
 export class Loft {
@@ -136,7 +136,7 @@ export class Loft {
   constructor(public stas: Sta[]) {
     const s = [...stas].sort((a, b) => a.z - b.z);
     this.zs = s.map((q) => q.z);
-    const get = (q: Sta, k: string) => (q as any)[k] ?? ({ x: 0, y: 0, b: q.t, n: 2, nb: q.n ?? 2, f: 0, tr: 0 } as any)[k];
+    const get = (q: Sta, k: string) => (q as any)[k] ?? ({ x: 0, y: 0, b: q.t, n: 2, nb: q.n ?? 2, f: 0, tr: 0, ts: 0 } as any)[k];
     for (const k of KEYS) {
       const v = s.map((q) => get(q, k));
       this.col[k] = v;
@@ -174,6 +174,7 @@ export class Loft {
       Y = lerp(Y, lerp(HY[i], HY[i + 1], r), s.f);
     }
     if (s.tr > 0.001) Y *= 1 - s.tr * Math.exp(-((X / (0.36 * s.w)) ** 2));
+    if (s.ts > 0.001) X *= 1 - s.ts * Math.exp(-((Y / (0.34 * s.t)) ** 2));
     o.set(s.x + X, s.y + Y, z);
   }
   p = (z: number, a: number, o: V3) => {

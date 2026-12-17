@@ -2,15 +2,19 @@
 import * as THREE from 'three';
 import { V, M, Loft, Wing, ball, bar, box, cap, clamp, grid, lerp, range, revolve, smooth, strut, tube, type Geo, type Sta, type V3, type WSta } from './geo';
 import { LIVERIES, type Kit } from './materials';
-import { Node, Pre, barrel, carveTub, cockpit, controlWing, core, fanFace, gatling, leg, nozzle, pod, propeller, pylon, rect, store, type CockpitOpt, type Prop, type StoreKey, type Zone } from './parts';
+import { settle } from './rules';
+import { Node, Pre, STORE_KG, barrel, carveTub, cockpit, controlWing, core, fanFace, gatling, leg, nozzle, pod, propeller, pylon, rect, store, type CockpitOpt, type Prop, type StoreKey, type Zone } from './parts';
 
 export type Engine = 'prop' | 'turbofan' | 'turbojet' | 'afterburner' | 'vector' | 'ramjet';
-export type Loc = 'nose' | 'tail1' | 'tail2' | 'wing' | 'dorsal';
+/** Engine layout. One engine: nose, tail1. Two: tail2 side by side, stack, wing, dorsal, boom (twin fuselage), pushpull. */
+export type Loc = 'nose' | 'tail1' | 'tail2' | 'stack' | 'wing' | 'dorsal' | 'boom' | 'pushpull';
 export type Intake = 'nose' | 'chin' | 'cheek' | 'dorsal';
-export type WingShape = 'straight' | 'biplane' | 'swept' | 'delta' | 'cropped' | 'forward' | 'swing';
-export type Fins = 'single' | 'ttail' | 'twin' | 'canted' | 'vtail' | 'tailless';
+export type WingShape = 'straight' | 'biplane' | 'swept' | 'delta' | 'cropped' | 'forward' | 'swing' | 'diamond' | 'lambda';
+export type Fins = 'single' | 'ttail' | 'twin' | 'canted' | 'vtail' | 'tailless' | 'none';
 export interface Modular {
   kind: 'modular'; role: 'combat' | 'aerobatic'; livery: string; num: number;
+  /** 1 warbird, 2 jet age, 3 modern. The body never changes shape because of another upgrade; only its nose and tail ends adapt to the engine. */
+  body: 1 | 2 | 3;
   engine: Engine; stage: 1 | 2 | 3; loc: Loc; intake: Intake;
   wing: WingShape; fins: Fins; canards: boolean; ventral: boolean; seat: 'fwd' | 'mid' | 'aft'; sweep: number;
   gun: 'none' | 'mg' | 'cannon' | 'rotary'; missile: 'none' | 'heat' | 'radar' | 'long'; missiles: number; bomb: 'none' | 'iron' | 'guided' | 'glide' | 'rockets'; bombs: number; tanks: boolean;
@@ -21,95 +25,118 @@ export interface Modular {
 export interface Moving { node: Node; axis: V3; kind: string; side: number }
 export interface Aircraft {
   group: THREE.Group; body: THREE.Group; nodes: Node[]; props: Prop[]; controls: Moving[]; gear: Moving[]; swing: Moving[]; nozzles: Moving[]; bay: Moving[]; flames: Node[];
-  contact: [V3, V3]; fixedGear: boolean; paint: THREE.MeshPhysicalMaterial; size: { len: number; span: number; height: number }; smoke: V3[]; dropped: number; stores: StoreKey[]; hard: { used: number; max: number };
+  contact: [V3, V3]; fixedGear: boolean; paint: THREE.MeshPhysicalMaterial; size: { len: number; span: number; height: number }; smoke: V3[]; dropped: number; stores: StoreKey[]; /** load hung under the wings, kg */ wingKg: number; hard: { used: number; max: number };
   dispose(): void;
 }
+
+/** The two stealth wings grow out of a chine along the body instead of bolting on at the side. */
+export const blended = (s: Modular) => s.wing === 'diamond' || s.wing === 'lambda';
 
 /** Keeps a spec buildable: returns a corrected copy. */
 export function normalise(a: Modular): Modular {
   const s = { ...a };
-  if (s.engine === 'prop') { if (s.loc === 'tail2' || s.loc === 'dorsal') s.loc = 'nose'; }
-  else if (s.loc === 'nose') s.loc = 'tail1';
-  if (s.engine === 'turbofan' && s.loc === 'tail1') s.loc = 'tail1';
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
-  if (s.stealth && s.engine === 'prop') s.stealth = false;
-  if (s.engine === 'prop') s.supercruise = false;
-  return s;
+  return settle(s);
 }
 
-interface Frame { zN: number; zT: number; zc: number; body: Loft; k: number; prop: boolean; wz: number; wy: number; bw: number; radome: number; cuts: [number, number, number]; re: number; ex: [number, number][]; belly: (z: number) => number; r0: number }
+type P5 = [z: number, w: number, t: number, b: number, n: number];
+interface Tier {
+  k: number; kp: number; kf: number; cs: number; fw: number; zc: Record<'fwd' | 'mid' | 'aft', number>; nose: number; A: P5; B: P5; C: P5; D: P5; zT: number; zShut: number; r0: [number, number, number];
+  wz: number; wy: number; zi: number; zM: number; zG: number; c3: number; can: { front: number; back: number; width: number; height: number; tub: number };
+}
+/** The three bodies. Cockpit, wing and tail positions belong to the body, so they stay put whatever engine goes in. */
+function tier(s: Modular): Tier {
+  const a = s.role === 'aerobatic', L = a ? (s.body === 3 ? 0.84 : 0.91) : 1, g = a ? 0.9 : 1, m = (q: P5): P5 => [q[0] * (s.body === 1 ? 1 : L), q[1] * g, q[2] * g, q[3] * g, q[4]];
+  if (s.body === 1) return { k: a ? 0.82 : 0.92, kp: a ? 0.705 : 0.79, kf: a ? 0.656 : 0.736, cs: 0.8, fw: 1.25, zc: { fwd: 0.4, mid: -0.2, aft: -1.75 + (s.crew === 'two' ? 0.85 : 0) }, nose: 3.25, A: m([1.3, 0.52, 0.52, 0.66, 2.3]), B: m([0.1, 0.54, 0.56, 0.68, 2.4]), C: m([-1.4, 0.5, 0.56, 0.6, 2.3]), D: m([-3.1, 0.47, 0.5, 0.48, 2.1]), zT: a ? -4.6 : -5.1, zShut: a ? -4.9 : -5.7, r0: [0.4, 0.62, 0.4], wz: a ? 1.25 : 1.45, wy: blended(s) ? -0.04 : -0.38 * g, zi: 1.6, zM: -0.5, zG: 1.95, c3: -2.9, can: { front: 1.0, back: 1.2, width: 0.37, height: 0.46, tub: 0.53 } };
+  if (s.body === 2) return { k: 0.88 * L, kp: 0.88 * L, kf: 0.86 * L, cs: 0.9, fw: 4.1 * L, zc: { fwd: 2.95 * L, mid: 1.85 * L, aft: 0.25 * L }, nose: 5.7 * L, A: m([3.3, 0.55, 0.53, 0.58, 2.1]), B: m([1.6, 0.62, 0.61, 0.64, 2.2]), C: m([-0.4, 0.67, 0.65, 0.65, 2.2]), D: m([-2.9, 0.64, 0.62, 0.62, 2.1]), zT: -5.3 * L, zShut: -5.8 * L, r0: [0.42, 0.64, 0.42], wz: 1.9 * L, wy: -0.04, zi: 2.05 * L, zM: -1.15 * L, zG: 2.9 * L, c3: -2.45 * L, can: { front: 1.15, back: 1.35, width: 0.4, height: 0.48, tub: 0.55 } };
+  return { k: L, kp: L, kf: L, cs: 1, fw: 5.75 * L, zc: { fwd: 4.35 * L, mid: 2.9 * L, aft: 0.95 * L }, nose: 7.0 * L, A: m([4.35, 0.57, 0.54, 0.62, 2.1]), B: m([2.4, 0.66, 0.64, 0.68, 2.3]), C: m([-0.4, 0.8, 0.7, 0.7, 2.3]), D: m([-3.2, 0.8, 0.68, 0.68, 2.2]), zT: -6.3 * L, zShut: -6.7 * L, r0: [0.44, 0.66, 0.46], wz: 2.1 * L, wy: s.stealth || blended(s) ? 0.02 : 0.2, zi: 2.5 * L, zM: -1.75 * L, zG: 3.7 * L, c3: -2.7 * L, can: { front: 1.3, back: 1.45, width: 0.43, height: s.stealth ? 0.42 : 0.5, tub: 0.56 } };
+}
+
+interface Frame { T: Tier; zN: number; zT: number; zc: number; body: Loft; k: number; /** warbird proportions */ wb: boolean; /** prop in the nose */ ne: boolean; fw: number; wz: number; wy: number; bw: number; radome: number; re: number; ex: [number, number][]; belly: (z: number) => number; r0: number; dw: number }
 
 function frame(s: Modular): Frame {
-  const aero = s.role === 'aerobatic', two = s.crew === 'two', twin = s.loc === 'tail2', f = s.stealth ? 1 : 0;
-  if (s.engine === 'prop' && s.loc === 'nose') {
-    const r0 = [0.4, 0.62, 0.4][s.stage - 1], g = aero ? 0.9 : 1, zN = [3.05, 2.6, 3.35][s.stage - 1], zT = aero ? -4.9 : -5.7, zc = { fwd: 0.75, mid: -0.2, aft: -1.75 }[s.seat];
-    const fat = s.stage === 2 ? 1.12 : 1, sp = two ? 0.06 : 0;
-    const st: Sta[] = [
-      { z: zN, w: r0, t: r0, b: r0, y: 0 }, { z: zN - 0.35, w: r0 * 1.06, t: r0 * 1.04, b: r0 * 1.12 },
-      { z: 1.3, w: 0.52 * g * fat, t: 0.52 * g * fat, b: 0.66 * g * fat, n: 2.3 }, { z: 0.1, w: 0.54 * g * fat, t: (0.56 + sp) * g, b: 0.68 * g, n: 2.4 },
-      { z: -1.4, w: 0.5 * g, t: (0.56 + sp) * g, b: 0.6 * g, n: 2.3 }, { z: zT + 1.9, w: 0.28 * g, t: 0.4, b: 0.36 * g }, { z: zT, w: 0.05, t: 0.18, b: 0.1 },
-    ];
-    const body = new Loft(st);
-    return { zN, zT, zc, body, k: aero ? 0.82 : 0.92, prop: true, wz: aero ? 1.25 : 1.45, wy: -0.38 * g, bw: 0.52 * g, radome: 0, cuts: [1.25, zc - (two ? 2.55 : 1.4) - 0.15, -2.9], re: 0, ex: [], belly: (z) => { const q = body.at(z); return q.y - q.b; }, r0 };
-  }
-  const k = aero ? 0.84 : 1, sc = s.supercruise ? 1 : 0, wd = aero ? 0.9 : 1, fw = 1 + 0.16 * f;
-  const tailJet = s.loc === 'tail1' || s.loc === 'tail2', push = s.engine === 'prop' && s.loc === 'tail1';
-  const zT = (-6.3 - sc * 0.6 + (s.loc === 'wing' || s.loc === 'dorsal' ? -0.4 : 0)) * k;
-  const zc = { fwd: 4.35, mid: 2.9, aft: 0.95 }[s.seat] * k;
-  const rr = [0.3, 0.34, 0.42, 0.47][s.radar] * (f ? 1.05 : 1), rl = [1.2, 1.35, 1.75, 1.95][s.radar] * k, nose = s.intake === 'nose' && tailJet;
-  const zN = nose ? (6.6 + sc * 0.7) * k + (s.seat === 'fwd' ? 0.35 : 0) : Math.max((7.0 + sc * 0.7 + (two ? 0.3 : 0)) * k, zc + 1.46 + rl + (s.radar === 3 ? 0.3 : 0.12));
-  const re = twin ? 0.47 * wd : { prop: 0.2, turbofan: 0.6, turbojet: 0.48, afterburner: 0.54, vector: 0.56, ramjet: 0.6 }[s.engine] * wd + (tailJet && !push ? s.stage * 0.015 : 0);
-  const st: Sta[] = [];
-  if (nose) {
-    st.push({ z: zN - 1.1 * k, w: 0.5 * wd, t: 0.5 * wd, y: -0.05 }, { z: zN - 1.7 * k, w: 0.58 * wd, t: 0.57 * wd, y: -0.04 });
+  const T = tier(s), aero = s.role === 'aerobatic', wd = aero ? 0.9 : 1, f = s.stealth ? 1 : 0, sc = s.supercruise ? 1 : 0, two = s.crew === 'two', fx = 1 + 0.16 * f, { k, cs } = T;
+  const twin = s.loc === 'tail2', stack = s.loc === 'stack', ne = s.engine === 'prop' && (s.loc === 'nose' || s.loc === 'pushpull'), inT = s.loc === 'tail1' || twin || stack, push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull'), jetT = inT && !push;
+  const zc = T.zc[s.seat], zT = (inT || push ? T.zT : T.zShut) - sc * 0.6 * k + (s.fins === 'none' && inT ? 1.1 * k : 0), intake = s.intake === 'nose' && inT && !ne;
+  const rr = [0.3, 0.34, 0.42, 0.47][s.radar] * (f ? 1.05 : 1) * (0.5 + cs / 2), rl = [1.2, 1.35, 1.75, 1.95][s.radar] * (0.3 + 0.7 * k);
+  const len = [1.8, 1.35, 2.1][s.stage - 1], r0 = T.r0[s.stage - 1];
+  const tip = intake ? T.nose - 0.35 * k + sc * 0.5 + (s.seat === 'fwd' ? 0.25 : 0) : Math.max(T.nose + sc * 0.7 * k + (two && !T.zM ? 0 : 0), zc + T.can.front + 0.16 + rl + (s.radar === 3 ? 0.3 : 0.12));
+  const zN = ne ? T.fw + len : intake ? tip - 1.1 * k : tip;
+  const re = twin || stack ? 0.47 * wd * cs : ({ prop: 0.2, turbofan: 0.6, turbojet: 0.48, afterburner: 0.54, vector: 0.56, ramjet: 0.6 }[s.engine] + (jetT ? s.stage * 0.015 : 0)) * wd * (push ? 1 : cs);
+  const apart = twin && blended(s) ? 1.22 : 1, st: Sta[] = [];
+  if (ne) {
+    const fat = s.stage === 2 ? 1.12 : 1;
+    st.push({ z: zN, w: r0, t: r0, b: r0 }, { z: zN - 0.35, w: r0 * 1.06, t: r0 * 1.04, b: r0 * 1.12 });
+    if (s.body === 1) st.push({ z: T.A[0], w: T.A[1] * fat, t: T.A[2] * fat, b: T.A[3] * fat, n: 2.3 }, { z: T.B[0], w: T.B[1] * fat, t: T.B[2], b: T.B[3], n: 2.4 });
+    else st.push({ z: T.fw, w: Math.max(r0 * 1.02, T.A[1] * 0.97), t: Math.max(r0 * 0.98, T.A[2] * 0.96), b: Math.max(r0 * 1.08, T.A[3]), n: 2.1 });
+  } else if (intake) {
+    st.push({ z: zN, w: T.A[1] * 0.88, t: T.A[1] * 0.88, y: -0.05 }, { z: zN - 0.6 * k, w: T.A[1] * 1.01, t: T.A[1], y: -0.04 });
   } else {
-    const p = s.engine === 'turbojet' || aero ? 1.5 : 1.85;
-    for (const q of [0, 0.03, 0.1, 0.22, 0.4, 0.62, 0.82, 1]) { const r = rr * Math.max(0.03, 1 - (1 - q) ** p); st.push({ z: zN - q * rl, y: -0.13, w: r * fw * (1 + 0.1 * f), t: r * (1 - 0.12 * f), f: f * 0.9, n: 2 }); }
+    const p = s.body < 3 || aero ? 1.5 : 1.85;
+    for (const q of [0, 0.03, 0.1, 0.22, 0.4, 0.62, 0.82, 1]) { const r = rr * Math.max(0.03, 1 - (1 - q) ** p); st.push({ z: zN - q * rl, y: s.body === 1 ? -0.06 : -0.13, w: r * fx * (1 + 0.1 * f), t: r * (1 - 0.12 * f), f: f * 0.9, n: 2 }); }
   }
-  const pod2 = !tailJet, sl = pod2 ? 0.92 : 1;
-  st.push({ z: Math.min(zN - rl - 1.15 * k, 4.35 * k), w: 0.57 * wd * fw, t: 0.54 * wd, b: 0.62 * wd, f: f * 0.9, n: 2.1 });
-  st.push({ z: 2.4 * k, w: (twin ? 0.76 : 0.66) * wd * fw, t: 0.64 * wd, b: 0.68 * wd, f: f * 0.9, n: 2.3 });
-  const area = 1 - 0.13 * sc;
-  st.push({ z: -0.4 * k, w: (twin ? 1.05 : 0.8) * wd * fw * area * sl, t: 0.7 * wd, b: 0.7 * wd, f: f * 0.8, n: twin ? 2.9 : 2.3, tr: twin ? 0.06 : 0 });
-  if (twin) st.push({ z: -3.2 * k, w: 1.2 * wd * fw, t: 0.62 * wd, b: 0.62 * wd, f: f * 0.5, n: 3.1, tr: 0.2 }, { z: zT, w: 1.03 * wd, t: 0.5 * wd, b: 0.5 * wd, f: 0, n: 3, tr: 0.36 });
-  else if (tailJet && !push) st.push({ z: -3.2 * k, w: 0.8 * wd * fw, t: 0.68 * wd, b: 0.68 * wd, f: f * 0.5, n: 2.2 }, { z: zT, w: re + 0.015, t: re + 0.015 });
-  else if (push) st.push({ z: -2.6 * k, w: 0.66 * wd, t: 0.64 * wd, b: 0.62 * wd, n: 2.2 }, { z: zT, w: 0.24, t: 0.24 });
-  else st.push({ z: -3.4 * k, w: 0.5 * wd * fw, t: 0.56 * wd, b: 0.48 * wd, f: f * 0.5 }, { z: zT + 0.4, w: 0.15, t: 0.2, b: 0.16, y: 0.12 }, { z: zT, w: 0.03, t: 0.05, y: 0.14 });
-  const body = new Loft(st);
-  const ex: [number, number][] = twin ? [[0.53 * wd, 0], [-0.53 * wd, 0]] : [[0, 0]];
-  const back = s.crew === 'two' ? 2.5 : 1.35;
-  return { zN: nose ? zN - 1.1 * k : zN, zT, zc, body, k, prop: false, wz: 2.1 * k, wy: s.stealth ? 0.02 : 0.2, bw: (twin ? 1.05 : 0.78) * wd * fw * area * sl, radome: nose ? 0 : rl, cuts: [zc + 1.3, zc - back - 0.1, -2.7 * k], re, ex, belly: (z) => { const q = body.at(z); return q.y - q.b; }, r0: 0 };
+  const put = (q: Sta) => { if (st[st.length - 1].z - q.z > 0.28) st.push(q); }, area = 1 - 0.13 * sc, slim = inT || ne ? 1 : 0.94, tw = cs * wd;
+  put({ z: Math.min(T.A[0], zN - rl - 0.5 * k), w: T.A[1] * fx, t: T.A[2], b: T.A[3], f: f * 0.9, n: T.A[4] });
+  put({ z: T.B[0], w: (twin ? 0.76 * tw : T.B[1]) * fx, t: T.B[2], b: T.B[3], f: f * 0.9, n: T.B[4] });
+  const cw = (twin ? 1.05 * tw : T.C[1]) * fx * area * slim;
+  put({ z: T.C[0], w: cw, t: T.C[2], b: T.C[3], f: f * 0.8, n: twin ? 2.9 : T.C[4], tr: twin ? 0.06 : 0 });
+  let dw = T.D[1];
+  if (twin) { dw = 1.2 * tw * fx * (0.5 + apart / 2); put({ z: T.D[0], w: dw, t: 0.62 * tw, b: 0.62 * tw, f: f * 0.5, n: 3.1, tr: apart > 1 ? 0.4 : 0.2 }); put({ z: zT, w: 1.03 * tw * apart, t: 0.5 * tw, b: 0.5 * tw, n: 3, tr: apart > 1 ? 0.62 : 0.36 }); }
+  else if (stack) { // one engine above the other: a tall, slab-sided tail
+    const h = re * 2.04; dw = Math.max(T.D[1] * 0.92, re * 1.12) * fx;
+    put({ z: T.D[0] + 0.6 * k, w: dw * 1.02, t: h * 0.96, b: h * 0.98, y: -0.08, n: 2.7, ts: 0.06 }); put({ z: T.D[0] - 0.7 * k, w: dw, t: h, b: h, y: -0.1, n: 2.7, ts: 0.12 }); put({ z: zT, w: re + 0.03, t: h, b: h, y: -0.1, n: 2.5, ts: 0.26 });
+  }
+  else if (jetT) { dw = Math.max(T.D[1], re * 1.06) * fx; put({ z: T.D[0], w: dw, t: Math.max(T.D[2], re * 1.05), b: Math.max(T.D[3], re * 1.05), f: f * 0.5, n: T.D[4] }); put({ z: zT, w: re + 0.015, t: re + 0.015 }); }
+  else if (push) { put({ z: T.D[0] + 0.5 * k, w: T.D[1] * 0.84, t: T.D[2] * 0.95, b: T.D[3] * 0.9, n: 2.2 }); put({ z: zT, w: 0.24, t: 0.24 }); }
+  else if (s.body === 1) { put({ z: zT + 1.9, w: 0.28 * wd, t: 0.4, b: 0.36 * wd }); put({ z: zT, w: 0.05, t: 0.18, b: 0.1 }); }
+  else { put({ z: T.D[0] - 0.2 * k, w: T.D[1] * 0.64 * fx, t: T.D[2] * 0.82, b: T.D[3] * 0.7, f: f * 0.5 }); put({ z: zT + 0.4, w: 0.15, t: 0.2, b: 0.16, y: 0.12 }); put({ z: zT, w: 0.03, t: 0.05, y: 0.14 }); }
+  const body = new Loft(st), ex: [number, number][] = twin ? [[0.53 * tw * apart, 0], [-0.53 * tw * apart, 0]] : stack ? [[0, re * 1.02 - 0.1], [0, -re * 1.02 - 0.1]] : [[0, 0]];
+  return { T, zN, zT, zc, body, k, wb: s.body === 1, ne, fw: T.fw, wz: T.wz, wy: T.wy, bw: cw * 0.98, radome: ne || intake ? 0 : rl, re, ex, belly: (z) => { const q = body.at(z); return q.y - q.b; }, r0, dw };
 }
 
 function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number; camber: number; cuts: { u0: number; u1: number; c: number; name: string }[] } {
-  const k = F.k * (F.prop ? 0.86 : 1), y = F.wy, x0 = F.bw * 0.55, b = F.bw, z = F.wz;
+  const k = F.T.kp, y = F.wy, x0 = F.bw * 0.55, b = F.bw, z = F.wz;
   const P = (x: number, zz: number, ch: number, th: number, dy = 0): WSta => ({ x, y: y + dy, z: z + zz * k, ch: ch * k, th: th * k });
   const ail = { u0: 0.66, u1: 0.94, c: 0.76, name: 'aileron' }, flap = { u0: 0.26, u1: 0.63, c: 0.76, name: 'flap' };
-  const aero = s.role === 'aerobatic', old = F.prop || s.engine === 'prop';
+  const aero = s.role === 'aerobatic', old = F.wb, rx = [1.35, 0.75, 0][s.body - 1]; // shorter root extensions on shorter bodies
   switch (s.wing) {
-    case 'straight': { const sp = b + (F.prop ? 5.1 : 4.7) * k * (aero ? 0.86 : 1), dh = F.prop ? 0.34 : 0.16; return { st: [P(x0, -0.6, 2.35, 0.32), P(b, -0.6, 2.3, 0.3), P(sp, -0.95, 1.3, 0.13, dh)], round: old && !aero ? 0.92 : 0.35, ur: old && !aero ? 0.8 : 0.96, camber: 0.012, cuts: [flap, ail] }; }
+    case 'straight': { const sp = b + (old ? 5.9 : 4.7) * k * (aero ? 0.86 : 1), dh = old ? 0.34 : 0.16; return { st: [P(x0, -0.6, 2.35, 0.32), P(b, -0.6, 2.3, 0.3), P(sp, -0.95, 1.3, 0.13, dh)], round: old && !aero ? 0.92 : 0.35, ur: old && !aero ? 0.8 : 0.96, camber: 0.012, cuts: [flap, ail] }; }
     case 'biplane': { const sp = b + 3.95 * k * (aero ? 0.94 : 1); return { st: [P(x0, -0.75, 1.6, 0.2), P(b, -0.75, 1.6, 0.19), P(sp, -0.75, 1.5, 0.15, 0.16)], round: 0.95, ur: 0.82, camber: 0.02, cuts: [{ ...ail, u0: 0.5, u1: 0.86 }] }; }
     case 'swept': return { st: [P(x0, 0.6, 3.9, 0.36), P(b, 0.35, 3.7, 0.34), P(b + 4.5 * k, -3.35, 1.35, 0.1, -0.1)], round: 0.25, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
     case 'delta': return { st: [P(x0, 1.2, 7.0, 0.36), P(b, 0.75, 6.6, 0.34), P(b + 3.75 * k, -5.0, 0.55, 0.035, -0.06)], round: 0.1, ur: 0.985, camber: 0, cuts: [{ u0: 0.22, u1: 0.55, c: 0.87, name: 'flap' }, { u0: 0.57, u1: 0.9, c: 0.72, name: 'aileron' }] };
-    case 'cropped': { const f = s.stealth ? 1 : 0; return { st: [P(x0, 2.6, 8.0, 0.2), P(b, 2.3 - f * 0.3, 7.4 - f * 0.3, 0.2), P(b + 0.55 * k, 0.15 + f * 0.75, 4.9 + f * 0.75, 0.26), P(b + (3.65 + f * 0.35) * k, -3.2 - f * 0.1, f ? 0.9 : 1.15, 0.07, -0.05 - f * 0.12)], round: f ? 0.02 : 0.15, ur: 0.98, camber: 0.002, cuts: [flap, ail] }; }
+    case 'cropped': { const f = s.stealth ? 1 : 0; return { st: [P(x0, 2.6 - rx, 8.0 - rx, 0.2), P(b, 2.3 - f * 0.3 - rx, 7.4 - f * 0.3 - rx, 0.2), P(b + 0.55 * k, 0.15 + f * 0.75, 4.9 + f * 0.75, 0.26), P(b + (3.65 + f * 0.35) * k, -3.2 - f * 0.1, f ? 0.9 : 1.15, 0.07, -0.05 - f * 0.12)], round: f ? 0.02 : 0.15, ur: 0.98, camber: 0.002, cuts: [flap, ail] }; }
     case 'forward': return { st: [P(x0, 0.75, 4.9, 0.28), P(b, 0.5, 4.5, 0.28), P(b + 0.6 * k, -0.95, 2.85, 0.25), P(b + 4.2 * k, 0.6, 1.25, 0.08)], round: 0.15, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
-    default: return { st: [P(x0, 2.0, 6.6, 0.3), P(b, 1.7, 6.2, 0.3), P(b + 1.15 * k, -0.5, 3.5, 0.32)], round: 0.02, ur: 0.995, camber: 0, cuts: [] };
+    case 'diamond': case 'lambda': { // the leading edge hugs the body outline from the nose back, then breaks into the wing
+      const lam = s.wing === 'lambda', { body } = F, zf = F.ne ? F.fw + 0.1 : F.zN - F.radome - 0.12, zj = z + 0.45 * k, m = lam ? 1.08 : 0.84, xj = Math.max(body.at(zj).w, 0.4) + 0.2 * k, tipX = b + (lam ? 4.75 : 4.05) * k, tipZ = zj - (tipX - xj) * m;
+      const te = lam ? zj - 7.5 * k : tipZ - 0.8 * k - (tipX - b) * 0.62, at = (x: number, le: number, t: number, th: number, dy = 0): WSta => ({ x, y: y + dy, z: le, ch: le - t, th }), st: WSta[] = [];
+      for (let i = 0; i < 6; i++) { const t = i / 6, zz = lerp(zf, zj, t), x = body.at(zz).w + 0.035 + 0.1 * k * t * t; if (!st.length || x > st[st.length - 1].x + 0.02) st.push(at(x, zz, te, (0.1 + 0.2 * t) * k)); }
+      while (st.length && st[st.length - 1].x > xj - 0.03) st.pop();
+      st.unshift(at(Math.max(0.12, (st[0]?.x ?? xj) - 0.14), st[0]?.z ?? zj, te, 0.1 * k));
+      st.push(at(xj, zj, te, 0.33 * k));
+      const bx = Math.max(b, xj + 0.12); st.push(at(bx, zj - (bx - xj) * m, te, 0.34 * k));
+      if (lam) { const xk = bx + 1.7 * k; st.push(at(xk, zj - (xk - xj) * m, te + 1.7 * k * 0.95, 0.2 * k, -0.03)); st.push(at(tipX, tipZ, tipZ - 0.95 * k, 0.05 * k, -0.12)); }
+      else st.push(at(tipX, tipZ, tipZ - 0.8 * k, 0.05 * k, -0.06));
+      const X0 = st[0].x, uu = (x: number) => (x - X0) / (tipX - X0), ub = uu(bx);
+      return { st, round: 0.02, ur: 0.985, camber: 0, cuts: lam ? [{ u0: ub + 0.04, u1: uu(bx + 1.55 * k), c: 0.86, name: 'flap' }, { u0: uu(bx + 1.85 * k), u1: 0.66, c: 0.74, name: 'aileron' }, { u0: 0.68, u1: 0.95, c: 0.7, name: 'aileron' }] : [{ u0: ub + 0.05, u1: 0.58, c: 0.86, name: 'flap' }, { u0: 0.6, u1: 0.93, c: 0.76, name: 'aileron' }] };
+    }
+    default: return { st: [P(x0, 2.0 - rx * 0.6, 6.6 - rx * 0.6, 0.3), P(b, 1.7 - rx * 0.6, 6.2 - rx * 0.6, 0.3), P(b + 1.15 * k, -0.5, 3.5, 0.32)], round: 0.02, ur: 0.995, camber: 0, cuts: [] };
   }
 }
 
 export function buildModular(spec: Modular, kit: Kit): Aircraft {
-  const s = normalise(spec), F = frame(s), lv = LIVERIES[s.livery] ?? LIVERIES.grey, { body, k, zc } = F;
+  const full = normalise(spec), boom = full.loc === 'boom', s: Modular = boom ? { ...full, loc: full.engine === 'prop' ? 'nose' : 'tail1' } : full; // a twin fuselage is one fuselage built once, then doubled
+  const F = frame(s), lv = LIVERIES[s.livery] ?? LIVERIES.grey, { body, k, zc } = F;
   const nodes: Node[] = [], mk = (name: string, zone: Zone, ex: V3, pivot = V()) => { const n = new Node(name, zone, pivot, ex); nodes.push(n); return n; };
   const controls: Moving[] = [], gear: Moving[] = [], swing: Moving[] = [], nozzles: Moving[] = [], bay: Moving[] = [], flames: Node[] = [], props: Prop[] = [], smoke: V3[] = [];
-  const aero = s.role === 'aerobatic', two = s.crew === 'two', tailJet = !F.prop && (s.loc === 'tail1' || s.loc === 'tail2'), push = s.engine === 'prop' && s.loc === 'tail1';
+  const aero = s.role === 'aerobatic', two = s.crew === 'two', tailJet = s.loc === 'tail1' || s.loc === 'tail2' || s.loc === 'stack', push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull');
   const noseIn = tailJet && s.intake === 'nose', R = rect;
 
   // ------------------------------------------------------------ crew station first: it shapes the body
-  const co: CockpitOpt = { zc, width: F.prop ? 0.37 : 0.43, height: F.prop ? 0.46 : s.stealth ? 0.42 : 0.5, seats: two ? 2 : 1, style: F.prop && !aero && s.stage < 3 ? 'framed' : s.stealth ? 'sleek' : 'bubble', tub: F.prop ? 0.53 : 0.56, front: F.prop ? 1.0 : 1.3, back: two ? 2.5 : F.prop ? 1.2 : 1.45 };
+  const co: CockpitOpt = { zc, ...F.T.can, seats: two ? 2 : 1, style: F.wb && !aero ? 'framed' : s.stealth ? 'sleek' : 'bubble', back: two ? 2.5 : F.T.can.back };
   carveTub(body, co);
-  const [c1, c2, c3] = F.cuts;
+  const c1 = zc + co.front! + 0.1, c2 = zc - co.back! - 0.12, c3 = F.T.c3;
   const nFwd = mk('Nose section', 'body', V(0, 0, 1.7)), nCk = mk('Cockpit section', 'body', V(0, 0, 0.8)), nMid = mk('Centre section', 'body', V()), nAft = mk('Tail section', 'body', V(0, 0, -1.1));
-  const front = F.prop ? F.zN : F.zN - F.radome;
+  const front = F.zN - F.radome;
   const step = (a: number, b: number, d = 0.12) => range(a, b, Math.max(2, Math.ceil((a - b) / d)));
   const bulk = (n: Node, z: number, dir: 1 | -1) => {
     const q = body.at(z), ring = range(0, 1, 40).slice(0, 40).map((a) => { const o = V(); body.raw(z, a, o); return o; }), cy = q.y + (q.t - q.b) / 2;
@@ -120,10 +147,9 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
     n.s('dark', cap(range(0, 1, 20).slice(0, 20).map((t) => V(q.x + Math.cos(t * 6.2832) * r * 0.36, cy + Math.sin(t * 6.2832) * r * 0.36, z + dir * 0.012)), V(0, 0, dir)));
   };
   const c1b = Math.min(c1, front - 0.2);
-  if (F.prop) { /* engine module owns everything ahead of the firewall */
-    const fw = 1.25, a = Math.min(c1b, fw);
-    if (zc + 1.1 < fw - 0.3) { nFwd.add('paint', ...body.skin(step(fw, zc + 1.12))); bulk(nFwd, fw, 1); bulk(nFwd, zc + 1.12, -1); bulk(nCk, zc + 1.12, 1); nCk.add('paint', ...body.skin(step(zc + 1.12, c2, 0.045), { na: 96 })); }
-    else { nCk.add('paint', ...body.skin(step(a, c2, 0.045), { na: 96 })); bulk(nCk, a, 1); }
+  if (F.ne) { // the engine module owns everything ahead of the firewall
+    if (c1 < F.fw - 0.3) { nFwd.add('paint', ...body.skin(step(F.fw, c1))); bulk(nFwd, F.fw, 1); bulk(nFwd, c1, -1); bulk(nCk, c1, 1); nCk.add('paint', ...body.skin(step(c1, c2, 0.045), { na: 96 })); }
+    else { nCk.add('paint', ...body.skin(step(F.fw, c2, 0.045), { na: 96 })); bulk(nCk, F.fw, 1); }
   } else {
     nFwd.add('paint', ...body.skin(step(front, c1b))); bulk(nFwd, c1b, -1); bulk(nCk, c1b, 1);
     nCk.add('paint', ...body.skin(step(c1b, c2, 0.045), { na: 96 }));
@@ -136,11 +162,11 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   { const c = cockpit(body, co); hatch.place(c.glass, M()); crew.place(c.fixed, M()); }
 
   // ------------------------------------------------------------ radar and nose
-  if (!F.prop && !noseIn) {
+  if (!F.ne && !noseIn) {
     const nR = mk('Radome', 'radar', V(0, 0, 2.9)), zB = F.zN - F.radome, q = { ...body.at(zB) }, mat = s.radar === 0 ? null : s.stealth ? null : s.radar === 1 ? 'radomeL' : 'radome';
     const skin = body.skin([...range(0, 1, 18).map((t) => F.zN - F.radome * t ** 1.7)], { na: 48 });
     if (mat) nR.s(mat as any, ...skin); else nR.add('paint', ...skin);
-    if (!s.stealth && !aero) nR.s('steel', bar(V(0, body.at(F.zN).y, F.zN - 0.04), V(0, body.at(F.zN).y, F.zN + (s.engine === 'turbojet' ? 0.95 : 0.55)), 0.016, 8, 0.008));
+    if (!s.stealth && !aero) nR.s('steel', bar(V(0, body.at(F.zN).y, F.zN - 0.04), V(0, body.at(F.zN).y, F.zN + (s.body < 3 ? 0.9 : 0.55)), 0.016, 8, 0.008));
     nFwd.s('primerD', cap(range(0, 1, 40).slice(0, 40).map((a) => { const o = V(); body.raw(zB, a, o); return o; }), V(0, 0, 1)));
     const ant = nFwd.child('Radar antenna', V(0, q.y, zB), 'radar'), r = Math.min(q.w, q.t) * 0.86;
     const at = (g: Geo, z: number, tilt = 0) => g.applyMatrix4(M(V(0, q.y, zB + z), [tilt, 0, 0]));
@@ -148,7 +174,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
     if (s.radar === 2) { ant.s('dark', at(tube(0.14, 0.34, 0, 16), 0), at(box(0.3, 0.1, 0.2), 0.2)).s('gold', at(tube(r * 0.92, 0.03, -0.02, 36), 0.4, 0.12)); for (let i = -4; i <= 4; i++) { const y = (i / 4.6) * r * 0.9, w = Math.sqrt(Math.max(0, (r * 0.86) ** 2 - y * y)) * 2; if (w > 0.1) ant.s('dark', at(box(w, 0.018, 0.012, V(0, y, 0.034)), 0.4, 0.12)); } }
     if (s.radar === 3) { ant.s('dark', at(box(r * 1.2, r * 1.1, 0.26), 0.14)).s('steel', at(tube(r * 0.98, 0.05, -0.05, 40), 0.36, 0.28)); for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (x * x + y * y < 37) ant.s((x + y) % 2 ? 'copper' : 'gold', at(box(r * 0.115, r * 0.1, 0.02, V(x * r * 0.148, y * r * 0.148, 0.055)), 0.36, 0.28)); }
     if (s.radar === 3) { // infra-red search ball and cheek arrays
-      const z = Math.min(zc + 1.3 + 0.17, zB - 0.14), y = body.skinY(z, 0);
+      const z = Math.min(zc + co.front! + 0.17, zB - 0.14), y = body.skinY(z, 0);
       if (!s.stealth) nFwd.s('grey', ball(0.1, V(0.1, y + 0.02, z))).s('lens', ball(0.075, V(0.1, y + 0.045, z + 0.04)));
       for (const sd of [1, -1]) { const g = grid((u, v, o) => { body.p(zB - 0.22 - u * 0.5, sd > 0 ? 0.97 + (v - 0.5) * 0.06 : 0.53 + (v - 0.5) * 0.06, o); }, range(0, 1, 6), range(0, 1, 4), { off: 0.008, flip: false }); nFwd.s(s.stealth ? 'carbon' : 'grey', g); }
     }
@@ -158,7 +184,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   const duct: Loft[] = [];
   const hot = s.engine === 'afterburner' || s.engine === 'vector' || s.engine === 'ramjet';
   if (tailJet) {
-    const big = (s.engine === 'turbofan' ? 1.08 : 1) * (aero ? 0.86 : 1) * (push ? 0.6 : 1), zi = (push ? 0.6 : 2.5) * k, rake = s.stealth ? 0.75 : hot ? 0.5 : 0.08, q = { ...body.at(zi) };
+    const D = F.T.D, big = (s.engine === 'turbofan' ? 1.08 : 1) * (aero ? 0.86 : 1) * (push ? 0.6 : 1) * (0.25 + 0.75 * F.T.cs), zi = push ? F.T.zi - 1.6 * k : F.T.zi, along = (t: number) => lerp(zi, D[0], t), rake = s.stealth ? 0.75 : hot ? 0.5 : 0.08, q = { ...body.at(zi) };
     const mouth = (lf: Loft, z0: number, node: Node, shear: (o: V3) => number, zEnd: number) => {
       const s0 = { ...lf.at(z0) }, sh = (o: V3, z: number) => { const t = clamp(1 - (z0 - z) / 1.1); o.z += shear(o) * t * t; };
       lf.mod = (o, z) => sh(o, z);
@@ -173,29 +199,29 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
       duct.push(lf);
     };
     if (s.intake === 'cheek') for (const sd of [1, -1]) {
-      const n = mk('Intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.0, 0, 0.3)), w = 0.25 * big * (s.stage * 0.04 + 0.92), h = 0.43 * big, x = q.w + w + (s.stealth ? 0.0 : 0.075), f = s.stealth ? 0.85 : 0;
-      const bz = body.at(-3 * k).w;
-      const lf = new Loft([{ z: zi, x: sd * x, w, t: h, b: h * 1.05, n: 4.2, f, y: -0.03 }, { z: zi - 1.3 * k, x: sd * (x - 0.05), w: w * 1.2, t: h * 1.02, b: h * 1.1, n: 3.6, f, y: -0.03 }, { z: -0.8 * k, x: sd * Math.max(bz * 0.62, F.bw * 0.72), w: F.bw * 0.42, t: h, b: h, n: 2.8, f: f * 0.8 }, { z: -4.2 * k, x: sd * bz * 0.5, w: bz * 0.36, t: h * 0.7, b: h * 0.7, n: 2.4, f: f * 0.5 }]);
-      mouth(lf, zi, n, (o) => (s.stealth ? -rake * ((o.x * sd - x) * 1.1 - (o.y + 0.03) * 0.75) * 1.0 : rake * (o.y * 1.1 - (o.x * sd - x) * 0.5)), -4.2 * k);
-      if (!s.stealth) { const pl = q.w + 0.045; n.s('steel', box(0.02, h * 2.05, 0.75, V(sd * pl, -0.03, zi + 0.1))); n.s('dark', box(0.07, h * 1.7, 0.7, V(sd * (q.w + 0.01), -0.03, zi - 0.3))); }
-      if (s.engine === 'ramjet' || (s.engine === 'afterburner' && s.stage === 1)) n.s('dark', revolve([[zi + 0.62, 0.005], [zi - 0.1, w * 0.78], [zi - 0.9, w * 0.7]], 24, 0, 6.2832, 1).translate(sd * (q.w + 0.09), -0.03, 0).applyMatrix4(M(V(), [0, 0, 0], V(1, 1, 1))));
+      const n = mk('Intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.0, 0, 0.3)), w = 0.25 * big * (s.stage * 0.04 + 0.92), h = 0.43 * big, x = q.w + w + (s.stealth ? 0.0 : 0.075), f = s.stealth ? 0.85 : 0, yc = blended(s) ? -0.3 * F.T.cs : -0.03;
+      const bz = body.at(D[0] + 0.2).w;
+      const lf = new Loft([{ z: zi, x: sd * x, w, t: h, b: h * 1.05, n: 4.2, f, y: yc }, { z: zi - 1.3 * k, x: sd * (x - 0.05), w: w * 1.2, t: h * 1.02, b: h * 1.1, n: 3.6, f, y: yc }, { z: Math.min(along(0.6), zi - 1.6 * k), x: sd * Math.max(bz * 0.62, F.bw * 0.72), w: F.bw * 0.42, t: h, b: h, n: 2.8, f: f * 0.8, y: (yc + 0.03) * 0.7 }, { z: D[0] - 1.0 * k, x: sd * bz * 0.5, w: bz * 0.36, t: h * 0.7, b: h * 0.7, n: 2.4, f: f * 0.5 }]);
+      mouth(lf, zi, n, (o) => (s.stealth ? -rake * ((o.x * sd - x) * 1.1 - (o.y - yc) * 0.75) * 1.0 : rake * ((o.y - yc) * 1.1 - (o.x * sd - x) * 0.5)), D[0] - 1.0 * k);
+      if (!s.stealth) { const pl = q.w + 0.045; n.s('steel', box(0.02, h * 2.05, 0.75, V(sd * pl, yc, zi + 0.1))); n.s('dark', box(0.07, h * 1.7, 0.7, V(sd * (q.w + 0.01), yc, zi - 0.3))); }
+      if (s.engine === 'ramjet' || (s.engine === 'afterburner' && s.stage === 1)) n.s('dark', revolve([[zi + 0.62, 0.005], [zi - 0.1, w * 0.78], [zi - 0.9, w * 0.7]], 24, 0, 6.2832, 1).translate(sd * (q.w + 0.09), yc, 0).applyMatrix4(M(V(), [0, 0, 0], V(1, 1, 1))));
 n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
     if (s.intake === 'chin') {
       const n = mk('Chin intake', 'aero', V(0, -1.1, 0.3)), w = 0.56 * big * (0.92 + s.stage * 0.04), h = 0.27 * big, y = q.y - q.b - h - 0.07, f = s.stealth ? 0.8 : 0;
-      const lf = new Loft([{ z: zi + 0.3, y, w, t: h, b: h * 1.15, n: 3.4, nb: 2.6, f }, { z: zi - 1.2, y: y + 0.03, w: w * 1.06, t: h, b: h * 1.25, n: 3.2, nb: 2.7, f }, { z: -1.0 * k, y: y + 0.22, w: w * 1.04, t: h, b: h * 1.35, n: 3, nb: 2.6, f }, { z: -4.0 * k, y: y + 0.5, w: w * 0.8, t: h * 0.8, b: h * 0.9, n: 2.4, f: f * 0.5 }]);
-      mouth(lf, zi + 0.3, n, (o) => rake * (o.y - y) * 1.1, -4.0 * k);
+      const lf = new Loft([{ z: zi + 0.3, y, w, t: h, b: h * 1.15, n: 3.4, nb: 2.6, f }, { z: zi - 1.2, y: y + 0.03, w: w * 1.06, t: h, b: h * 1.25, n: 3.2, nb: 2.7, f }, { z: along(0.6), y: y + 0.22 * F.T.cs, w: w * 1.04, t: h, b: h * 1.35, n: 3, nb: 2.6, f }, { z: D[0] - 0.8 * k, y: y + 0.5 * F.T.cs, w: w * 0.8, t: h * 0.8, b: h * 0.9, n: 2.4, f: f * 0.5 }]);
+      mouth(lf, zi + 0.3, n, (o) => rake * (o.y - y) * 1.1, D[0] - 0.8 * k);
       n.s('steel', box(w * 1.7, 0.02, 0.6, V(0, y + h + 0.03, zi + 0.35))); n.s('dark', box(w * 0.5, 0.09, 0.9, V(0, y + h + 0.05, zi - 0.1)));
       if (w > 0.4) n.s('steel', box(0.03, h * 2, 0.8, V(0, y - 0.02, zi - 0.25)));
     }
     if (s.intake === 'dorsal') {
-      const z0 = Math.min(zc - (two ? 2.6 : 1.5), 1.6 * k), q0 = { ...body.at(z0) }, n = mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), w = 0.46 * big * (0.92 + s.stage * 0.04), h = 0.24 * big, y = q0.y + q0.t + h + 0.04, f = s.stealth ? 0.8 : 0;
-      const lf = new Loft([{ z: z0, y, w, t: h * 1.1, b: h, n: 2.6, nb: 3.4, f }, { z: z0 - 1.2, y: y - 0.02, w: w * 1.05, t: h * 1.2, b: h, n: 2.5, f }, { z: -3.0 * k, y: y - 0.14, w: w * 0.95, t: h * 1.05, b: h, n: 2.3, f: f * 0.6 }, { z: -5.2 * k, y: body.at(-5.2 * k).t - 0.1, w: w * 0.6, t: h * 0.35, b: h, n: 2 }]);
-      mouth(lf, z0, n, (o) => -rake * (o.y - y) * 0.9, -5.2 * k);
+      const z0 = Math.min(c2 + 0.05, F.T.zi - 0.9 * k), zE = Math.min(F.zT + 1.1 * k, z0 - 1.6), q0 = { ...body.at(z0) }, n = mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), w = 0.46 * big * (0.92 + s.stage * 0.04), h = 0.24 * big, y = q0.y + q0.t + h + 0.04, f = s.stealth ? 0.8 : 0;
+      const lf = new Loft([{ z: z0, y, w, t: h * 1.1, b: h, n: 2.6, nb: 3.4, f }, { z: z0 - 1.2, y: y - 0.02, w: w * 1.05, t: h * 1.2, b: h, n: 2.5, f }, { z: Math.min(lerp(z0, zE, 0.66), z0 - 1.35), y: y - 0.14, w: w * 0.95, t: h * 1.05, b: h, n: 2.3, f: f * 0.6 }, { z: zE, y: body.at(zE).y + body.at(zE).t - 0.1, w: w * 0.6, t: h * 0.35, b: h, n: 2 }]);
+      mouth(lf, z0, n, (o) => -rake * (o.y - y) * 0.9, zE);
       n.s('steel', box(w * 1.6, 0.02, 0.5, V(0, y - h - 0.02, z0 + 0.1)));
     }
     if (noseIn) { // open nose with the radar in the centre cone
-      const n = mk('Nose intake', 'aero', V(0, 0, 3.0)), z0 = F.zN + 1.1 * k, q1 = { ...body.at(F.zN) }, r = 0.4 * big * (0.94 + s.stage * 0.03), y = q1.y;
+      const n = mk('Nose intake', 'aero', V(0, 0, 3.0)), z0 = F.zN + 1.1 * k, q1 = { ...body.at(F.zN) }, r = q1.w * 0.8 * (0.94 + s.stage * 0.03), y = q1.y;
       const lf = new Loft([{ z: z0, y, w: r, t: r }, { z: z0 - 0.4, y, w: r * 1.1, t: r * 1.1 }, { z: F.zN, y, w: q1.w, t: q1.t }]);
       n.add('paint', ...lf.skin(range(z0, F.zN, 10)));
       n.s('chrome', revolve([[z0 - 0.25, r * 0.9], [z0 - 0.02, r * 0.93], [z0 + 0.025, r * 0.965], [z0, r * 1.0], [z0 - 0.07, r * 1.022]], 48, 0, 6.2832, 2).translate(0, y, 0));
@@ -209,9 +235,9 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   // ------------------------------------------------------------ engines
   const eng = mk('Engine', 'engine', V(0, 0, -3.9)), jk = s.engine as Exclude<Engine, 'prop'>;
   const addFlame = (p: Pre, parent: Node, pivot: V3, m: THREE.Matrix4) => { const f = parent.child('flame', pivot, 'engine'); f.place(p, m); flames.push(f); };
-  if (F.prop) {
+  if (F.ne) {
     eng.explode = V(0, 0, 2.6);
-    const z0 = F.zN, fw = 1.25, st = s.stage, r = F.r0;
+    const z0 = F.zN, fw = F.fw, yb = F.belly(fw + 0.75), st = s.stage, r = F.r0;
     const cow = mk('Cowling', 'engine', V(0, 0.95, 2.9)), low = eng;
     if (st === 2) { // radial: open ring cowl
       cow.add('paint', ...body.skin(step(z0, fw)));
@@ -219,7 +245,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       cow.s('dark', revolve([[z0 - 1.1, r * 0.86], [z0 - 0.28, r * 0.82]], 40));
       low.s('steel', tube(0.2, z0 + 0.06, z0 - 0.5, 20, 0.28)); low.s('dark', tube(0.3, z0 - 0.45, fw + 0.1, 24));
       for (const row of [0, 1]) for (let i = 0; i < 7; i++) { const a = ((i + row / 2) / 7) * 6.2832, m = M(V(0, 0, z0 - 0.32 - row * 0.36), [0, 0, a]); low.s('dark', tube(0.11, 0.5, 0.2, 14).applyMatrix4(M(V(), [0, Math.PI / 2, 0])).applyMatrix4(m)); for (let j = 0; j < 5; j++) low.s('alu', tube(0.135, 0.012, -0.012, 14).applyMatrix4(M(V(0.24 + j * 0.055, 0, 0), [0, Math.PI / 2, 0])).applyMatrix4(m)); low.s('steel', bar(V(0.2, 0.06, 0.16), V(0.52, 0.06, 0.12), 0.013, 6).applyMatrix4(m), box(0.06, 0.12, 0.14, V(0.53, 0, 0.02)).applyMatrix4(m)); }
-      for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.2832; cow.s('dark', box(0.012, 0.13, 0.22, V(Math.cos(a) * 0.63, Math.sin(a) * 0.63 - 0.02, fw + 0.14), [0, 0, a])); }
+      for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.2832; cow.s('dark', box(0.012, 0.13, 0.22, V(Math.cos(a) * (body.at(fw + 0.14).w + 0.01), Math.sin(a) * (body.at(fw + 0.14).t + 0.03) - 0.03, fw + 0.14), [0, 0, a])); }
       for (const sd of [1, -1]) for (let i = 0; i < 3; i++) cow.s('burnt', bar(V(sd * 0.5, -0.32 - i * 0.09, fw + 0.3), V(sd * (0.63 - i * 0.05), -0.36 - i * 0.1, fw - 0.15), 0.045, 10));
       low.s('primerD', bar(V(0.28, 0.2, z0 - 0.9), V(0.4, 0.35, fw), 0.025, 6), bar(V(-0.28, 0.2, z0 - 0.9), V(-0.4, 0.35, fw), 0.025, 6), bar(V(0.28, -0.2, z0 - 0.9), V(0.4, -0.4, fw), 0.025, 6), bar(V(-0.28, -0.2, z0 - 0.9), V(-0.4, -0.4, fw), 0.025, 6));
     } else {
@@ -228,31 +254,33 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       if (st === 1) { // vee twelve, stacks and chin radiator
         for (const sd of [1, -1]) { for (let i = 0; i < 6; i++) { const z = z0 - 0.45 - i * 0.2, x = body.at(z).w; cow.s('burnt', bar(V(sd * (x * 0.82), 0.16, z), V(sd * (x + 0.07), 0.12, z - 0.13), 0.036, 10)); cow.s('hole', tube(0.026, 0.002, -0.002, 8).applyMatrix4(M(V(sd * (x + 0.071), 0.12, z - 0.133), [0, sd * 0.5 + Math.PI, 0]))); } low.s('dark', box(0.17, 0.26, 1.3, V(sd * 0.15, 0.1, z0 - 0.98), [0, 0, -sd * 0.5])); low.s('red', box(0.13, 0.08, 1.2, V(sd * 0.19, 0.24, z0 - 0.98), [0, 0, -sd * 0.5])); }
         low.s('steel', box(0.32, 0.34, 1.5, V(0, -0.14, z0 - 0.95)), tube(0.16, z0 + 0.02, z0 - 0.25, 20));
-        const lf = new Loft([{ z: z0 - 0.5, y: -0.6, w: 0.24, t: 0.15, n: 3 }, { z: z0 - 1.1, y: -0.62, w: 0.28, t: 0.2, n: 3 }, { z: fw + 0.1, y: -0.56, w: 0.2, t: 0.12, n: 3 }]);
-        cow.add('paint', ...lf.skin(range(z0 - 0.5, fw + 0.1, 8), { na: 32 })); cow.s('copper', cap(lf.ring(z0 - 0.52, 24).map((p) => V(p.x * 0.9, -0.6 + (p.y + 0.6) * 0.86, z0 - 0.49)), V(0, 0, 1)));
+        const lf = new Loft([{ z: z0 - 0.5, y: yb - 0.04, w: 0.24, t: 0.15, n: 3 }, { z: z0 - 1.1, y: yb - 0.06, w: 0.28, t: 0.2, n: 3 }, { z: fw + 0.1, y: yb, w: 0.2, t: 0.12, n: 3 }]);
+        cow.add('paint', ...lf.skin(range(z0 - 0.5, fw + 0.1, 8), { na: 32 })); cow.s('copper', cap(lf.ring(z0 - 0.52, 24).map((p) => V(p.x * 0.9, yb - 0.04 + (p.y - yb + 0.04) * 0.86, z0 - 0.49)), V(0, 0, 1)));
       } else { // turboprop: chin scoop and big side exhausts
         low.place(core(0.3, 1.9, 3), M(V(0, 0, fw + 0.1))); low.s('steel', tube(0.22, z0 + 0.02, z0 - 0.3, 24, 0.3));
-        const lf = new Loft([{ z: z0 - 0.12, y: -0.5, w: 0.2, t: 0.1, n: 2.6 }, { z: z0 - 0.9, y: -0.52, w: 0.24, t: 0.16 }, { z: fw + 0.1, y: -0.48, w: 0.16, t: 0.1 }]);
+        const lf = new Loft([{ z: z0 - 0.12, y: -0.5, w: 0.2, t: 0.1, n: 2.6 }, { z: z0 - 0.9, y: Math.min(-0.5, yb + 0.04), w: 0.24, t: 0.16 }, { z: fw + 0.1, y: yb + 0.04, w: 0.16, t: 0.1 }]);
         cow.add('paint', ...lf.skin(range(z0 - 0.12, fw + 0.1, 8), { na: 32 })); cow.s('hole', cap(lf.ring(z0 - 0.14, 24).map((p) => V(p.x * 0.88, -0.5 + (p.y + 0.5) * 0.84, z0 - 0.115)), V(0, 0, 1)));
-        for (const sd of [1, -1]) { const x = body.at(1.9).w; cow.s('hot', bar(V(sd * x * 0.7, -0.08, 2.15), V(sd * (x + 0.14), -0.1, 1.72), 0.11, 18)); cow.s('hole', bar(V(sd * (x + 0.14), -0.1, 1.719), V(sd * (x + 0.142), -0.1, 1.714), 0.095, 18)); }
+        for (const sd of [1, -1]) { const x = body.at(fw + 0.65).w, ze = fw + 0.47; cow.s('hot', bar(V(sd * x * 0.7, -0.08, ze + 0.43), V(sd * (x + 0.14), -0.1, ze), 0.11, 18)); cow.s('hole', bar(V(sd * (x + 0.14), -0.1, ze - 0.001), V(sd * (x + 0.142), -0.1, ze - 0.006), 0.095, 18)); }
       }
     }
     const R0 = [1.36, 1.6, 1.5][st - 1] * (aero ? 0.86 : 1);
     if (st === 3) { props.push(propeller(eng, V(0, 0, z0 + 0.1), { R: R0, blades: 4, style: 'scimitar', hub: 0.36, len: 0.2, hubKey: 'alu' }), propeller(eng, V(0, 0, z0 + 0.38), { R: R0, blades: 4, style: 'scimitar', hub: 0.31, len: 0.62, dir: -1, hubKey: 'alu' })); }
     else props.push(propeller(eng, V(0, 0, z0 + (st === 2 ? 0.2 : 0.14)), { R: R0, blades: [2, 4][st - 1] + (st === 1 && !aero ? 1 : 0), style: st === 1 ? 'wood' : 'metal', hub: st === 2 ? 0.24 : 0.34, len: st === 2 ? 0.42 : 0.55, hubKey: st === 2 ? 'alu' : 'red' }));
-  } else if (tailJet && !push) {
+  }
+  const rear = F.ne && push ? mk('Rear engine', 'engine', V(0, 0, -2.6)) : eng;
+  if (tailJet && !push) {
     const pitch2 = s.engine === 'vector';
     F.ex.forEach(([x, y], i) => {
       const at = V(x, y, F.zT), nz = nozzle(jk, s.stage, F.re), h = eng.child('nozzle', at.clone().add(V(0, 0, -0.1)), 'engine');
       h.place(nz.pre, M(at)); addFlame(nz.flame, h, at, M(at));
       if (pitch2) nozzles.push({ node: h, axis: V(1, 0, 0), kind: 'nozzle', side: i ? -1 : 1 });
-      eng.place(core(F.re * 0.96, 3.0 * k, s.stage), M(V(x, y, F.zT + 0.35)));
+      eng.place(core(F.re * 0.96, (F.wb ? 2.5 : 3.0) * k, s.stage), M(V(x, y, F.zT + 0.35)));
     });
     nAft.s('black', cap(body.ring(F.zT + 0.01, 40), V(0, 0, -1)));
   } else if (push) {
     nAft.s('dark', cap(body.ring(F.zT, 40), V(0, 0, -1)));
-    eng.place(core(0.36, 1.7, s.stage), M(V(0, 0, F.zT + 0.5)));
-    const R0 = [1.2, 1.28, 1.35][s.stage - 1] * (aero ? 0.92 : 1), mkp = (z: number, b: number, d: 1 | -1, len: number, hub = 0.25) => props.push(propeller(eng, V(0, 0, z), { R: R0, blades: b, style: s.stage === 1 ? 'metal' : 'scimitar', hub, len, dir: d, push: true, hubKey: 'alu' }));
+    rear.place(core(F.wb ? 0.3 : 0.36, 1.7, s.stage), M(V(0, 0, F.zT + 0.5)));
+    const R0 = [1.2, 1.28, 1.35][s.stage - 1] * (aero || F.wb ? 0.92 : 1), mkp = (z: number, b: number, d: 1 | -1, len: number, hub = 0.25) => props.push(propeller(rear, V(0, 0, z), { R: R0, blades: b, style: s.stage === 1 ? 'metal' : 'scimitar', hub, len, dir: d, push: true, hubKey: 'alu' }));
     if (s.stage === 3) { mkp(F.zT - 0.12, 5, 1, 0.12); mkp(F.zT - 0.4, 5, -1, 0.5, 0.22); } else mkp(F.zT - 0.14, s.stage + 2, 1, 0.5);
     for (const sd of [1, -1]) { const x = body.at(F.zT + 1.3).w; nAft.s('hot', bar(V(sd * x * 0.7, 0.05, F.zT + 1.5), V(sd * (x + 0.12), 0.05, F.zT + 1.15), 0.085, 16)); nAft.s('hole', bar(V(sd * (x + 0.12), 0.05, F.zT + 1.149), V(sd * (x + 0.121), 0.05, F.zT + 1.145), 0.07, 14)); }
   }
@@ -263,7 +291,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   const badge = lv.badge, num = lv.num + s.num;
   for (const sd of [1, -1] as const) {
     const w = new Wing(pf.st, sd, pf), n = mk(sd > 0 ? 'Left wing' : 'Right wing', 'aero', V(sd * 1.9, 0, 0));
-    controlWing(n, w, pf.cuts, controls);
+    n.flex = sd; controlWing(n, w, pf.cuts, controls);
     wings.push(w); wn.push(n);
     let tip = w;
     if (s.wing === 'swing') { // outer panel swivels on a pivot buried in the glove
@@ -276,15 +304,15 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       const dx = lerp(ow.x0, ow.x1, 0.62); for (const top of [true, false]) o.add('decal', ow.decal(dx, 0.4, 0.85 * K, 0.85 * K, top, 0.007, R(top && sd < 0 ? num : badge)));
       tip = ow; tips.push(ow.mid(1, 0.5));
     } else {
-      const big = s.wing === 'delta' || s.wing === 'cropped', dx = lerp(w.x0, w.x1, big ? 0.56 : 0.66), S = w.sec(w.u(dx)), dd = Math.min(S.ch * (big ? 0.42 : 0.56), (w.x1 - w.x0) * 0.3);
+      const big = s.wing === 'delta' || s.wing === 'cropped' || blended(s), dx = lerp(w.x0, w.x1, big ? 0.56 : 0.66), S = w.sec(w.u(dx)), dd = Math.min(S.ch * (big ? 0.42 : 0.56), (w.x1 - w.x0) * 0.3);
       for (const top of [true, false]) n.add('decal', w.decal(dx, big ? 0.46 : 0.4, dd, dd, top, 0.007, R(top && sd < 0 && s.wing !== 'biplane' ? num : badge)));
-      { const q = w.sec(0.3); n.add('decal', w.decal(lerp(w.x0, w.x1, 0.3), 0.68, 0.13, 0.5, true, 0.007, R('nostep'))); void q; }
+      { const q = w.sec(0.3); n.add('decal', w.decal(lerp(w.x0, w.x1, blended(s) ? 0.4 : 0.3), blended(s) ? 0.78 : 0.68, 0.13, 0.5, true, 0.007, R('nostep'))); void q; }
       tips.push(w.mid(1, 0.45));
     }
     // navigation lights, static wicks
     const tz = tip.mid(0.985, 0.12); (s.wing === 'swing' ? n.kids.find((q) => q.name === 'Swing panel')! : n).s(sd > 0 ? 'lampR' : 'lampG', ball(0.045, tz, V(0.8, 0.6, 1.5), 12));
     if (s.wing === 'biplane') {
-      const up = new Wing([{ ...pf.st[0], x: 0, y: F.wy + 1.5, z: pf.st[0].z + 0.42 }, { ...pf.st[2], y: F.wy + 1.5 + 0.06, z: pf.st[0].z + 0.42 }], sd, pf), un = mk('Upper wing ' + sd, 'aero', V(sd * 0.9, 1.5, 0));
+      const up = new Wing([{ ...pf.st[0], x: 0, y: F.wy + 1.5, z: pf.st[0].z + 0.42 }, { ...pf.st[2], y: F.wy + 1.5 + 0.06, z: pf.st[0].z + 0.42 }], sd, pf), un = mk('Upper wing ' + sd, 'aero', V(sd * 0.9, 1.5, 0)); un.flex = sd;
       controlWing(un, up, pf.cuts, controls);
       un.add('decal', up.decal(up.x1 * 0.7, 0.4, 0.85 * F.k, 0.85 * F.k, true, 0.007, sd > 0 ? R(badge) : R(num)));
       const a = w.mid(0.72, 0.18), b = w.mid(0.72, 0.72), ua = up.at(up.u(a.x * sd), 0.2), ub = up.at(up.u(b.x * sd), 0.72);
@@ -297,8 +325,8 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
 
   // ------------------------------------------------------------ fins, stabilisers, canards, strakes
-  const old = F.prop || s.engine === 'prop', K = F.k * (F.prop ? 0.8 : 1), tz = F.prop ? F.zT + 1.95 : F.zT + (s.loc === 'wing' || s.loc === 'dorsal' ? 2.5 : 2.75) * F.k, hasT = s.fins !== 'tailless';
-  const fr = old ? { round: 0.9, ur: 0.78 } : { round: 0.15, ur: 0.97 };
+  const old = F.wb, K = F.T.kf, tz = old ? F.zT + (tailJet || push ? 1.6 : 1.95) : F.zT + (tailJet || push ? 2.75 : 2.5) * F.k, hasT = s.fins !== 'tailless' && s.fins !== 'none';
+  const fr = old ? { round: 0.9, ur: 0.78 } : s.body === 2 ? { round: 0.45, ur: 0.92 } : { round: 0.15, ur: 0.97 };
   const fin = (x: number, y: number, z: number, cant: number, h: number, c0: number, c1: number, sweep: number, name: string, sd: number) => {
     const w = new Wing([{ x: -0.25, y: 0, z: 0.1, ch: c0 * 1.05, th: 0.15 * K }, { x: 0, y: 0, z: 0, ch: c0, th: 0.14 * K }, { x: h, y: 0, z: -sweep, ch: c1, th: 0.06 * K }], 1, fr);
     const m = M(V(x, y, z), [0, 0, Math.PI / 2 - sd * cant]), n = mk(name, 'aero', V(sd * 0.7, 1.3, -0.9));
@@ -313,7 +341,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     return { w, m, n };
   };
   const topAt = (z: number, x = 0) => body.skinY(z, x) - 0.03;
-  let finTop: V3 | null = null;
+  let finTop: V3 | null = null, stab: { y: number; z: number; ch: number; th: number } | null = null;
   if (s.fins === 'single' || s.fins === 'ttail' || s.fins === 'tailless') {
     const h = (s.fins === 'tailless' ? 2.5 : old ? 1.65 : 2.2) * K, c0 = (old ? 1.75 : s.fins === 'tailless' ? 3.2 : 2.7) * K, q = fin(0, topAt(tz - c0 * 0.4), tz, 0, h, c0, c0 * (old ? 0.5 : 0.36), old ? 0.6 * K : h * 0.92, 'Fin', 0);
     finTop = q.w.mid(0.97, 0.5).applyMatrix4(q.m);
@@ -323,18 +351,20 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   } else if (s.fins === 'twin' || s.fins === 'canted') {
     const c = s.fins === 'canted' ? (s.stealth ? 0.5 : 0.36) : 0, h = (old ? 1.35 : 2.05) * K, c0 = (old ? 1.4 : 2.45) * K, x = Math.max(body.at(tz - 1).w * (s.loc === 'tail2' ? 0.82 : 0.7), old ? 0.3 : 0.5);
     for (const sd of [1, -1]) fin(sd * x, topAt(tz - 1, x) , tz + 0.25 * K, c, h, c0, c0 * (s.stealth ? 0.5 : 0.4), h * 0.8, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd);
-  } else { // v tail
-    const h = (old ? 2.1 : 2.6) * K, c0 = (old ? 1.5 : 2.3) * K;
-    for (const sd of [1, -1]) fin(sd * Math.min(0.3, body.at(tz - 1).w * 0.5), topAt(tz - 1, 0.25), tz, 0.82, h, c0, c0 * 0.45, (old ? 0.35 : 0.75) * h, 'Ruddervator', sd);
+  } else if (s.fins === 'vtail') {
+    const sharp = blended(s), h = (old ? 2.1 : sharp ? 2.85 : 2.6) * K, c0 = (old ? 1.5 : sharp ? 3.0 : 2.3) * K, vx = sharp || s.loc === 'tail2' ? body.at(tz - 1).w * 0.72 : Math.min(0.3, body.at(tz - 1).w * 0.5);
+    for (const sd of [1, -1]) fin(sd * vx, topAt(tz - 1, vx), tz + (sharp ? 0.55 * K : 0), sharp ? 0.87 : 0.82, h, c0, c0 * (sharp ? 0.3 : 0.45), (old ? 0.35 : 0.8) * h, 'Ruddervator', sd);
   }
   if (hasT && s.fins !== 'vtail') for (const sd of [1, -1] as const) {
     const high = s.fins === 'ttail' && finTop, x0 = high ? 0 : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
     const w = new Wing([{ x: x0, y, z, ch: c0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + sp, y, z: z - sw, ch: c0 * (old ? 0.6 : 0.42), th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
+    stab = { y, z, ch: c0, th: 0.11 * K };
     if (old) controlWing(n, w, [{ u0: 0.2, u1: 0.94, c: 0.6, name: 'elevator' }], controls);
     else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
   }
+  const L2 = aero ? 0.91 : 1;
   if (s.canards) for (const sd of [1, -1] as const) {
-    const z = (F.prop ? 2.2 : s.seat === 'fwd' ? 3.1 : 3.9) * F.k, cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < 2.9 * k ? body.at(z).w + 0.5 : body.at(z).w * 0.8, y = F.prop ? 0.18 : 0.3;
+    const z = F.wb ? 2.0 : s.body === 2 ? (s.seat === 'fwd' ? 2.35 : 3.3) * L2 : (s.seat === 'fwd' ? 3.1 : 3.9) * F.k, cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < F.T.zi + 0.4 ? body.at(z).w + 0.5 * F.T.cs : body.at(z).w * 0.8, y = F.wb ? 0.18 : 0.3;
     const w = new Wing([{ x: x0, y, z, ch: 1.35 * K, th: 0.1 }, { x: x0 + 1.45 * K, y: y + 0.12, z: z - 1.05 * K, ch: 0.5 * K, th: 0.04 }], sd, { round: 0.2, ur: 0.95 }), n = mk('Canard ' + sd, 'aero', V(sd * 1.5, 0.3, 1.0), w.mid(0, 0.5));
     n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'canard', side: sd });
   }
@@ -347,7 +377,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   if (s.loc === 'wing' || s.loc === 'dorsal') {
     eng.explode = V(0, 0, 0);
     for (const sd of [1, -1] as const) {
-      const w = wings[sd > 0 ? 0 : 1], xw = F.bw + (s.engine === 'turbofan' ? 1.35 : 1.5) * F.k, u = clamp(w.u(xw), 0, 0.9), S = w.sec(u), n = mk('Engine pod ' + (sd > 0 ? 'L' : 'R'), 'engine', V(sd * 1.9, s.loc === 'dorsal' ? 1.3 : -1.0, 1.4));
+      const w = wings[sd > 0 ? 0 : 1], xw = F.bw + (s.engine === 'turbofan' ? 1.35 : 1.5) * F.k, u = clamp(w.u(xw), 0, 0.9), S = w.sec(u), n = mk('Engine pod ' + (sd > 0 ? 'L' : 'R'), 'engine', V(sd * 1.9, s.loc === 'dorsal' ? 1.3 : -1.0, 1.4)); if (s.loc === 'wing') n.flex = sd;
       if (s.engine === 'prop') {
         const st = s.stage, r = [0.34, 0.5, 0.36][st - 1], zf = S.z + 1.5 * F.k + 0.2, y = S.y, zb = S.z - S.ch * 0.95;
         const lf = new Loft([{ z: zf, x: sd * xw, y, w: r * 0.92, t: r * 0.92 }, { z: zf - 0.4, x: sd * xw, y, w: r * 1.06, t: r * 1.05, b: r * 1.15 }, { z: S.z - 0.5, x: sd * xw, y: y - 0.03, w: r * 0.98, t: r * 0.95, b: r * 1.2, n: 2.3 }, { z: zb, x: sd * xw, y: y - 0.02, w: 0.05, t: 0.05 }]);
@@ -356,43 +386,47 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
         const R0 = [1.05, 1.15, 1.2][st - 1];
         props.push(propeller(n, V(sd * xw, y, zf + 0.1), { R: Math.min(R0, xw - F.bw * 0.4), blades: [3, 4, 6][st - 1], style: st === 3 ? 'scimitar' : 'metal', hub: 0.24, len: 0.42, dir: sd, hubKey: st === 2 ? 'alu' : 'red' }));
       } else {
-        const p = pod(jk, s.stage), at = s.loc === 'wing' ? V(sd * xw, S.y - p.R - 0.22, S.z - p.len * 0.12) : V(sd * (body.at(-3.2 * k).w + p.R + 0.28), body.at(-3.2 * k).t + p.R * 0.45, -2.9 * k);
+        const p = pod(jk, s.stage), at = s.loc === 'wing' ? V(sd * xw, S.y - p.R - 0.22, S.z - p.len * 0.12) : V(sd * (body.at(F.T.D[0]).w + p.R + 0.28), body.at(F.T.D[0]).t + p.R * 0.45, F.T.D[0] + 0.3 * k);
         if (s.loc === 'wing' && s.engine !== 'turbofan') at.y = S.y - p.R - 0.14;
         n.place(p.pre, M(at)); addFlame(p.flame, n, at, M(at));
         if (s.loc === 'wing') n.add('paint', pylon(w.at(u, 0.35).add(V(0, 0.04, 0)), 0.5, Math.min(p.len * 0.6, S.ch * 0.8)));
-        else { const q = new Wing([{ x: 0, y: 0, z: 0.9, ch: 1.9, th: 0.2 }, { x: 0.75, y: 0, z: 0.75, ch: 1.6, th: 0.16 }], 1, { round: 0 }), a = V(sd * body.at(-3.2 * k).w * 0.55, body.at(-3.2 * k).t * 0.45, at.z), ang = Math.atan2(at.y - p.R * 0.3 - a.y, (at.x - a.x) * sd); n.add('paint', q.slab(0, 1, 0, 1, 6).applyMatrix4(M(a, [0, 0, sd > 0 ? ang : Math.PI - ang]))); }
+        else { const q = new Wing([{ x: 0, y: 0, z: 0.9, ch: 1.9, th: 0.2 }, { x: 0.75, y: 0, z: 0.75, ch: 1.6, th: 0.16 }], 1, { round: 0 }), a = V(sd * body.at(F.T.D[0]).w * 0.55, body.at(F.T.D[0]).t * 0.45, at.z), ang = Math.atan2(at.y - p.R * 0.3 - a.y, (at.x - a.x) * sd); n.add('paint', q.slab(0, 1, 0, 1, 6).applyMatrix4(M(a, [0, 0, sd > 0 ? ang : Math.PI - ang]))); }
       }
     }
   }
 
   // ------------------------------------------------------------ specials
   if (s.crew === 'computer') {
-    const n = mk('Flight computer', 'special', V(0, 1.9, -0.6)), z0 = zc - (F.prop ? 1.3 : 1.6), L = F.prop ? 1.2 : 1.7, y = (z: number) => body.skinY(z, 0);
+    const n = mk('Flight computer', 'special', V(0, 1.9, -0.6)), z0 = c2 + 0.05, L = F.wb ? 1.2 : 1.7, y = (z: number) => body.skinY(z, 0);
     const lf = new Loft([{ z: z0, y: y(z0) - 0.03, w: 0.05, t: 0.03, n: 2.6 }, { z: z0 - 0.4, y: y(z0 - 0.4) - 0.02, w: 0.2, t: 0.17, b: 0.1, n: 2.8 }, { z: z0 - L * 0.7, y: y(z0 - L * 0.7) - 0.02, w: 0.2, t: 0.16, b: 0.1, n: 2.8 }, { z: z0 - L, y: y(z0 - L) - 0.04, w: 0.06, t: 0.04 }]);
     n.add('paint', ...lf.skin(range(z0, z0 - L, 14), { na: 28 }));
     n.s('eye', box(0.16, 0.03, 0.02, V(0, y(z0 - 0.3) + 0.11, z0 - 0.19), [-0.6, 0, 0])); n.s('dark', box(0.22, 0.02, 0.5, V(0, y(z0 - 0.8) + 0.155, z0 - 0.85)));
     for (const x of [0.07, -0.07]) n.s('black', bar(V(x, y(z0 - L * 0.75) + 0.1, z0 - L * 0.72), V(x * 1.3, y(z0 - L * 0.8) + 0.42, z0 - L * 0.86), 0.008, 6));
-    const zb = (F.prop ? -0.9 : 3.9 * k), yb = Math.min(F.belly(zb)), e = mk('Sensor turret', 'special', V(0, -1.0, 0.8)); // electro-optic ball
+    const zb = F.wb ? (F.ne ? -0.9 : 0.9) : F.T.zG + 0.2 * k, yb = Math.min(F.belly(zb)), e = mk('Sensor turret', 'special', V(0, -1.0, 0.8)); // electro-optic ball
     e.s('dark', tube(0.16, 0.05, -0.05, 20).applyMatrix4(M(V(0, yb - 0.01, zb), [Math.PI / 2, 0, 0]))); e.s('grey', ball(0.165, V(0, yb - 0.11, zb))); e.s('lens', ball(0.085, V(0, yb - 0.15, zb + 0.095))); e.s('eye', ball(0.024, V(0.08, yb - 0.11, zb + 0.14), V(1, 1, 1), 10));
   }
+  if (s.stealth && tailJet) { // sawtooth deck under the nozzles hides the hot end from below
+    const n = mk('Exhaust deck', 'special', V(0, -0.9, -2.2)), hw = (F.ex[0][0] || 0) + F.re + 0.22, y = Math.min(...F.ex.map((e) => e[1])) - (s.engine === 'vector' && s.stage === 3 ? F.re * 0.64 : F.re + 0.03), L0 = F.zT + 1.5, d = (x: number, e: number): WSta => ({ x, y, z: L0, ch: 1.5 + e, th: 0.11 });
+    for (const sd of [1, -1] as const) n.add('paint', new Wing([d(0, 1.75), d(hw * 0.5, 1.15), d(hw, 1.6), d(hw + 0.16, 0.5)], sd, { round: 0 }).slab(0, 1, 0, 1, 7));
+  }
   if (s.supercruise && !noseIn) { // chine fences and dump vents mark the long-legged body
-    for (const sd of [1, -1]) { const g = grid((u, v, o) => body.p(lerp(-4.0, -4.6, u) * k, sd > 0 ? lerp(0.1, 0.2, v) : lerp(0.4, 0.3, v), o), range(0, 1, 4), range(0, 1, 8), { off: 0.006 }); nAft.s('hot', g); }
+    for (const sd of [1, -1]) { const g = grid((u, v, o) => body.p(F.zT + lerp(2.1, 1.5, u) * k, sd > 0 ? lerp(0.1, 0.2, v) : lerp(0.4, 0.3, v), o), range(0, 1, 4), range(0, 1, 8), { off: 0.006, flip: sd < 0 }); nAft.s('hot', g); }
   }
 
   // ------------------------------------------------------------ weapons
-  const stores: StoreKey[] = []; let dropped = 0, used = 0, max = 0, lowest = 0;
+  const stores: StoreKey[] = []; let wingKg = 0, dropped = 0, used = 0, max = 0, lowest = 0;
   if (!aero) {
-    const gunN = mk('Guns', 'weapons', V(0, 0, 0)), zs = F.prop ? F.zN - 0.3 : front - 0.35;
+    const gunN = mk('Guns', 'weapons', V(0, 0, 0)), zs = F.ne ? F.zN - 0.3 : front - 0.35;
     if (s.gun === 'mg') for (const sd of [1, -1]) {
-      if (F.prop) { const z = 1.5, x = 0.2, y = body.skinY(z, x); gunN.place(barrel(0.75, 0.022), M(V(sd * x, y + 0.02, z - 0.1))); gunN.add('paint', ball(0.085, V(sd * x, y, z - 0.35), V(0.8, 0.7, 4))); }
+      if (F.ne) { const z = F.fw + 0.25, x = 0.2, y = body.skinY(z, x); gunN.place(barrel(0.75, 0.022), M(V(sd * x, y + 0.02, z - 0.1))); gunN.add('paint', ball(0.085, V(sd * x, y, z - 0.35), V(0.8, 0.7, 4))); }
       else { const y = -0.18, x = body.at(zs - 0.6).w; gunN.place(barrel(0.6, 0.022), M(V(sd * x * 0.97, y, zs - 0.6))); gunN.s('dark', ball(0.06, V(sd * x * 0.97, y, zs - 0.6), V(0.7, 0.9, 4))); }
     }
     if (s.gun === 'cannon') {
-      if (F.prop || s.engine === 'prop' || s.loc === 'wing') for (const sd of [1, -1]) { const w = wings[sd > 0 ? 0 : 1], n = wn[sd > 0 ? 0 : 1]; for (const d of [0, 0.26]) { const xw = F.bw + (s.loc === 'wing' ? 2.45 : 1.5) * K + d, a = w.mid(Math.min(0.9, w.u(xw)), 0.02); n.place(barrel(0.85, 0.028), M(a.clone().add(V(0, 0, -0.15)))); n.s('steel', tube(0.05, 0.12, -0.2, 12).applyMatrix4(M(a))); } }
+      if (F.wb || F.ne || s.loc === 'wing') for (const sd of [1, -1]) { const w = wings[sd > 0 ? 0 : 1], n = wn[sd > 0 ? 0 : 1]; for (const d of [0, 0.26]) { const xw = F.bw + (s.loc === 'wing' ? 2.45 : 1.5) * K + d, a = w.mid(Math.min(0.9, w.u(xw)), 0.02); n.place(barrel(0.85, 0.028), M(a.clone().add(V(0, 0, -0.15)))); n.s('steel', tube(0.05, 0.12, -0.2, 12).applyMatrix4(M(a))); } }
       else for (const sd of [1, -1]) { const x = body.at(zs - 0.3).w * 0.62, y = body.skinY(zs - 0.3, x, false) - 0.0; gunN.place(barrel(0.75, 0.032), M(V(sd * x, y, zs - 0.45))); gunN.add('paint', ball(0.1, V(sd * x, y + 0.02, zs - 0.75), V(0.8, 0.8, 5))); }
     }
     if (s.gun === 'rotary') {
-      if (F.prop) gunN.place(store('gunpod'), M(V(0, F.belly(-0.3) - 0.04, -0.2)));
+      if (F.wb) { const x = F.bw + 0.42, a = wings[0].at(clamp(wings[0].u(x)), 0.35); gunN.place(store('gunpod'), M(V(a.x, a.y + 0.03, a.z))); }
       else { const z = Math.min(zc - 0.2, 3.4 * k), x = body.at(z).w, y = 0.3; const p = V(x * 0.8, y, z); gunN.place(gatling(0.7), M(p)); gunN.add('paint', ...new Loft([{ z: z + 0.25, x: p.x, y, w: 0.13, t: 0.13 }, { z: z - 0.3, x: p.x, y, w: 0.15, t: 0.15 }, { z: z - 1.6, x: p.x * 0.8, y: y * 0.8, w: 0.04, t: 0.05 }]).skin(range(z + 0.25, z - 1.6, 10), { na: 22 })); gunN.s('hole', cap(range(0, 1, 20).slice(0, 20).map((t) => V(p.x + Math.cos(t * 6.2832) * 0.125, y + Math.sin(t * 6.2832) * 0.125, z + 0.24)), V(0, 0, 1))); gunN.s('burnt', grid((u, v, o) => body.p(z + 0.3 + u * 0.7, lerp(0.05, 0.085, v), o), range(0, 1, 6), range(0, 1, 5), { off: 0.005, flip: true })); }
     }
     // hardpoints, inboard to outboard
@@ -409,15 +443,15 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
         items.forEach((it, i) => { const col = i % 2 ? -1 : 1, row = Math.floor(i / 2), m = n.child('store', V(), 'weapons', V(0, -0.7 - 0.2 * row, 0)); const three = items.length > 4; m.place(store(it), M(V(col * (three ? 0.34 : 0.3) - (row === 2 ? col * 0.19 : 0), yb - 0.05 - (row === 2 ? 0.24 : 0), lerp(zA, zB, row === 1 && !three ? 0.5 : 0.5) + (row === 1 ? -1.0 : row === 0 && items.length > 2 ? 0.95 : 0)), [0, 0, 0], it === 'iron' || it === 'guided' ? 0.82 : 0.78)); });
       }
     } else {
-      const small = F.prop || s.wing === 'biplane', biN = s.wing === 'biplane', podded = s.loc === 'wing';
+      const small = F.wb || s.wing === 'biplane', biN = s.wing === 'biplane', podded = s.loc === 'wing';
       type HP = { x: number; w: Wing; n: Node; sd: number; tip?: boolean; heavy?: boolean };
       const rowX = small ? [1.35, 2.15, 2.95] : podded ? [2.55, 3.35] : s.wing === 'swing' ? [0.2, 0.9] : s.wing === 'delta' ? [0.7, 1.55, 2.35] : [0.75, 1.6, 2.4, 3.1], lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.45) * k;
       const pairs = rowX.map((x) => F.bw + x * F.k * (small ? 0.9 : 1)).filter((x) => x < lim).map((x, i) => [1, -1].map((sd) => ({ x, w: wings[sd > 0 ? 0 : 1], n: wn[sd > 0 ? 0 : 1], sd, heavy: i === 0 }) as HP));
-      const tipPair = (!small && s.wing !== 'delta' && s.wing !== 'swing' && s.engine !== 'turbofan') ? [1, -1].map((sd) => ({ x: wings[0].x1, w: wings[sd > 0 ? 0 : 1], n: wn[sd > 0 ? 0 : 1], sd, tip: true }) as HP) : [];
-      const belly = !biN && !(tailJet && s.intake === 'chin' && F.prop);
+      const tipPair = (!small && s.wing !== 'delta' && s.wing !== 'swing' && !blended(s) && s.engine !== 'turbofan') ? [1, -1].map((sd) => ({ x: wings[0].x1, w: wings[sd > 0 ? 0 : 1], n: wn[sd > 0 ? 0 : 1], sd, tip: true }) as HP) : [];
+      const belly = !biN;
       max = pairs.length * 2 + tipPair.length + (belly ? 1 : 0);
       const hang1 = (h: HP, it: StoreKey, dual: boolean, alone = true) => {
-        const u = clamp(h.w.u(h.x), 0, 0.97), S = h.w.sec(u), top = h.w.at(u, 0.42), d = small ? 0.14 : 0.24, n = mk('Store', 'weapons', V(h.sd * 1.9, -1.1, 0.2));
+        const u = clamp(h.w.u(h.x), 0, 0.97), S = h.w.sec(u), top = h.w.at(u, 0.42), d = small ? 0.14 : 0.24, n = mk('Store', 'weapons', V(h.sd * 1.9, -1.1, 0.2)); n.flex = h.sd; wingKg += STORE_KG[it] * (dual ? 2 : 1);
         if (h.tip) { const t = h.w.mid(0.995, 0.4); h.n.s('lgrey', box(0.05, 0.07, 1.9, V(t.x + h.sd * 0.02, t.y, t.z))); n.place(store(it), M(V(t.x + h.sd * 0.14, t.y + 0.078, t.z + 0.1))); n.explode = V(h.sd * 2.6, 0, 0.3); lowest = Math.min(lowest, t.y - 0.4); return; }
         h.n.add('paint', pylon(top.clone().add(V(0, 0.03, 0)), d, Math.min(1.5, S.ch * 0.6)));
         const foot = V(top.x, top.y + 0.03 - d, top.z), zz = foot.z + 0.15; h.n.s('lgrey', box(0.07, 0.04, 1.1, V(foot.x, foot.y, zz - 0.05)));
@@ -425,10 +459,10 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
         else n.place(store(it), M(V(foot.x, foot.y - 0.02, zz)));
         lowest = Math.min(lowest, foot.y - (it === 'tank' ? 0.72 : it === 'iron' || it === 'guided' || it === 'rockets' ? 0.55 : 0.42)); void alone;
       };
-      const free = pairs.slice(), bellyAt = (it: StoreKey) => { const z = -0.6 * k, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); const n = mk('Centre store', 'weapons', V(0, -1.3, 0)); nMid.add('paint', pylon(V(0, y + 0.06, z), 0.2, 1.2)); n.place(store(it), M(V(0, y - 0.14, z + 0.1))); lowest = Math.min(lowest, y - 0.85); };
-      if (s.tanks) { if (belly && !(F.prop && s.stage === 1 && false)) { bellyAt('tank'); stores.push('tank'); used++; if (!small && free.length > 2) { const p = free.shift()!; p.forEach((h) => { hang1(h, 'tank', false); stores.push('tank'); used++; }); } } else dropped++; }
+      const free = pairs.slice(), bellyAt = (it: StoreKey) => { if (boom) stores.push(it); const z = -0.6 * k, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); const n = mk('Centre store', 'weapons', V(0, -1.3, 0)); nMid.add('paint', pylon(V(0, y + 0.06, z), 0.2, 1.2)); n.place(store(it), M(V(0, y - 0.14, z + 0.1))); lowest = Math.min(lowest, y - 0.85); };
+      if (s.tanks) { if (belly) { bellyAt('tank'); stores.push('tank'); used++; if (!small && free.length > 2) { const p = free.shift()!; p.forEach((h) => { hang1(h, 'tank', false); stores.push('tank'); used++; }); } } else dropped++; }
       if (s.jammer) { if (!s.tanks && belly) { bellyAt('jammer'); used++; stores.push('jammer'); } else if (free.length) { const h = free[free.length - 1][0]; hang1(h, 'jammer', false); used++; stores.push('jammer'); free[free.length - 1] = [free[free.length - 1][1]]; } }
-      if (F.prop && s.radar > 0) { const p = wings[1], u = p.u(p.x1 * 0.72), a = p.mid(u, 0.0); wn[1].place(store('radarpod'), M(V(a.x, a.y + 0.25, a.z - 0.1), [0, 0, 0], 0.8 + s.radar * 0.12)); stores.push('radarpod'); }
+      if (F.ne && s.radar > 0) { const p = wings[1], u = p.u(p.x1 * 0.72), a = p.mid(u, 0.0); wn[1].place(store('radarpod'), M(V(a.x, a.y + 0.25, a.z - 0.1), [0, 0, 0], 0.8 + s.radar * 0.12)); stores.push('radarpod'); }
       const take = (it: StoreKey, count: number, order: HP[][]) => {
         let left = count;
         const slots = order.reduce((a, p) => a + p.length, 0); let cap2 = left > slots;
@@ -448,49 +482,49 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       const g = (u0: number, u1: number, v0: number, v1: number) => grid((u, v, o) => body.p(lerp(z0, z1, u), sd > 0 ? (lerp(0.1, -0.12, v) + 1) % 1 : lerp(0.4, 0.62, v), o), range(u0, u1, 6), range(v0, v1, 6), { off: 0.032, flip: sd > 0 });
       for (const [a, b] of [[0, 0.32], [0.34, 0.66], [0.68, 1]]) for (const [c, d] of [[0, 0.48], [0.52, 1]]) { n.s('olive', g(a, b, c, d)); const o = V(); for (const u of [a + 0.03, b - 0.03]) for (const v of [c + 0.05, d - 0.05]) { body.p(lerp(z0, z1, u), sd > 0 ? (lerp(0.1, -0.12, v) + 1) % 1 : lerp(0.4, 0.62, v), o); n.s('steel', ball(0.018, V(o.x + sd * 0.037, o.y, o.z), V(1, 1, 1), 8)); } }
     }
-    if (F.prop) n.s('olive', grid((u, v, o) => body.p(lerp(2.2, 1.4, u), lerp(0.62, 0.88, v), o), range(0, 1, 4), range(0, 1, 10), { off: 0.035 }));
+    if (F.ne) n.s('olive', grid((u, v, o) => body.p(F.fw + lerp(0.95, 0.15, u), lerp(0.62, 0.88, v), o), range(0, 1, 4), range(0, 1, 10), { off: 0.035 }));
     else { for (const sd of [1, -1]) n.s('olive', grid((u, v, o) => body.p(lerp(F.zT + 2.0, F.zT + 0.5, u), sd > 0 ? (lerp(0.06, -0.1, v) + 1) % 1 : lerp(0.44, 0.6, v), o), range(0, 1, 6), range(0, 1, 6), { off: 0.03, flip: sd > 0 })); }
   }
   if (s.flares) {
-    const n = mk('Flare dispensers', 'defence', V(0, 0.6, -1.0)), z = F.prop ? -2.3 : F.zT + 1.9;
+    const n = mk('Flare dispensers', 'defence', V(0, 0.6, -1.0)), z = F.wb ? -2.3 : F.zT + 1.9;
     for (const sd of [1, -1]) {
       const x = body.at(z).w * 0.62, y = body.skinY(z, x, false), a = sd * 0.75, m = M(V(sd * x * 1.02, y + 0.04, z), [0, 0, a]);
       n.s('dark', box(0.3, 0.1, 0.5).applyMatrix4(m)); for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) n.s((i + j) % 5 ? 'alu' : 'red', box(0.052, 0.012, 0.052, V(-0.1 + i * 0.067, -0.052, -0.2 + j * 0.067)).applyMatrix4(m));
-      if (!F.prop) { const x2 = body.at(z - 0.3).w * 0.55, y2 = body.skinY(z - 0.3, x2); const m2 = M(V(sd * x2, y2 + 0.015, z - 0.3), [0, 0, -sd * 0.5]); n.s('dark', box(0.24, 0.05, 0.42).applyMatrix4(m2)); for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) n.s('alu', box(0.05, 0.012, 0.05, V(-0.067 + i * 0.067, 0.028, -0.168 + j * 0.067)).applyMatrix4(m2)); }
+      if (!F.wb) { const x2 = body.at(z - 0.3).w * 0.55, y2 = body.skinY(z - 0.3, x2); const m2 = M(V(sd * x2, y2 + 0.015, z - 0.3), [0, 0, -sd * 0.5]); n.s('dark', box(0.24, 0.05, 0.42).applyMatrix4(m2)); for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) n.s('alu', box(0.05, 0.012, 0.05, V(-0.067 + i * 0.067, 0.028, -0.168 + j * 0.067)).applyMatrix4(m2)); }
     }
   }
   if (s.jammer) {
-    const n = mk('Jammer blades', 'defence', V(0, 0.9, 0)), z = F.prop ? -2.6 : -1.6 * k;
+    const n = mk('Jammer blades', 'defence', V(0, 0.9, 0)), z = F.wb ? -2.6 : -1.6 * k;
     for (const [dz, up] of [[0, 1], [0.55, 1], [0.3, -1], [0.9, -1]] as const) { const zz = z + dz, y = body.skinY(zz, 0, up > 0); if (tailJet && s.intake === 'chin' && up < 0) continue; const w = new Wing([{ x: 0, y: 0, z: 0.12, ch: 0.26, th: 0.03 }, { x: 0.26, y: 0, z: 0.0, ch: 0.13, th: 0.015 }], 1, { round: 0.2 }); n.s(up > 0 ? 'lgrey' : 'black', w.slab(0, 1, 0, 1, 4).applyMatrix4(M(V(0, y - up * 0.02, zz), [0, 0, (up * Math.PI) / 2]))); }
   }
   if (s.turret) {
-    const n = mk('Laser turret', 'defence', V(0, 1.6, -0.6)), z = F.prop ? -2.6 : Math.min(zc - (two ? 3.4 : 2.6), -0.4 * k);
+    const n = mk('Laser turret', 'defence', V(0, 1.6, -0.6)), z = F.wb ? Math.min(-2.2, c2 - 0.4) : Math.min(c2 - 1.0, -0.4 * k);
     const top = Math.max(body.skinY(z, 0), ...duct.map((d) => (z < d.z0 && z > d.z1 && Math.abs(d.at(z).x) < 0.1 ? d.at(z).y + d.at(z).t : -9)));
     n.s('dark', revolve([[0.1, 0.0], [0.1, 0.15], [-0.06, 0.2], [-0.06, 0]], 24).applyMatrix4(M(V(0, top + 0.05, z), [-Math.PI / 2, 0, 0]))); n.s('grey', ball(0.14, V(0, top + 0.2, z))); n.s('lens', ball(0.07, V(0, top + 0.24, z + 0.085))); n.s('lampR', ball(0.018, V(0.085, top + 0.24, z + 0.09), V(1, 1, 1), 8));
-    for (const sd of [1, -1]) { const zz = F.prop ? -3.3 : F.zT + 0.9, x = body.at(zz).w; n.s('lens', ball(0.06, V(sd * x * 0.98, 0.14, zz), V(0.7, 1, 1), 12)); n.s('dark', tube(0.075, 0.02, -0.02, 14).applyMatrix4(M(V(sd * x * 0.97, 0.14, zz), [0, Math.PI / 2, 0]))); }
+    for (const sd of [1, -1]) { const zz = F.wb ? F.zT + 1.8 : F.zT + 0.9, x = body.at(zz).w; n.s('lens', ball(0.06, V(sd * x * 0.98, 0.14, zz), V(0.7, 1, 1), 12)); n.s('dark', tube(0.075, 0.02, -0.02, 14).applyMatrix4(M(V(sd * x * 0.97, 0.14, zz), [0, Math.PI / 2, 0]))); }
   }
 
   // ------------------------------------------------------------ display kit
   if (s.smoke) for (const sd of [1, -1]) {
     const w = wings[sd > 0 ? 0 : 1];
-    if (s.wing === 'swing') { const z = F.zT + 0.4, y = -F.re * 0.9; const n = mk('Smoke pod', 'show', V(0, -0.8, -0.6)); n.place(store('smoke'), M(V(sd * 0.3, y, z + 0.4))); smoke.push(V(sd * 0.3, y - 0.1, z - 0.4)); continue; }
-    const t = w.mid(0.992, 0.45), n = mk('Smoke pod', 'show', V(sd * 2.6, 0, 0)); n.place(store('smoke'), M(V(t.x + sd * 0.06, t.y + 0.09, t.z))); smoke.push(V(t.x + sd * 0.06, t.y, t.z - 0.75));
+    if (s.wing === 'swing' || blended(s)) { const z = F.zT + 0.4, y = -F.re * 0.9; const n = mk('Smoke pod', 'show', V(0, -0.8, -0.6)); n.place(store('smoke'), M(V(sd * 0.3, y, z + 0.4))); smoke.push(V(sd * 0.3, y - 0.1, z - 0.4)); continue; }
+    const t = w.mid(0.992, 0.45), n = mk('Smoke pod', 'show', V(sd * 2.6, 0, 0)); n.flex = sd; n.place(store('smoke'), M(V(t.x + sd * 0.06, t.y + 0.09, t.z))); smoke.push(V(t.x + sd * 0.06, t.y, t.z - 0.75));
   }
-  if (aero && !F.prop) for (const sd of [1, -1]) nMid.add('decal', body.decal(-0.1 * k, 2.4 * k, s.wing === 'straight' || s.intake === 'cheek' ? 0.14 : 0.1, 0.3 * k, sd, R('show')));
+  if (aero && !F.wb) for (const sd of [1, -1]) nMid.add('decal', body.decal(-0.1 * k, 2.4 * k, s.wing === 'straight' || s.intake === 'cheek' ? 0.14 : 0.1, 0.3 * k, sd, R('show')));
 
   // ------------------------------------------------------------ decals on the body
   {
-    const zd = F.prop ? -2.3 : front - 0.45, size = F.prop ? 0.55 : 0.42, z2 = Math.min(F.prop ? -3.3 : -3.0 * k, cA - 0.1);
-    const hostD = F.prop ? (zd < c2 && zd > c3 ? nMid : nAft) : nFwd;
+    const zd = F.wb ? -2.3 : (F.ne ? F.fw - 0.1 : front - 0.45), size = F.wb ? 0.55 : 0.42, z2 = Math.min(-3.0 * k, cA - 0.1);
+    const hostD = F.wb ? (zd < c2 && zd > c3 ? nMid : nAft) : c1b < zd - size && !(F.ne && c1 >= F.fw - 0.3) ? nFwd : nCk;
     for (const sd of [1, -1]) {
-      hostD.add('decal', body.decal(zd, size, 0.03, size, sd, R(F.prop ? badge : num)));
-      if (!F.prop && !aero) nAft.add('decal', body.decal(z2, 0.6, 0.0, 0.6, sd, R(badge)));
+      hostD.add('decal', body.decal(zd, size, 0.03, size, sd, R(F.wb ? badge : num)));
+      if (!F.wb && !aero) nAft.add('decal', body.decal(z2, 0.6, 0.0, 0.6, sd, R(badge)));
       nCk.add('decal', body.decal(zc + 0.1, 0.46, 0.07, 0.115, sd, R('rescue')), body.decal(zc - 0.5, 0.34, 0.02, 0.17, sd, R('stencil')));
     }
   }
 
   // ------------------------------------------------------------ undercarriage
-  const dragger = F.prop, propR = props.length ? Math.max(...props.map((p) => (p.disc.items[0]?.[1] as any)?.parameters?.radius ?? 1.4)) : 0;
+  const dragger = F.ne && F.wb && !push, propR = props.length ? Math.max(...props.map((p) => (p.disc.items[0]?.[1] as any)?.parameters?.radius ?? 1.4)) : 0;
   const minB = Math.min(...range(F.zN - 0.5, F.zT, 24).map((z) => F.belly(z)), ...duct.map((d) => d.at(0.6).y - d.at(0.6).b));
   const low = Math.min(minB, lowest), bayOpen = s.stealth && stores.length ? 0.5 : 0;
   let contact: [V3, V3];
@@ -502,17 +536,40 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     const zW = F.zT + 0.95, yW = F.belly(zW); gn('Tail wheel', V(0, yW, zW), V(1, 0, 0), leg({ top: V(0, yW + 0.12, zW + 0.15), axle: V(0, yW - 0.2, zW - 0.05), r: 0.12, w: 0.08, door: 0, heavy: 0.6 }));
     contact = [V(0, yA, zM), V(0, yW - 0.32, zW - 0.05)];
   } else {
-    const gy = Math.min(low - 0.4 - bayOpen, minB - 0.72, push ? -propR - 0.3 : 0, s.loc === 'wing' && s.engine === 'prop' ? -1.5 : 0);
-    const zM = -1.75 * k, zNs = Math.min(zc + 0.15, 3.7 * k), chin = duct.find((d) => Math.abs(d.at(0).x) < 0.1 && d.at(0).y < 0), yN = chin && zNs < chin.z0 ? chin.at(zNs).y - chin.at(zNs).b : F.belly(zNs), zNg = chin ? Math.min(zNs, chin.z0 - 0.7) : zNs;
-    const yTopN = chin ? chin.at(zNg).y - chin.at(zNg).b : yN, xm = Math.max(F.bw * 0.9, 1.15 * k), topM = Math.min(wings[0].at(clamp(wings[0].u(xm)), 0.6).y, -0.05);
-    gn('Nose gear', V(0, yTopN, zNg), V(-1, 0, 0), leg({ top: V(0, yTopN + 0.15, zNg), axle: V(0, gy + 0.23, zNg - 0.08), r: 0.23, w: 0.13, twin: s.stage > 1 && !aero, door: 1, light: true, steer: true, heavy: 0.85 }));
+    const gy = Math.min(low - 0.4 - bayOpen, minB - 0.72, push ? -propR - 0.3 : 0, F.ne ? -propR - 0.22 : 0, s.loc === 'wing' && s.engine === 'prop' ? -1.5 : 0);
+    const zM = F.T.zM, zNs = Math.min(s.body === 3 ? zc + 0.15 : 99, F.T.zG, F.ne ? F.fw - 0.25 : 99, front - 0.25), chin = duct.find((d) => Math.abs(d.at(0).x) < 0.1 && d.at(0).y < 0), yN = chin && zNs < chin.z0 ? chin.at(zNs).y - chin.at(zNs).b : F.belly(zNs), zNg = chin ? Math.min(zNs, chin.z0 - 0.7) : zNs;
+    const yTopN = chin ? chin.at(zNg).y - chin.at(zNg).b : yN, xm = Math.max(F.bw * 0.9, (F.wb ? 1.2 : 1.15) * k), topM = Math.min(wings[0].at(clamp(wings[0].u(xm)), 0.6).y, -0.05);
+    gn('Nose gear', V(0, yTopN, zNg), V(-1, 0, 0), leg({ top: V(0, yTopN + 0.15, zNg), axle: V(0, gy + 0.23, zNg - 0.08), r: 0.23, w: 0.13, twin: s.body === 3 && !aero, door: 1, light: true, steer: true, heavy: 0.85 }));
     for (const sd of [1, -1]) gn('Main gear', V(sd * xm, topM, zM), V(1, 0, 0), leg({ top: V(sd * xm, topM + 0.1, zM), axle: V(sd * (xm + 0.22), gy + 0.34, zM), r: 0.34, w: 0.21, door: sd as 1 | -1, heavy: 1.15 }), sd);
     contact = [V(0, gy, zNg), V(0, gy, zM)];
   }
 
+  // ------------------------------------------------------------ twin fuselage: copy the body, join the pair with a centre wing and tailplane
+  if (boom) {
+    const X0 = Math.max(F.bw + (tailJet && s.intake === 'cheek' ? 1.55 : 1.05) * k, propR + 0.14), drop = nodes.filter((n) => n.name.startsWith('Stabiliser')), gone = new Set(drop.flatMap((n) => [n, ...n.kids]));
+    const was = nodes.filter((n) => !gone.has(n)), twins = new Map<Node, Node>();
+    nodes.length = 0;
+    for (const n of was) {
+      const side = n.flex || (n.name === 'Main gear' ? Math.sign(n.pivot.x) : 0);
+      if (!side) { const c = n.copy(twins); c.shift(-X0); c.explode.x -= 0.9; nodes.push(c); n.explode.x += 0.9; }
+      n.shift((side || 1) * X0); nodes.push(n);
+    }
+    for (const l of [controls, gear, swing, nozzles, bay]) { for (let i = l.length; i--;) if (gone.has(l[i].node)) l.splice(i, 1); for (const e of [...l]) { const t = twins.get(e.node); if (t) l.push({ ...e, node: t }); } }
+    for (const f of [...flames]) { const t = twins.get(f); if (t) flames.push(t); }
+    for (const p of [...props]) { const t = twins.get(p.spin); if (t) props.push({ spin: t, blades: twins.get(p.blades)!, disc: twins.get(p.disc)!, dir: p.dir > 0 ? -1 : 1 }); }
+    smoke.forEach((p) => (p.x += Math.sign(p.x) * X0));
+    const r = wings[0].sec(clamp(wings[0].u(F.bw))), cw = mk('Centre wing', 'aero', V(0, -0.5, 0)), end = X0 - F.bw * 0.3;
+    for (const sd of [1, -1] as const) {
+      const q = (x: number, dy = 0, dz = 0): WSta => ({ x, y: r.y + dy, z: r.z + dz, ch: r.ch, th: r.th });
+      controlWing(cw, new Wing([q(0), q(end)], sd, { round: 0, camber: pf.camber }), [{ u0: 0.08, u1: 0.6, c: 0.8, name: 'flap' }], controls);
+      if (s.wing === 'biplane') cw.add('paint', new Wing([q(0, 1.5, 0.42), q(X0 + 0.02, 1.5, 0.42)], sd, { round: 0, camber: pf.camber }).slab(0, 1, 0, 1));
+      if (stab) { const t = stab as { y: number; z: number; ch: number; th: number }; controlWing(cw, new Wing([{ x: 0, ...t }, { x: X0 - 0.04, ...t }], sd, { round: 0 }), [{ u0: 0.06, u1: 0.8, c: 0.62, name: 'elevator' }], controls); }
+    }
+  }
+
   // ------------------------------------------------------------ assemble
   const paint = kit.paint(lv, F.zN + (noseIn ? 1.1 * k : 0), F.zT, F.bw, s.livery === 'sunburst');
-  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped, stores, hard: { used, max } });
+  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped, stores, wingKg, hard: { used, max } });
 }
 
 /** Extent of the hard airframe, ignoring flames and prop discs. */
