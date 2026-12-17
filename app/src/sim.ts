@@ -47,7 +47,7 @@ export class Sim {
   pos = new THREE.Vector3(); vel = new THREE.Vector3(); /** flight-path frame: +z along the velocity, +y lift, +x left */ q = new THREE.Quaternion();
   n = 1; alpha = 0; rr = 0; hot = 0.3; stress = 0; fire = 0; fuel = 1; power = 0; flap = 0; gear = 0; nose = 0; shake = 0; time = 0; mass = 1; gLimit = 9;
   onGround = true; airborneOnce = false; end: End = null; stalled = false; /** last touchdown, m/s of sink */ touch: number | null = null; heading = 0;
-  /** nozzles: 0 aft, 1 straight down */ jet = 0; /** airbrakes, 0 to 1 */ slab = 0; /** catapult: waiting, then metres run */ cat: { t: number; d: number } | null = null; /** slowing on an arrestor wire, m/s2 */ trap = 0; /** something worth telling the pilot */ event = ''; /** sitting with nozzles down but too heavy to rise */ heavy = false; wash = 0;
+  /** nozzles: 0 aft, 1 straight down */ jet = 0; /** airbrakes, 0 to 1 */ slab = 0; /** catapult: waiting, then metres run */ cat: { t: number; d: number } | null = null; /** deck crew are not ready: no launch yet */ hold = false; /** slowing on an arrestor wire, m/s2 */ trap = 0; /** something worth telling the pilot */ event = ''; /** sitting with nozzles down but too heavy to rise */ heavy = false; wash = 0;
   /** just landed: stays down until the stick is eased or power goes back on */ private down = false; private cd = 0; private a = new THREE.Vector3(); private sx = 0; private sy = 0; private yr = 0; private missed = false;
   constructor(public c: Craft, public ground: Ground, /** centre of gravity above the wheels, and nose-up angle when parked */ public h0: number, public sit: number) { this.fuel = c.fuel0; this.retune(c); }
 
@@ -72,7 +72,7 @@ export class Sim {
   place(x: number, z: number, y: number | null, heading: number, v: number, fuel = this.c.fuel0) {
     const g = this.ground(x, z); this.onGround = y === null; this.pos.set(x, y === null ? g.y + this.h0 : y, z); this.heading = heading; this.fuel = fuel; this.weigh();
     this.vel.set(Math.sin(heading) * v, 0, Math.cos(heading) * v); this.q.setFromAxisAngle(Y, heading); this.nose = this.onGround ? this.sit : 0; this.alpha = this.nose; this.airborneOnce = !this.onGround;
-    Object.assign(this, { n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
+    Object.assign(this, { n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
   private crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
 
@@ -194,7 +194,7 @@ export class Sim {
     const T = this.thrustAt(this.power, V0) * this.engine(dt, this.share(this.power)); if (this.end) return;
     if (this.cat) { // catapult
       const k = this.cat; this.n = 1; this.alpha = this.nose = lerp(this.nose, this.sit, 0.1); this.q.setFromAxisAngle(Y, this.heading); this.shake = k.d > 0 ? 0.7 : this.power * 0.12;
-      if (k.d <= 0) { this.vel.set(0, 0, 0); k.t = i.throttle > 0.8 ? k.t + dt : 0; if (k.t < 0.9) return; this.event = 'cat'; }
+      if (k.d <= 0) { this.vel.set(0, 0, 0); k.t = i.throttle > 0.8 && !this.hold ? k.t + dt : 0; if (k.t < 0.9) return; this.event = 'cat'; }
       const a = Math.min(CAT.E / (CAT.L * m), CAT.a) + T / m, V = V0 + a * dt; k.d += V * dt; this.vel.set(Math.sin(this.heading) * V, 0, Math.cos(this.heading) * V); this.pos.addScaledVector(this.vel, dt);
       if (k.d >= CAT.L) { this.cat = null; this.onGround = false; this.vel.y = V * 0.012; this.q.premultiply(tmpQ.setFromUnitVectors(this.a.set(Math.sin(this.heading), 0, Math.cos(this.heading)), this.vel.clone().normalize())); this.n = Math.min(1, (V / this.stall()) ** 2); this.nose = this.alpha = 0.14; this.touch = null; } return;
     }

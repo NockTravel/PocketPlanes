@@ -65,7 +65,7 @@ Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bom
 
 | | Adds | Limit |
 | --- | --- | --- |
-| Carrier | Hook, launch bar, folding wings, tougher wheels | What the catapult can throw, and what a wire can stop |
+| Carrier | Hook, launch bar, folding wings (they spread before the catapult arms), tougher wheels | What the catapult can throw, and what a wire can stop |
 | Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run |
 
 Vertical planes can use the pad, the runway or the ship. The choice is on the pause card, and it also sets where home is.

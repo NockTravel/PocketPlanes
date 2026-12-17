@@ -112,6 +112,8 @@ function frame(s: Modular): Frame {
   return { T, zN, zT, zc, body, k, wb: s.body === 1, ne, fw: T.fw, wz: T.wz, wy: T.wy, bw: cw * 0.98, radome: ne || intake ? 0 : rl, re, ex, belly: (z) => { const q = body.at(z); return q.y - q.b; }, r0, dw };
 }
 
+/** Leading edge of a modern swing wing: spread, and swept right back. The rig turns the panel by the difference. */
+const SPREAD = 0.3, SWEPT = SPREAD + 0.84;
 function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number; camber: number; cuts: { u0: number; u1: number; c: number; name: string }[] } {
   const k = F.T.kp, y = F.wy, x0 = F.bw * 0.55, b = F.bw, z = F.wz;
   const P = (x: number, zz: number, ch: number, th: number, dy = 0): WSta => ({ x, y: y + dy, z: z + zz * k, ch: ch * k, th: th * k });
@@ -137,7 +139,13 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
       const X0 = st[0].x, uu = (x: number) => (x - X0) / (tipX - X0), ub = uu(bx);
       return { st, round: 0.02, ur: 0.985, camber: 0, cuts: lam ? [{ u0: ub + 0.04, u1: uu(bx + 1.55 * k), c: 0.86, name: 'flap' }, { u0: uu(bx + 1.85 * k), u1: 0.66, c: 0.74, name: 'aileron' }, { u0: 0.68, u1: 0.95, c: 0.7, name: 'aileron' }] : [{ u0: ub + 0.05, u1: 0.58, c: 0.86, name: 'flap' }, { u0: 0.6, u1: 0.93, c: 0.76, name: 'aileron' }] };
     }
-    default: return { st: [P(x0, 2.0 - rx * 0.6, 6.6 - rx * 0.6, 0.3), P(b, 1.7 - rx * 0.6, 6.2 - rx * 0.6, 0.3), P(b + 1.15 * k, -0.5, 3.5, 0.32)], round: 0.02, ur: 0.995, camber: 0, cuts: [] };
+    default: if (s.body === 3) { // modern swing wing: a chine grows out of the nose into a broad glove whose edge lines up with the panel when it is swept right back
+      const { body } = F, sh = b + 1.45 * k, zs = z - 1.36 * k, m = Math.tan(SWEPT), zb = zs + (sh - b) * m, zf = F.zc + 1.1 * k, te = z - 4.75 * k, st: WSta[] = [], at = (x: number, le: number, t: number, th: number): WSta => ({ x, y, z: le, ch: le - t, th }), zj = zb - 0.25 * k;
+      for (let i = 0; i < 7; i++) { const t = i / 7, zz = lerp(zf, zj, t), x = body.at(zz).w + 0.03 + 0.3 * k * t * t; if (!st.length || x > st[st.length - 1].x + 0.02) st.push(at(x, zz, te, (0.07 + 0.2 * t) * k)); }
+      const xj = b + (zb - zj) / m; while (st.length && st[st.length - 1].x > xj - 0.03) st.pop();
+      st.unshift(at(Math.max(0.12, (st[0]?.x ?? xj) - 0.14), st[0]?.z ?? zj, te, 0.07 * k)); st.push(at(xj, zj, te, 0.31 * k), at(sh, zs, te + 0.35 * k, 0.28 * k)); return { st, round: 0.02, ur: 0.995, camber: 0, cuts: [] };
+    }
+      return { st: [P(x0, 2.0 - rx * 0.6, 6.6 - rx * 0.6, 0.3), P(b, 1.7 - rx * 0.6, 6.2 - rx * 0.6, 0.3), P(b + 1.15 * k, -0.5, 3.5, 0.32)], round: 0.02, ur: 0.995, camber: 0, cuts: [] };
   }
 }
 
@@ -328,12 +336,14 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     let tip = w;
     if (s.wing === 'swing') { // outer panel swivels on a pivot buried in the glove
       const b = F.bw, K = F.k, P = (x: number, z: number, ch: number, th: number): WSta => ({ x, y: F.wy, z: F.wz + z * K, ch: ch * K, th: th * K });
-      const pv = V(sd * (b + 0.72 * K), F.wy, F.wz - 2.7 * K), o = n.child('Swing panel', pv, 'aero');
-      const ow = new Wing([P(b + 0.5 * K, -1.55, 2.35, 0.2), P(b + 5.0 * K, -2.75, 1.2, 0.085)], sd, { round: 0.3, ur: 0.97, camber: 0.004 });
-      controlWing(o, ow, [{ u0: 0.2, u1: 0.62, c: 0.76, name: 'flap' }, { u0: 0.64, u1: 0.95, c: 0.76, name: 'aileron' }], controls);
-      { const u = w.u(pv.x * sd), S = w.sec(u), hh = w.at(u, clamp((S.z - pv.z) / S.ch), true).y - F.wy + 0.012; n.s('steel', tube(0.26, hh, -hh, 28).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); n.s('dark', tube(0.09, hh + 0.006, -hh - 0.006, 16).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); }
+      const neo = s.body === 3, pv = V(sd * (b + (neo ? 0.95 : 0.72) * K), F.wy, F.wz - (neo ? 2.65 : 2.7) * K), o = n.child('Swing panel', pv, 'aero'), L = (x: number) => -1.5 - (x - 0.6) * Math.tan(SPREAD);
+      const ow = neo ? new Wing([P(b + 0.6 * K, L(0.6), 2.45, 0.17), P(b + 2.7 * K, L(2.7), 1.85, 0.125), P(b + 2.75 * K, L(2.75) + 0.13, 1.96, 0.125), P(b + 5.05 * K, L(5.05) + 0.13, 1.12, 0.06), P(b + 5.6 * K, L(5.6) - 0.42, 0.34, 0.03)], sd, { round: 0.02, ur: 0.99, camber: 0.004 })
+        : new Wing([P(b + 0.5 * K, -1.55, 2.35, 0.2), P(b + 5.0 * K, -2.75, 1.2, 0.085)], sd, { round: 0.3, ur: 0.97, camber: 0.004 });
+      controlWing(o, ow, neo ? [{ u0: 0.2, u1: 0.56, c: 0.76, name: 'flap' }, { u0: 0.58, u1: 0.86, c: 0.74, name: 'aileron' }] : [{ u0: 0.2, u1: 0.62, c: 0.76, name: 'flap' }, { u0: 0.64, u1: 0.95, c: 0.76, name: 'aileron' }], controls);
+      if (neo) for (const up of [true, false]) { const u = w.u(pv.x * sd), S = w.sec(u), y = w.at(u, clamp((S.z - pv.z) / S.ch), up).y; n.add('paint', ball(1, V(pv.x, y, pv.z - 0.1 * K), V(0.2 * K, 0.035 * K, 0.95 * K), 20)); } // the pivot hides under a low fairing
+      else { const u = w.u(pv.x * sd), S = w.sec(u), hh = w.at(u, clamp((S.z - pv.z) / S.ch), true).y - F.wy + 0.012; n.s('steel', tube(0.26, hh, -hh, 28).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); n.s('dark', tube(0.09, hh + 0.006, -hh - 0.006, 16).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); }
       swing.push({ node: o, axis: V(0, 1, 0), kind: 'swing', side: sd });
-      const dx = lerp(ow.x0, ow.x1, 0.62); for (const top of [true, false]) o.add('decal', ow.decal(dx, 0.4, 0.85 * K, 0.85 * K, top, 0.007, R(top && sd < 0 ? num : badge)));
+      const dx = lerp(ow.x0, ow.x1, neo ? 0.5 : 0.62); for (const top of [true, false]) o.add('decal', ow.decal(dx, 0.4, 0.85 * K, 0.85 * K, top, 0.007, R(top && sd < 0 ? num : badge)));
       tip = ow; tips.push(ow.mid(1, 0.5));
     } else {
       const big = s.wing === 'delta' || s.wing === 'cropped' || blended(s), dx = lerp(w.x0, w.x1, foldU ? foldU * 0.6 : big ? 0.56 : 0.66), S = w.sec(w.u(dx)), dd = Math.min(S.ch * (big ? 0.42 : 0.56), (w.x1 - w.x0) * (foldU ? foldU * 0.62 : 0.3));

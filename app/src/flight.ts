@@ -1,6 +1,6 @@
 // Flight test: puts the plane you built on the runway, with targets to shoot at and a HUD.
 import * as THREE from 'three';
-import { V, ball, bar, box, merge, revolve, tube, type Geo } from './geo';
+import { V, ball, bar, box, merge, revolve, smooth, tube, type Geo } from './geo';
 import { solid, type Kit, type PalKey } from './materials';
 import { normalise, type Aircraft, hanging } from './modular';
 import { has } from './points';
@@ -103,11 +103,11 @@ export class Flight {
 
   start(m: Start) {
     if (this.ac.rack.some((r) => r.node.g.userData.gone)) this.build();
-    const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
+    this.spread = 0; const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
     s.place(0, 0, 900, 0, 100); const spot = ship ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - 18) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : V(0, FIELD, -600), settle = vert && this.site !== 'field';
     if (m === 'takeoff') {
       i.throttle = 0; i.gearDown = true; s.gear = 0; s.power = 0;
-      if (ship && !vert) { s.place(SHIP.x + SHIP.cat, SHIP.z + SHIP.catZ - 2, null, 0, 0); s.cat = { t: 0, d: 0 }; this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
+      if (ship && !vert) { s.place(SHIP.x + SHIP.cat, SHIP.z + SHIP.catZ - 2, null, 0, 0); s.cat = { t: 0, d: 0 }; this.spread = this.ac.fold.length || this.ac.swing.length ? 1.2 : 0; s.hold = this.spread > 0; if (s.hold) this.say('Spreading the wings', 6); else this.ready(); }
       else if (vert && this.dash) { if (ship) s.place(SHIP.x + SHIP.strip, SHIP.z + 4, null, 0, 0); else s.place(0, -790, null, 0, 0); this.say('Full throttle. It lifts off by itself', 6); }
       else if (vert) { s.place(spot.x, spot.z, null, 0, 0); i.hover = true; s.jet = 1; this.say('Throttle past halfway to lift off', 6); }
       else { s.place(x, -790, null, 0, 0); this.say(this.mobile ? 'Slide the throttle up' : 'Throttle up with W'); }
@@ -121,6 +121,8 @@ export class Flight {
     this.st.gear = s.gear; this.st.hook = 0; this.camQ.copy(s.q); this.camR.copy(s.q); this.vLast = s.speed; this.pull = 0; this.shots.forEach((q) => this.scene.remove(q.o)); this.shots = []; this.bullets = []; this.lock = { t: null, k: 0 }; this.salvo = 0; this.hits = 0; for (const t of this.targets) { t.dead = 0; t.hp = t.max; t.o.visible = true; }
     this.lost = false; this.refresh(); this.scan();
   }
+  /** Wings stowed for the crowded deck: above 1 they wait a moment, then 1 to 0 as they spread. */ private spread = 0;
+  private ready() { this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
   /** Nozzles down to hover, or aft to fly away. */
   toggleHover() {
     const s = this.sim, i = this.input; if (this.ops !== 'vertical' || s.end) return;
@@ -320,11 +322,12 @@ export class Flight {
     const s = this.sim, i = this.input;
     s.attitude(this.ac.group.quaternion); this.ac.group.position.copy(s.pos);
     this.bayT -= dt; const st = this.st; st.r = ease(st.r, i.roll, 12, dt); st.p = ease(st.p, i.pitch, 12, dt); st.hook = ease(st.hook, this.ops === 'carrier' && this.input.gearDown && (!s.onGround || s.trap > 0) && this.site === 'ship' ? 1 : 0, 5, dt); st.probe = ease(st.probe, this.tanker && !this.tanker.leaving ? 1 : 0, 3, dt); st.burn = ease(st.burn, s.jet > 0.1 ? 0.35 + 0.3 * s.power : s.c.prop || s.fuel <= 0 ? 0 : s.c.burner ? clamp((s.power - 0.82) / 0.1) + 0.12 * s.power : 0.25 + 0.75 * s.power, 8, dt);
+    if (this.spread > 0 && dt) { this.spread = Math.max(0, this.spread - dt / 2.8); if (!this.spread) { s.hold = false; this.ready(); } }
     const spec = this.spec, swings = spec.kind === 'modular' && spec.wing === 'swing', sweep = swings ? this.sw : 0; if (swings) { // speed sweeps them back, pulling brings them forward for the turn, and they take their time about it
       const least = clamp((s.kmh * 1.1 - 1000) / 1600), ask = s.onGround || i.gearDown ? 0 : Math.max(least, clamp((s.kmh - 430) / 650) - 0.5 * clamp(Math.max(i.pitch, Math.abs(i.roll) * 0.7, (s.n - 1.5) / 5))), pace = clamp((ask - this.sw) * 1.2, -0.13, 0.13);
-      this.swV += clamp(pace - this.swV, -0.16 * dt, 0.16 * dt); this.sw = dt ? clamp(this.sw + this.swV * dt) : clamp((s.kmh - 430) / 650) * (s.onGround || i.gearDown ? 0 : 1); if (!dt) this.swV = 0;
+      this.swV += clamp(pace - this.swV, -0.16 * dt, 0.16 * dt); this.sw = dt ? clamp(this.sw + this.swV * dt) : clamp((s.kmh - 430) / 650) * (s.onGround || i.gearDown ? 0 : 1); if (!dt) this.swV = 0; if (this.spread > 0) { this.sw = smooth(0, 1, this.spread); this.swV = 0; }
       if (Math.abs(this.sw - this.swSet) > 0.06) s.retune(this.craft()); } st.doors = ease(st.doors, this.bayT > 0 ? 1 : 0, 6, dt);
-    rig(this.ac, this.kit, { explode: 0, gear: s.gear, doors: spec.kind === 'delivery' ? 0 : st.doors, power: this.inside && s.speed > 15 ? Math.max(0.72, 0.5 + s.power * 0.5) : s.power > 0.02 || s.speed > 30 ? 0.5 + s.power * 0.5 : 0, sweep, droop: st.droop * (s.onGround ? 1 : 0) - (s.onGround ? 0 : clamp(s.n / 9, -0.3, 1)), hot: clamp((s.hot - 0.85) * 2.4), burn: st.burn, roll: st.r, pitch: st.p, yaw: s.onGround ? st.r : st.r * 0.4, flap: s.flap, jet: s.jet, fold: 0, hook: st.hook, probe: st.probe, brake: s.slab, seat: this.inside }, this.t, dt);
+    rig(this.ac, this.kit, { explode: 0, gear: s.gear, doors: spec.kind === 'delivery' ? 0 : st.doors, power: this.inside && s.speed > 15 ? Math.max(0.72, 0.5 + s.power * 0.5) : s.power > 0.02 || s.speed > 30 ? 0.5 + s.power * 0.5 : 0, sweep, droop: st.droop * (s.onGround ? 1 : 0) - (s.onGround ? 0 : clamp(s.n / 9, -0.3, 1)), hot: clamp((s.hot - 0.85) * 2.4), burn: st.burn, roll: st.r, pitch: st.p, yaw: s.onGround ? st.r : st.r * 0.4, flap: s.flap, jet: s.jet, fold: smooth(0, 1, this.spread), hook: st.hook, probe: st.probe, brake: s.slab, seat: this.inside }, this.t, dt);
     this.ac.group.updateMatrixWorld(true); this.camera(dt || 1);
     this.land.update(s.pos, this.cam.position, s.heading, s.end ? 1e4 : s.pos.y - s.h0 - ground(s.pos.x, s.pos.z).y, this.ac.size, this.t);
     this.sun.position.copy(s.pos).addScaledVector(this.land.sunDir, 60); this.sun.target.position.copy(s.pos); this.sun.target.updateMatrixWorld();
