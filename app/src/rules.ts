@@ -30,6 +30,8 @@ const blend: Need = { say: 'a diamond or lambda wing', got: 'a lambda wing', ok:
 const brain: Need = { say: 'a flight computer', got: 'a flight computer', ok: (s) => s.crew === 'computer', fit: () => ({ crew: 'computer' }) };
 const lifter: Need = { say: 'an engine that runs at a standstill', got: 'a turbofan', ok: (s) => isJet(s) && s.engine !== 'ramjet', fit: () => ({ engine: 'turbofan' }) };
 const flatPack: Need = { say: 'one engine or two side by side', got: 'a single engine', ok: (s) => s.loc === 'tail1' || s.loc === 'tail2', fit: () => ({ loc: 'tail1' }) };
+const clearTop: Need = { say: 'an intake that leaves room for the lift fan', got: 'cheek intakes', ok: (s) => s.intake !== 'dorsal', fit: () => ({ intake: 'cheek' }) };
+const seatFwd: Need = { say: 'the pilot up front, with the lift fan behind', got: 'a forward seat', ok: (s) => s.seat === 'fwd', fit: () => ({ seat: 'fwd' }) };
 const tailed: Need = { say: 'a tail', got: 'a V-tail', ok: (s) => s.fins !== 'none', fit: () => ({ fins: 'vtail' }) };
 const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar >= 1, fit: () => ({ radar: 1 }) };
 const plate: Need = { say: 'a flat-plate radar or better', got: 'a flat-plate radar', ok: (s) => s.radar >= 2, fit: () => ({ radar: 2 }) };
@@ -47,7 +49,7 @@ export const LOCKS: Lock[] = [
   { key: 'fins', value: 'tailless', name: 'The fin-only tail', needs: [deltaish], drop: () => ({ fins: 'single' }) },
   { key: 'fins', value: 'none', name: 'The tailless layout', needs: [blend, brain], drop: (s) => ({ fins: s.wing === 'diamond' || s.wing === 'lambda' ? 'vtail' : 'single' }) },
   { key: 'ventral', value: true, name: 'Belly strakes', needs: [tailed], drop: () => ({ ventral: false }) },
-  { key: 'ops', value: 'vertical', name: 'Vertical take-off', needs: [lifter, inside, flatPack], drop: () => ({ ops: 'runway' }) },
+  { key: 'ops', value: 'vertical', name: 'Vertical take-off', needs: [lifter, inside, flatPack, seatFwd, clearTop], drop: () => ({ ops: 'runway' }) },
 ];
 
 /** What some stores need before they can go on, and what hangs there instead when they lose it. */

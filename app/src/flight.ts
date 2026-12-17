@@ -12,7 +12,7 @@ import { Cab } from './cab';
 import { Sim, craftFrom, craftFromDelivery, launchMax, type Input } from './sim';
 import type { Spec } from './specs';
 
-export type Start = 'takeoff' | 'air' | 'approach'; export type Site = 'field' | 'ship';
+export type Start = 'takeoff' | 'air' | 'approach'; /** field is the runway. Only vertical planes use the pad. */ export type Site = 'field' | 'ship' | 'pad';
 export interface Tanker { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; heading: number; speed: number; t: number; /** taking fuel */ link: boolean; /** flying itself to the hose */ join: boolean; leaving: boolean; tug: number; hose: THREE.Line; cone: THREE.Object3D; tip: THREE.Vector3 }
 type Kind = 'air' | 'ground';
 interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number }
@@ -46,7 +46,7 @@ export class Flight {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 0.8, 42000); sim!: Sim; ac!: Aircraft; input: Input = { pitch: 0, roll: 0, throttle: 0, gearDown: true, brake: false, free: true, easy: true, hover: false, dump: false };
   paused = false; mode: Start = 'takeoff'; hits = 0; note = { text: '', t: 0 }; gunOn = false; ammo = 0;
   /** weapon types still on the racks, and which one the button fires */ types: { key: StoreKey; left: number }[] = []; pick = 0; lock: { t: Target | null; k: number } = { t: null, k: 0 };
-  site: Site = 'field'; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
+  site: Site = 'field'; /** vertical planes: take a short run instead of going straight up */ dash = false; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
   private land: Land; private sun = new THREE.DirectionalLight(0xfff1dc, 3.3); private puffs: Puffs; private t = 0; private camQ = new THREE.Quaternion(); private cz = 0; private st = { hook: 0, probe: 0, gear: 0, doors: 0, droop: 0, flap: 0, burn: 0, r: 0, p: 0 };
   private targets: Target[] = []; private shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private wingKg = 0; private side = 1; private boomed = false; private env: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
   constructor(private r: THREE.WebGLRenderer, private kit: Kit, private make: (s: Spec) => Aircraft, public spec: Spec, private mobile: boolean) {
@@ -60,7 +60,7 @@ export class Flight {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(140 * 6), 3).setUsage(THREE.DynamicDrawUsage)); this.tracer = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(3, 1.7, 0.5), transparent: true, opacity: 0.95, fog: false })); this.tracer.frustumCulled = false; this.scene.add(this.tracer);
     this.rocketG = merge([solid(tube(0.06, 0.8, -0.8, 8), 'lgrey'), solid(revolve([[1.15, 0], [0.8, 0.06]], 8), 'yellow')]);
     { const g = new THREE.BufferGeometry(), n = mobile ? 34 : 60; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < n; i++) this.moteP.push(V(rnd(70), rnd(45), rnd(110))); this.motes = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, fog: false, depthWrite: false })); this.motes.frustumCulled = false; this.scene.add(this.motes); }
-    this.build(); this.populate(); this.site = this.ops === 'carrier' ? 'ship' : 'field'; this.start('takeoff');
+    this.build(); this.populate(); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : 'field'; this.start('takeoff');
   }
 
   // ---------------------------------------------------------------- the plane
@@ -80,10 +80,10 @@ export class Flight {
   /** Lowest place on screen where the world can be seen, 0 to 1. */ get floor() { return this.inside && this.cab && !this.lost ? this.cab.edge() : 1; }
   get time() { return this.t; } get sunDir() { return this.land.sunDir; }
   /** Where to head for a landing. */
-  get home() { const c = this.sim.c, z = this.sim.vel.z >= 0 ? -600 : 600; return c.floats ? V(-5200, 2, z) : this.ops !== 'runway' && this.site === 'ship' ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - (this.ops === 'vertical' ? 18 : 92)) : this.ops === 'vertical' ? V(PAD.x, FIELD, PAD.z) : V(0, FIELD + 2, z); }
-  get homeName() { return this.sim.c.floats ? 'Bay' : this.ops !== 'runway' && this.site === 'ship' ? 'Ship' : this.ops === 'vertical' ? 'Pad' : 'Runway'; }
+  get home() { const c = this.sim.c, z = this.sim.vel.z >= 0 ? -600 : 600; return c.floats ? V(-5200, 2, z) : this.ops !== 'runway' && this.site === 'ship' ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - (this.ops === 'vertical' ? 18 : 92)) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : V(0, FIELD + 2, z); }
+  get homeName() { return this.sim.c.floats ? 'Bay' : this.ops !== 'runway' && this.site === 'ship' ? 'Ship' : this.site === 'pad' ? 'Pad' : 'Runway'; }
   /** tonnes over what the ship or the engine can take for a landing; 0 when fine or when it doesn't matter */
-  get tooHeavy() { return this.limits && (this.site === 'ship' || this.ops === 'vertical') ? Math.max(0, this.sim.mass / 1000 - this.limits.down) : 0; }
+  get tooHeavy() { return this.limits && this.site !== 'field' ? Math.max(0, this.sim.mass / 1000 - this.limits.down) : 0; }
   /** What radar and crew let you know about: how far, how wide, and how many targets you can follow at once. */
   get aware() {
     const s = this.spec, m = s.kind === 'modular' ? normalise(s) : null, r = m ? Math.max(0, m.radar - (this.power > 1.6 ? 1 : 0)) : 0, two = m?.crew === 'two' || m?.loc === 'boom', cpu = m?.crew === 'computer';
@@ -96,7 +96,7 @@ export class Flight {
   get armed() { return this.hasGun || this.types.length > 0; }
   get hasGun() { return this.gunKind() !== 'none' && this.ac.muzzles.length > 0; }
   /** how far off enemies notice you, m, and whether any have */ spot = 12000; spotted = false; private sw = 0; private swSet = 0; private swV = 0;
-  private craft() { const s0 = this.spec; if (s0.kind === 'delivery') return craftFromDelivery(s0); const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, r = analyse(s, this.stores, this.wingKg, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return craftFrom(r, normalise(s).engine === 'prop'); }
+  private craft() { const s0 = this.spec; const fixed = this.ac.fixedGear; if (s0.kind === 'delivery') return { ...craftFromDelivery(s0), fixed }; const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, r = analyse(s, this.stores, this.wingKg, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return { ...craftFrom(r, normalise(s).engine === 'prop'), fixed }; }
   private count() { const m = new Map<StoreKey, number>(); for (const r of this.ac.rack) if (!r.node.g.userData.gone && STORE[r.key]) m.set(r.key, (m.get(r.key) ?? 0) + (r.key === 'rockets' ? 1 : 1)); const was = this.types[this.pick]?.key; this.types = (['heat', 'radar', 'long', 'guided', 'glide', 'iron', 'rockets', 'tank'] as StoreKey[]).filter((k) => m.has(k)).map((key) => ({ key, left: m.get(key)! })); this.pick = Math.max(0, this.types.findIndex((t) => t.key === was)); }
   label(i = this.pick) { const t = this.types[i]; return t ? { name: STORE[t.key]!.label, left: t.key === 'rockets' ? t.left * 4 - this.pods : t.left } : null; }
   swap() { if (this.types.length) { this.pick = (this.pick + 1) % this.types.length; this.lock = { t: null, k: 0 }; } }
@@ -104,16 +104,17 @@ export class Flight {
   start(m: Start) {
     if (this.ac.rack.some((r) => r.node.g.userData.gone)) this.build();
     const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
-    s.place(0, 0, 900, 0, 100); const spot = ship ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - 18) : V(PAD.x, FIELD, PAD.z);
+    s.place(0, 0, 900, 0, 100); const spot = ship ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - 18) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : V(0, FIELD, -600), settle = vert && this.site !== 'field';
     if (m === 'takeoff') {
       i.throttle = 0; i.gearDown = true; s.gear = 0; s.power = 0;
       if (ship && !vert) { s.place(SHIP.x + SHIP.cat, SHIP.z + SHIP.catZ - 2, null, 0, 0); s.cat = { t: 0, d: 0 }; this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
+      else if (vert && this.dash) { if (ship) s.place(SHIP.x + SHIP.strip, SHIP.z + 4, null, 0, 0); else s.place(0, -790, null, 0, 0); this.say('Full throttle. It lifts off by itself', 6); }
       else if (vert) { s.place(spot.x, spot.z, null, 0, 0); i.hover = true; s.jet = 1; this.say('Throttle past halfway to lift off', 6); }
       else { s.place(x, -790, null, 0, 0); this.say(this.mobile ? 'Slide the throttle up' : 'Throttle up with W'); }
     } else if (m === 'air') { const cruise = Math.min(c.vMax * 0.62, c.vLimit * 0.72, 230), vs = s.stall(0); s.place(x, -1200, base + 520, 0, Math.max(cruise, vs * 1.6)); i.throttle = 0.65; i.gearDown = false; s.gear = 1; s.power = 0.65; this.say(this.armed ? 'Targets ahead' : 'You have control'); }
     else {
-      const down = this.limits, fuel = down ? clamp((down.down * 970 - c.dry) / c.fuelKg, 0.15, c.fuel0) : c.fuel0; s.place(0, 0, 900, 0, 100, fuel); i.gearDown = true;
-      if (vert) { const v = s.stall(1) * 1.75; s.place(spot.x, spot.z - 1500, spot.y + s.h0 + 85, 0, v, fuel); i.throttle = s.trim(v, 0); this.say('Tap Hover to slow down, then settle onto the spot', 7); }
+      const down = this.site === 'field' ? null : this.limits, fuel = down ? clamp((down.down * 970 - c.dry) / c.fuelKg, 0.15, c.fuel0) : c.fuel0; s.place(0, 0, 900, 0, 100, fuel); i.gearDown = true;
+      if (settle) { const v = s.stall(1) * 1.75; s.place(spot.x, spot.z - 1500, spot.y + s.h0 + 85, 0, v, fuel); i.throttle = s.trim(v, 0); this.say('Tap Hover to slow down, then settle onto the spot', 7); }
       else { const k = ship ? 0.06 : 0.0524, v = ship ? s.stall(1) * 1.24 : s.stall(0) * 1.3, z = ship ? SHIP.z - 99 : -600, D = ship ? 3300 : 3700, th = s.trim(v, -k); s.place(ship ? SHIP.x + SHIP.strip : x, z - D, (ship ? SHIP.y : base) + s.h0 + D * Math.tan(k), 0, v, fuel); s.vel.y = -v * k; s.q.setFromUnitVectors(V(0, 0, 1), s.vel.clone().normalize()); i.throttle = th; this.say(wet ? 'Ease down onto the bay' : ship ? 'Keep two red, two white and fly it onto the deck' : 'Two red, two white lights: on the right path', 6); }
       s.gear = 0; s.flap = 1; s.power = i.throttle;
     }
@@ -124,7 +125,7 @@ export class Flight {
   toggleHover() {
     const s = this.sim, i = this.input; if (this.ops !== 'vertical' || s.end) return;
     if (!i.hover && !s.onGround && s.speed > s.stall(1) * 2.3) { this.say(`Slow to ${Math.round((s.stall(1) * 2.2 * 3.6) / 10) * 10} km/h first`, 3); return; }
-    i.hover = !i.hover; if (s.onGround) { this.say(i.hover ? 'Nozzles down' : 'Nozzles back, for a rolling take-off', 3); return; } if (i.hover) { i.throttle = 0.5; i.gearDown = true; this.say('Throttle middle holds height. Push the stick to move', 5); } else { i.throttle = 0.9; this.say('Nozzles swinging back', 2.5); }
+    i.hover = !i.hover; if (s.onGround) { this.say(i.hover ? 'Nozzles down' : 'Nozzles back, for a short run', 3); return; } if (i.hover) { i.throttle = 0.5; i.gearDown = true; this.say('Throttle middle holds height. Push the stick to move', 5); } else { i.throttle = 0.9; this.say('Nozzles swinging back', 2.5); }
   }
   say(text: string, t = 4) { this.note = { text, t }; }
 
@@ -259,8 +260,9 @@ export class Flight {
     const s = this.sim, i = this.input; this.t += dt; this.note.t -= dt;
     const was = s.onGround, lift = s.jet, n = Math.max(1, Math.ceil(dt / 0.0085)); this.moveTanker(dt); if (!this.refuel(dt)) for (let k = 0; k < n; k++) s.step(dt / n, i);
     if (i.dump && (this.tooHeavy <= 0 || s.fuel < 0.1)) { i.dump = false; this.say(this.tooHeavy > 0 ? 'Still too heavy. Drop stores' : 'Light enough to land', 4); }
-    if (was && !s.onGround && s.event !== 'cat') this.say(s.jet > 0.5 ? (this.canTank && s.fuel < 0.7 ? 'Up. Tap Fly, then call the tanker' : 'Up. Tap Fly to swing the nozzles back') : this.mobile ? 'Airborne. Gear up when you are ready' : 'Airborne. G for gear', 5);
-    if (!was && s.onGround && s.touch !== null && !s.event) this.say(s.touch < 1.4 ? `Greased it. ${s.touch.toFixed(1)} m/s` : s.touch < 3.9 ? `Good landing. ${s.touch.toFixed(1)} m/s` : `Hard landing. ${s.touch.toFixed(1)} m/s`, 5);
+    if (s.onGround) i.gearDown = true; if (i.brake && s.onGround && !i.hover) i.throttle = 0;
+    if (was && !s.onGround && s.event !== 'cat') this.say(this.ops === 'vertical' && !i.hover && s.jet > 0.2 ? 'Off and climbing. Keep the nose level' : s.jet > 0.5 ? (this.canTank && s.fuel < 0.7 ? 'Up. Tap Fly, then call the tanker' : 'Up. Tap Fly to swing the nozzles back') : `Airborne. ${this.mobile ? (this.ac.fixedGear ? 'Flaps up' : 'Gear up') + ' when you are ready' : 'G for ' + (this.ac.fixedGear ? 'flaps' : 'gear')}`, 5);
+    if (!was && s.onGround && s.touch !== null && !s.event) this.say(`${s.touch < 1.4 ? 'Greased it' : s.touch < 3.9 ? 'Good landing' : 'Hard landing'}. ${s.touch.toFixed(1)} m/s${s.speed > 12 && !(this.ops === 'carrier' && this.site === 'ship') ? `. Hold ${this.mobile ? 'Brake' : 'Space to brake'}` : ''}`, 5);
     if (s.event) { const e = s.event; s.event = ''; if (e === 'cat') { this.say('Launch!', 1.5); for (let k = 0; k < 14; k++) this.puffs.add(s.pos.clone().add(V(rnd(2), -s.h0, rnd(8))), V(rnd(3), 2, rnd(3)), 1.6, 1.5, 7, [0.95, 0.97, 1], [0.85, 0.88, 0.9]); } else if (e.startsWith('trap')) this.say(`Caught wire ${e[4]}${e[4] === '3' ? '. Perfect' : ''}`, 5); else if (e === 'snap') this.say('Too heavy. The wire snapped. Full throttle!', 4); else if (e === 'bolter') this.say('Missed the wires. Full throttle, go round', 4); }
     if (!was && !s.onGround && lift > 0.03 && s.jet <= 0 && !i.hover) { i.gearDown = false; this.say(this.canTank && s.fuel < 0.7 ? 'Flying. Call the tanker to top up' : 'Flying on the wings', 4); }
     this.refresh(dt); this.fight(dt); this.scan(); this.chatter(dt);
@@ -322,7 +324,7 @@ export class Flight {
       const least = clamp((s.kmh * 1.1 - 1000) / 1600), ask = s.onGround || i.gearDown ? 0 : Math.max(least, clamp((s.kmh - 430) / 650) - 0.5 * clamp(Math.max(i.pitch, Math.abs(i.roll) * 0.7, (s.n - 1.5) / 5))), pace = clamp((ask - this.sw) * 1.2, -0.13, 0.13);
       this.swV += clamp(pace - this.swV, -0.16 * dt, 0.16 * dt); this.sw = dt ? clamp(this.sw + this.swV * dt) : clamp((s.kmh - 430) / 650) * (s.onGround || i.gearDown ? 0 : 1); if (!dt) this.swV = 0;
       if (Math.abs(this.sw - this.swSet) > 0.06) s.retune(this.craft()); } st.doors = ease(st.doors, this.bayT > 0 ? 1 : 0, 6, dt);
-    rig(this.ac, this.kit, { explode: 0, gear: s.gear, doors: spec.kind === 'delivery' ? 0 : st.doors, power: this.inside && s.speed > 15 ? Math.max(0.72, 0.5 + s.power * 0.5) : s.power > 0.02 || s.speed > 30 ? 0.5 + s.power * 0.5 : 0, sweep, droop: st.droop * (s.onGround ? 1 : 0) - (s.onGround ? 0 : clamp(s.n / 9, -0.3, 1)), hot: clamp((s.hot - 0.85) * 2.4), burn: st.burn, roll: st.r, pitch: st.p, yaw: s.onGround ? st.r : st.r * 0.4, flap: s.flap, jet: s.jet, fold: 0, hook: st.hook, probe: st.probe, seat: this.inside }, this.t, dt);
+    rig(this.ac, this.kit, { explode: 0, gear: s.gear, doors: spec.kind === 'delivery' ? 0 : st.doors, power: this.inside && s.speed > 15 ? Math.max(0.72, 0.5 + s.power * 0.5) : s.power > 0.02 || s.speed > 30 ? 0.5 + s.power * 0.5 : 0, sweep, droop: st.droop * (s.onGround ? 1 : 0) - (s.onGround ? 0 : clamp(s.n / 9, -0.3, 1)), hot: clamp((s.hot - 0.85) * 2.4), burn: st.burn, roll: st.r, pitch: st.p, yaw: s.onGround ? st.r : st.r * 0.4, flap: s.flap, jet: s.jet, fold: 0, hook: st.hook, probe: st.probe, brake: s.slab, seat: this.inside }, this.t, dt);
     this.ac.group.updateMatrixWorld(true); this.camera(dt || 1);
     this.land.update(s.pos, this.cam.position, s.heading, s.end ? 1e4 : s.pos.y - s.h0 - ground(s.pos.x, s.pos.z).y, this.ac.size, this.t);
     this.sun.position.copy(s.pos).addScaledVector(this.land.sunDir, 60); this.sun.target.position.copy(s.pos); this.sun.target.updateMatrixWorld();
@@ -333,6 +335,7 @@ export class Flight {
     this.moveTargets(dt); this.seek(dt); this.guns(dt); this.rockets(dt); this.flyBullets(dt); this.flyShots(dt);
     this.stream();
     if (!s.end && s.speed > 60 && s.n > 4.2 && !s.onGround) for (const e of [1, -1]) for (let j = 0; j < 3; j++) this.puffs.add(this.ac.group.localToWorld(V(e * this.ac.size.span * 0.485, 0, -1.2)).addScaledVector(s.vel, -dt * (j / 3)), s.vel.clone().multiplyScalar(0.03), 0.55, 0.22, 0.75, [0.96, 0.98, 1], [0.9, 0.94, 0.97]);
+    if (s.onGround && this.input.brake && s.speed > 14 && s.agl() < 1 && !s.c.floats && !s.trap && Math.random() < dt * 40) for (const e of [1, -1]) this.puffs.add(this.ac.group.localToWorld(V(e * Math.min(1.6, this.ac.size.span * 0.12) + rnd(0.3), 0, 0)).setY(s.pos.y - s.h0 + 0.25), s.vel.clone().multiplyScalar(0.3).setY(1.2), 0.9, 0.5, 2.6, [0.8, 0.82, 0.84], [0.62, 0.64, 0.66]);
     if (this.input.dump && !s.end) for (const e of [1, -1]) this.puffs.add(this.ac.group.localToWorld(V(e * this.ac.size.span * 0.42, -0.1, -1.5)), V(rnd(1), -1, rnd(1)), 1.6, 0.4, 3.2, [0.9, 0.93, 0.95], [0.8, 0.84, 0.87]);
     if (s.wash > 0.05 && !s.end && Math.random() < 0.75) { const g = ground(s.pos.x, s.pos.z), a = Math.random() * 6.283, wet = g.kind === 'water', c = wet || g.kind === 'deck' ? [0.9, 0.94, 0.97] : [0.5, 0.45, 0.36]; this.puffs.add(V(s.pos.x + Math.cos(a) * 3, g.y + 0.5, s.pos.z + Math.sin(a) * 3), V(Math.cos(a) * 17 * s.wash, 1.5, Math.sin(a) * 17 * s.wash), 1.3, 0.8, 3.6 * s.wash + 1, c, c); }
     // smoke from the display pods, a hot engine, dust on grass

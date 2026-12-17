@@ -4,7 +4,7 @@ import './fonts.css';
 import { LIVERIES } from './materials';
 import { normalise, type Modular } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
-import { EXTRAS, NAMES, WEAPONS, fits, kgOn, points, type Slot } from './points';
+import { EXTRAS, NAMES, WEAPONS, fits, kgOn, points, type Point, type Slot, SHORT, column, hang } from './points';
 import { STORE_KG, type StoreKey } from './parts';
 import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
 import { analyse, type Report, type Tab } from './systems';
@@ -76,21 +76,25 @@ function options(raw: Spec, tab: Tab): string {
     + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, needs(s, 'fins', FINS))
     + grp('Pilot seat', chips('seat', s.seat, [['fwd', 'Forward'], ['mid', 'Middle'], ['aft', 'Aft']]), 'Moves the balance forward or back.');
   if (tab === 'weapons') {
-    const P = points(s), rows = P.map((p) => {
-      const l = s.pts![p.id], on = openPt === p.id, kg = kgOn(p, l), most = l ? fits(p, l[0]) : 0, btn = (k: StoreKey) => { const n = storeNeeds(s, k), now = l?.[0] === k; return `<button data-pt="${p.id}" data-store="${k}" aria-pressed="${now}" ${n.length && !now ? `class="lock" title="Needs ${esc(n.map((q) => q.say).join(' and '))}"` : ''}>${NAMES[k]}</button>`; }, can = (list: StoreKey[]) => list.filter((k) => fits(p, k) > 0);
-      return `<div class="hp${on ? ' on' : ''}"><button data-open="${p.id}" aria-expanded="${on}"><b>${p.name}${p.n > 1 && !/each|s$/.test(p.name) ? ' ×2' : ''}</b><span>${l ? `${l[1] > 1 ? l[1] + ' × ' : ''}${NAMES[l[0]]}` : 'Empty'}</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></button>`
-        + (on ? `<div class="in"><div class="ch"><button data-pt="${p.id}" data-store="" aria-pressed="${!l}">Empty</button>${can(WEAPONS).map(btn).join('')}</div>${can(EXTRAS).length ? `<div class="ch">${can(EXTRAS).map(btn).join('')}</div>` : ''}${most > 1 ? `<div class="row"><div class="step"><button data-pt="${p.id}" data-n="${Math.max(1, l![1] - 1)}" aria-label="Fewer">&minus;</button><output>${l![1]}</output><button data-pt="${p.id}" data-n="${Math.min(most, l![1] + 1)}" aria-label="More">+</button></div></div>` : ''}<p>${kg ? `${fmt(kg)} of ` : 'Holds up to '}${fmt(p.limit)} kg${p.n > 1 ? ' each side' : ''}.${WEAPONS.concat(EXTRAS).map((k) => (fits(p, k) && l?.[0] !== k && storeNeeds(s, k).length ? ` ${NAMES[k]}s need ${storeNeeds(s, k)[0].say}.` : '')).join('')}</p></div>` : '') + '</div>';
-    }).join('');
-    const hung = P.some((p) => p.out && s.pts![p.id]);
-    return grp('Hardpoints', `<div class="hps">${rows}</div>`, s.stealth ? (hung ? 'Anything hung outside makes you much easier to spot.' : 'Everything is inside, so enemies only spot you up close.') : s.loc === 'boom' ? 'Heavy points sit between and under the two bodies.' : s.body === 1 ? 'One heavy point under the body. The wings only take light loads.' : '')
-      + grp('Guns', chips('gun', s.gun, [['none', 'None'], ['mg', 'Twin machine guns'], ['cannon', 'Cannons'], ['rotary', 'Rotary cannon']]));
+    // one page: hardpoints across the top, weapons down the side. Each tap where they cross hangs one more, then starts again from none
+    const P = points(s), all = WEAPONS.concat(EXTRAS), want = new Set<string>(), two = s.crew !== 'solo' || s.loc === 'boom', hung = P.some((q) => q.out && s.pts![q.id]);
+    const top = P.map((p) => { const w = kgOn(p, s.pts![p.id]) / p.limit; return `<span class="hd" title="${p.name}, up to ${fmt(p.limit)} kg"><b>${column(p)}</b>${p.limit < 1000 ? `${p.limit} kg` : `${fmt(p.limit / 1000, 1)} t`}<i style="--w:${Math.round(w * 100)}%"></i></span>`; }).join('');
+    const cell = (p: Point, k: StoreKey) => {
+      const most = fits(p, k), l = s.pts![p.id], n = l?.[0] === k ? l[1] : 0; if (!most) return '<span></span>'; const need = n ? [] : storeNeeds(s, k); if (need.length) want.add(`${NAMES[k]}s need ${need[0].say}.`);
+      return `<button data-cell="${p.id}-${k}" data-pt="${p.id}" ${n && n < most ? `data-n="${n + 1}"` : `data-store="${n ? '' : k}"`} aria-pressed="${n > 0}" aria-label="${NAMES[k]}, ${p.name.toLowerCase()}: ${n} of ${most}" class="${need.length ? 'lock' : ''}">${n || ''}</button>`;
+    };
+    const rows = all.filter((k) => P.some((p) => fits(p, k))).map((k) => `<span class="nm">${SHORT[k]}</span>${P.map((p) => cell(p, k)).join('')}`).join('');
+    const guns = `<span class="nm">Guns</span><div class="gn">${([['none', 'None'], ['mg', 'Twin'], ['cannon', 'Cannon'], ['rotary', 'Rotary']] as const).map(([v, n]) => `<button data-k="gun" data-v="&quot;${v}&quot;" aria-pressed="${s.gun === v}">${n}</button>`).join('')}</div>`;
+    const pack = (t: string, pts: Modular['pts']) => `<button data-k="pts" data-v="${esc(JSON.stringify(pts))}">${t}</button>`;
+    return `<div class="grp"><div class="mx" style="--n:${P.length}"><button class="cl" data-k="pts" data-v="{}">Clear</button>${top}${guns}${rows}</div><p>${[s.stealth && hung ? 'Anything hung on the wings makes you much easier to spot.' : 'Tap again for more. Wings load the same both sides.', ...[...want].slice(0, 2)].join(' ')}</p></div>`
+      + grp('Quick fit', `<div class="ch">${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground attack', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : [['heat', 2], [two ? 'guided' : 'iron', two ? 4 : 6], ['rockets', 2]]))}${pack('Light', hang(s, [['heat', 2]]))}</div>`);
   }
   if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The laser turret needs electricity. Jammer pods go on a hardpoint, under Weapons.');
   if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' It sets how far you can see targets: 7, 12 or 20 km. Bigger radars need more electricity.');
   if (tab === 'ops') {
     const os: [unknown, string][] = [['runway', 'Runway'], ['carrier', 'Carrier'], ['vertical', 'Vertical']], r = report, up = r?.launchMax ?? 0, over = r ? r.mass / Math.max(up, 0.1) : 0;
-    return grp('Flies from', pick1(s, 'ops', os), [needs(s, 'ops', os), s.ops === 'carrier' ? 'Adds a hook, a launch bar, tougher wheels and folding wings. The catapult throws you off the bow and wires stop you.' : s.ops === 'vertical' ? 'Adds a lift fan and a nozzle that swings down. They are heavy and take up fuel space.' : 'Plenty of room to take off heavy.'].filter(Boolean).join(' '))
-      + (up && r ? `<div class="grp lim ${over > 1 ? 'bad' : over > 0.93 ? 'warn' : ''}"><h2>Launch weight</h2><div class="t"><i style="width:${Math.min(100, over * 80)}%"></i><s></s></div><p>${fmt(r.mass, 1)} t of ${fmt(up, 1)} t. ${s.ops === 'carrier' ? 'Landing' : 'Setting down'} needs ${fmt(r.landMax, 1)} t or less.</p></div>` : '')
+    return grp('Flies from', pick1(s, 'ops', os), [needs(s, 'ops', os), s.ops === 'carrier' ? 'Adds a hook, a launch bar, tougher wheels and folding wings. The catapult throws you off the bow and wires stop you.' : s.ops === 'vertical' ? 'Adds a lift fan and a nozzle that swings down. They are heavy and take up fuel space. Flies from the pad, the runway or the ship, straight up or with a short run.' : 'Plenty of room to take off heavy.'].filter(Boolean).join(' '))
+      + (up && r ? `<div class="grp lim ${over > 1 && !(r.mass <= r.dashMax) ? 'bad' : over > 0.93 ? 'warn' : ''}"><h2>Launch weight</h2><div class="t"><i style="width:${Math.min(100, over * 80)}%"></i><s></s></div><p>${fmt(r.mass, 1)} t of ${fmt(up, 1)} t${s.ops === 'vertical' ? ` straight up, or ${fmt(r.dashMax, 1)} t with a short run` : ''}. ${s.ops === 'carrier' ? 'Landing' : 'Setting down'} needs ${fmt(r.landMax, 1)} t or less.</p></div>` : '')
       + grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), s.ops === 'runway' ? 'Less fuel is lighter, but you run dry sooner.' : 'Leave light, then top up in the air, where the weight matters less.')
       + grp('Air refuelling', flag(s, [['probe', 'Refuelling probe']]), 'Lets you call a tanker while flying.');
   }
@@ -121,7 +125,6 @@ function stats() {
 const small = () => matchMedia('(max-width:979px)').matches;
 /** Phone only: the strip of view tools. Closes when something else needs the space. */
 function tools(on: boolean) { $('stage').classList.toggle('tools', on); $('bView').setAttribute('aria-expanded', String(on)); }
-let openPt: Slot | '' = '';
 let openRisk = '', risksOpen = false;
 function risks() {
   const W = report?.warns ?? [], box = $('risks'), phone = small();
@@ -137,6 +140,7 @@ function risks() {
 function panel() {
   const p = preset(), tabs = TABS[p.klass];
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
+  $('app').classList.toggle('page', state.tab === 'weapons'); // the loadout grid takes the whole page on a phone
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
   stats(); $('opts').innerHTML = options(spec(), state.tab); risks();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
@@ -208,8 +212,7 @@ async function boot() {
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.id === 'reset') return;
-    if (b.dataset.open) { openPt = openPt === b.dataset.open ? '' : (b.dataset.open as Slot); const at = $('opts').scrollTop; panel(); $('opts').scrollTop = at; document.querySelector<HTMLElement>(`[data-open="${b.dataset.open}"]`)?.focus({ preventScroll: true }); document.querySelector('.hp.on')?.scrollIntoView({ block: 'nearest' }); return; }
-    if (b.dataset.pt) { const id = b.dataset.pt as Slot, m = normalise(spec() as Modular), pts = { ...m.pts }, at = $('opts').scrollTop, had = pts[id], p = points(m).find((q) => q.id === id)!; if (b.dataset.n) pts[id] = [had![0], +b.dataset.n]; else if (b.dataset.store) pts[id] = [b.dataset.store as StoreKey, Math.min(fits(p, b.dataset.store as StoreKey), Math.max(1, had?.[1] ?? 1))]; else delete pts[id]; const q = b.dataset.n ? `[data-pt="${id}"][data-n]` : `[data-pt="${id}"][data-store="${b.dataset.store}"]`; set('pts', pts); $('opts').scrollTop = at; document.querySelector<HTMLElement>(q)?.focus({ preventScroll: true }); return; }
+    if (b.dataset.pt) { const id = b.dataset.pt as Slot, m = normalise(spec() as Modular), pts = { ...m.pts }, at = $('opts').scrollTop, had = pts[id]; if (b.dataset.n) pts[id] = [had![0], +b.dataset.n]; else if (b.dataset.store) pts[id] = [b.dataset.store as StoreKey, 1]; else delete pts[id]; const q = `[data-cell="${b.dataset.cell}"]`; set('pts', pts); $('opts').scrollTop = at; document.querySelector<HTMLElement>(q)?.focus({ preventScroll: true }); return; }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
   $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };

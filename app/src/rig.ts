@@ -5,7 +5,7 @@ import type { Kit } from './materials';
 import type { Aircraft } from './modular';
 import type { Node } from './parts';
 
-export interface RigState { /** 0..1 each */ explode: number; gear: number; doors: number; power: number; sweep: number; droop: number; hot: number; /** afterburner plume 0..1 */ burn: number; /** control inputs -1..1 */ roll: number; pitch: number; yaw: number; flap: number; /** nozzles down */ jet: number; fold: number; hook: number; probe: number; /** seen from the cockpit: the propeller is drawn fainter */ seat?: boolean }
+export interface RigState { /** 0..1 each */ explode: number; gear: number; doors: number; power: number; sweep: number; droop: number; hot: number; /** afterburner plume 0..1 */ burn: number; /** control inputs -1..1 */ roll: number; pitch: number; yaw: number; flap: number; /** nozzles down */ jet: number; fold: number; hook: number; probe: number; /** airbrakes */ brake?: number; /** seen from the cockpit: the propeller is drawn fainter */ seat?: boolean }
 const q = new THREE.Quaternion();
 
 export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) {
@@ -13,14 +13,15 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
   ac.nodes.forEach(walk);
   // hinges run along +x (or up a fin), side 1 is the plane's left. Positive roll is right, positive pitch is nose up.
   const elevons = !ac.controls.some((c) => c.kind === 'elevator' || c.kind === 'stab' || c.kind === 'ruddervator');
+  const slab = s.brake ?? 0, fins = ac.controls.filter((c) => c.kind === 'rudder').length > 1; // no separate airbrakes: ailerons go up together and twin rudders spread
   for (const c of ac.controls) {
-    const a = { aileron: -s.roll * 0.3 * c.side + (elevons ? s.pitch * 0.2 : 0), flap: -s.flap * 0.5, elevator: s.pitch * 0.26, stab: s.pitch * 0.2 - s.roll * 0.07 * c.side, canard: -s.pitch * 0.22, rudder: s.yaw * 0.24, ruddervator: s.pitch * 0.18 * c.side + s.yaw * 0.14 }[c.kind] ?? 0;
+    const a = { aileron: -s.roll * 0.3 * c.side + (elevons ? s.pitch * 0.2 : 0) + slab * 0.6, flap: -s.flap * 0.5, elevator: s.pitch * 0.26, stab: s.pitch * 0.2 - s.roll * 0.07 * c.side, canard: -s.pitch * 0.22, rudder: s.yaw * 0.24 + (fins ? slab * 0.42 * c.side : 0), ruddervator: s.pitch * 0.18 * c.side + s.yaw * 0.14 }[c.kind] ?? 0;
     c.node.g.quaternion.setFromAxisAngle(c.axis, a);
   }
   for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.sweep * 0.84);
   for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, s.pitch * 0.24 - s.roll * 0.08 * c.side);
   for (const c of ac.swivel) c.node.g.quaternion.setFromAxisAngle(c.axis, -1.5 * s.jet + (c.kind === 'vector' ? s.pitch * 0.24 * (1 - s.jet) : 0));
-  const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : -c.side * 1.45 * open);
+  const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : c.side * 1.45 * open);
   for (const c of ac.fold) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.fold * 1.95);
   for (const c of ac.hook) c.node.g.quaternion.setFromAxisAngle(c.axis, lerp(0.02, -0.85, s.hook));
   for (const c of ac.probe) { c.node.g.scale.z = lerp(0.16, 1, s.probe); c.node.g.visible = s.probe > 0.01 || true; }

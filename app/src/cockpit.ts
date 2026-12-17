@@ -1,6 +1,6 @@
 // Flight controls and head-up display. Left thumb: stick, centred wherever it lands. Right thumb: throttle that stays put, plus fire.
 import * as THREE from 'three';
-import { Flight, type Start } from './flight';
+import { Flight, type Site, type Start } from './flight';
 import { ground } from './land';
 import type { Viewer } from './viewer';
 import { build } from './viewer';
@@ -13,11 +13,11 @@ const KEY = 'pocket-planes-fly';
 
 export class Cockpit {
   f: Flight; private g: CanvasRenderingContext2D; private W = 1; private H = 1; private dpr = 1; private stick: { id: number; x: number; y: number; px: number; py: number } | null = null; private keys = new Set<string>(); private off = new AbortController();
-  private push = false; private full = false; private cut = 0; private nums: Record<string, string> = {}; private kr = 0; private kp = 0; private slow = 0; private pr: number; private pr0: number; private shown = ''; private thr = -1; private heat = -1; private menu = true; private ended = 0; private frames = 0;
+  private push = false; private full = false; /** where vertical planes last flew from */ private base: Site | '' = ''; private cut = 0; private nums: Record<string, string> = {}; private kr = 0; private kp = 0; private slow = 0; private pr: number; private pr0: number; private shown = ''; private thr = -1; private heat = -1; private menu = true; private ended = 0; private frames = 0;
   constructor(private view: Viewer, spec: Spec, private name: string, mobile: boolean, private leave: () => void) {
     this.pr = this.pr0 = view.renderer.getPixelRatio(); if (mobile) { this.pr = Math.min(this.pr, 1.5); view.renderer.setPixelRatio(this.pr); }
     this.f = new Flight(view.renderer, view.kit, (s) => build(s, view.kit), spec, mobile); this.f.paused = true;
-    try { const v = localStorage.getItem(KEY) ?? ''; this.push = v.includes('push'); this.full = v.includes('full'); } catch { /* default is fine */ }
+    try { const v = localStorage.getItem(KEY) ?? ''; this.push = v.includes('push'); this.full = v.includes('full'); this.base = (/at-(pad|field|ship)/.exec(v)?.[1] ?? '') as Site | ''; if (this.base && this.f.ops === 'vertical' && !(this.base === 'pad' && this.f.dash)) { this.f.site = this.base; this.f.start('takeoff'); this.f.paused = true; } } catch { /* default is fine */ }
     this.g = $<HTMLCanvasElement>('hud').getContext('2d')!; this.wire(); this.card(true); this.buttons();
   }
   async ready() { const r = this.view.renderer; await Promise.race([r.compileAsync(this.f.scene, this.f.cam), new Promise((q) => setTimeout(q, 5000))]).catch(() => {}); this.view.takeover = (dt) => this.frame(dt); }
@@ -40,6 +40,8 @@ export class Cockpit {
     thr.addEventListener('keydown', (e) => { const d = { ArrowUp: 0.05, ArrowDown: -0.05 }[e.key]; if (d) { this.f.input.throttle = clamp(this.f.input.throttle + d); e.preventDefault(); e.stopPropagation(); } }, s);
     const gun = $('gun'), on = (v: boolean) => (e: Event) => { e.preventDefault(); this.f.gunOn = v; gun.classList.toggle('on', v); };
     gun.addEventListener('pointerdown', (e) => { try { gun.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } on(true)(e); }, s); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) gun.addEventListener(k, on(false), s);
+    const brk = $('brake'), hold = (v: boolean) => (e: Event) => { e.preventDefault(); this.brk = v; brk.classList.toggle('on', v); };
+    brk.addEventListener('pointerdown', (e) => { try { brk.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } hold(true)(e); }, s); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) brk.addEventListener(k, hold(false), s);
     $('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.fire(); }, s);
     $('swap').addEventListener('click', () => this.f.swap(), s); $('next').addEventListener('click', () => this.f.nextTarget(), s);
     $('wheels').addEventListener('click', () => this.gear(), s);
@@ -50,51 +52,53 @@ export class Cockpit {
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' || e.key === 'p') { if (this.menu && !this.f.sim.end && this.frames) this.resume(); else this.card(true); return; }
       if (this.menu) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (['ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault(); if (e.repeat) return; this.keys.add(k);
-      if (k === ' ') this.f.gunOn = true; if (k === 'f') this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.nextTarget(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
+      if (k === ' ' && !this.f.input.gearDown) this.f.gunOn = true; if (k === 'f' && !this.f.input.gearDown) this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.nextTarget(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
     }, s);
     addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; this.keys.delete(k); if (k === ' ') this.f.gunOn = false; }, s);
     addEventListener('blur', () => { this.keys.clear(); this.f.gunOn = false; }, s);
     document.addEventListener('visibilitychange', () => { if (document.hidden && !this.menu) this.card(true); }, s);
   }
-  private rebase = false;
+  private rebase = false; /** thumb on the brake */ private brk = false;
   private look() { this.f.look(!this.f.inside); $('eyes').textContent = this.f.inside ? 'Outside' : 'Cockpit'; $('fly').classList.toggle('inside', this.f.inside); }
   /** The one extra button: whatever makes sense right now. */
   private job(): 'tanker' | 'dump' | '' { const f = this.f, s = f.sim; if (s.onGround || s.end) return ''; if (f.input.dump || (f.tooHeavy > 0.05 && f.input.gearDown && s.fuel > 0.1 && !f.tanker)) return 'dump'; return f.canTank && !f.tanker && s.fuel < 0.85 && s.jet <= 0 && s.agl() > 60 ? 'tanker' : ''; }
   private act() { const f = this.f, j = this.job(); if (j === 'tanker') f.callTanker(); else if (j === 'dump') { f.input.dump = !f.input.dump; if (f.input.dump) f.say('Dumping fuel', 3); } }
-  private gear() { const f = this.f; if (f.sim.onGround) { f.say('Wheels stay down on the ground', 2); return; } if (f.ac.fixedGear) return; f.input.gearDown = !f.input.gearDown; }
+  private gear() { const f = this.f; if (f.sim.onGround) { f.say('Wheels stay down on the ground', 2); return; } f.input.gearDown = !f.input.gearDown; f.gunOn = false; }
   private drawStick() { const k = this.stick, b = $('stick'); b.hidden = !k; if (!k) return; const r = $('fly').getBoundingClientRect(); b.style.transform = `translate(${k.x - r.left - R}px,${k.y - r.top - R}px)`; (b.firstElementChild as HTMLElement).style.transform = `translate(${k.px - k.x}px,${k.py - k.y}px)`; }
   private read(dt: number) {
     const i = this.f.input, hov = this.f.sim.hovering, K = this.keys, has = (...k: string[]) => k.some((q) => K.has(q)), up = this.push ? -1 : 1;
     const x = +has('ArrowRight', 'd') - +has('ArrowLeft', 'a'), y = +has('ArrowDown') - +has('ArrowUp'), to = (a: number, b: number) => a + clamp(b - a, -dt * (b ? 2.1 : 6), dt * (b ? 2.1 : 6)); this.kr = to(this.kr, x); this.kp = to(this.kp, y);
-    if (has('w')) i.throttle = clamp(i.throttle + dt * 0.55); if (has('s')) i.throttle = clamp(i.throttle - dt * 0.55); i.brake = has('b');
+    if (has('w')) i.throttle = clamp(i.throttle + dt * 0.55); if (has('s')) i.throttle = clamp(i.throttle - dt * 0.55); i.brake = this.brk || has('b') || (has(' ') && i.gearDown); if (i.brake && this.f.sim.onGround) this.rebase = true;
     i.easy = !this.full; if (this.stick) { const k = this.stick, sx = (k.px - k.x) / R, sy = (k.py - k.y) / R, dz = (v: number) => Math.sign(v) * clamp((Math.abs(v) - 0.08) / 0.88); i.roll = dz(sx); i.pitch = dz(sy) * (hov ? 1 : up); i.free = dt > 0 && Math.hypot(sx, sy) < 0.07; }
     else { i.roll = this.kr; i.pitch = this.kp * (hov ? 1 : up); i.easy = !this.full; i.free = !x && !y && Math.abs(this.kr) < 0.02 && Math.abs(this.kp) < 0.02; }
   }
 
   // ---------------------------------------------------------------- start, pause and crash card
   private card(open: boolean) {
-    this.menu = open; this.f.paused = open; this.f.gunOn = false; this.stick = null; this.drawStick(); this.keys.clear(); $('card').hidden = !open; $('fly').classList.toggle('menu', open); if (!open) { this.f.say(this.f.note.text); return; }
+    this.menu = open; this.f.paused = open; this.f.gunOn = false; this.stick = null; this.brk = false; $('brake').classList.remove('on'); this.drawStick(); this.keys.clear(); $('card').hidden = !open; $('fly').classList.toggle('menu', open); if (!open) { this.f.say(this.f.note.text); return; }
     const end = this.f.sim.end, fresh = !this.frames, touch = matchMedia('(pointer:coarse)').matches;
-    const how = touch ? 'Left thumb: touch anywhere for the stick. Right thumb: throttle and fire. The thin bar beside the throttle is engine heat.' : 'Arrows fly, W and S set the throttle, Space fires guns, F fires stores, Q swaps, E picks the next target, G moves the wheels, V looks from the cockpit, H hovers, T calls the tanker. Or drag anywhere for the stick.';
+    const how = touch ? 'Left thumb: touch anywhere for the stick. Right thumb: throttle and fire. With the wheels down, the fire button becomes the brake. The thin bar beside the throttle is engine heat.' : 'Arrows fly, W and S set the throttle, Space fires guns or brakes with the wheels down, F fires stores, Q swaps, E picks the next target, G moves the wheels, V looks from the cockpit, H hovers, T calls the tanker. Or drag anywhere for the stick.';
     $('card').innerHTML = `<h2>${end ? end.title : fresh ? this.name : 'Paused'}</h2><p>${end ? end.text : how}</p>`
       + (!end && !fresh ? '<button class="go" data-a="resume">Keep flying</button>' : '')
+      + (this.f.ops !== 'runway' ? this.seg('Fly from', 'site', this.f.ops === 'vertical' ? [['pad', 'Pad'], ['field', 'Runway'], ['ship', 'Ship']] : [['field', 'Runway'], ['ship', 'Ship']], this.f.site) : '') + (this.f.ops === 'vertical' ? this.seg('Take off', 'dash', [['up', 'Straight up'], ['run', 'Short run']], this.f.dash ? 'run' : 'up') : '')
       + `<div class="from"><button data-a="takeoff" class="${end || fresh ? 'go' : ''}">Take off</button><button data-a="air">Start in the air</button><button data-a="approach">Practise landing</button></div>`
-      + `<div class="opt"><button data-a="full-ctl" aria-pressed="${this.full}">${this.full ? 'Steering: full control' : 'Steering: smooth'}</button><button data-a="push" aria-pressed="${this.push}">${this.push ? 'Push up to climb' : 'Pull down to climb'}</button>${this.f.ops !== 'runway' ? `<button data-a="site">${this.f.site === 'ship' ? 'From: the ship' : 'From: the airfield'}</button>` : ''}${document.fullscreenEnabled ? '<button data-a="full">Full screen</button>' : ''}<button data-a="leave">Back to hangar</button></div>`;
+      + `<div class="opt"><button data-a="full-ctl" aria-pressed="${this.full}">${this.full ? 'Steering: full control' : 'Steering: smooth'}</button><button data-a="push" aria-pressed="${this.push}">${this.push ? 'Push up to climb' : 'Pull down to climb'}</button>${document.fullscreenEnabled ? '<button data-a="full">Full screen</button>' : ''}<button data-a="leave">Back to hangar</button></div>`;
     $('card').querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
   }
+  private seg(title: string, a: string, o: [string, string][], now: string) { return `<div class="seg" role="group" aria-label="${title}"><span>${title}</span>${o.map(([v, t]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${v === now}">${t}</button>`).join('')}</div>`; }
   private resume() { this.card(false); }
   private choose(b: HTMLElement | null) {
     const a = b?.dataset.a; if (!a) return;
     if (a === 'leave') this.leave(); else if (a === 'resume') this.resume();
-    else if (a === 'push' || a === 'full-ctl' || a === 'site') { if (a === 'push') this.push = !this.push; else if (a === 'site') { this.f.site = this.f.site === 'ship' ? 'field' : 'ship'; if (!this.frames || this.f.sim.end) { this.f.start('takeoff'); this.f.paused = true; } } else this.full = !this.full; try { localStorage.setItem(KEY, `${this.push ? 'push' : 'pull'} ${this.full ? 'full' : 'smooth'}`); } catch { /* fine */ } this.card(true); $('card').querySelector<HTMLElement>(`[data-a=${a}]`)!.focus(); }
+    else if (a === 'push' || a === 'full-ctl' || a === 'site' || a === 'dash') { if (a === 'push') this.push = !this.push; else if (a === 'site' || a === 'dash') { if (a === 'site') { this.f.site = b!.dataset.v as Site; if (this.f.site === 'pad') this.f.dash = false; } else { this.f.dash = b!.dataset.v === 'run'; if (this.f.dash && this.f.site === 'pad') this.f.site = 'field'; } if (!this.frames || this.f.sim.end) { this.f.start('takeoff'); this.f.paused = true; } } else this.full = !this.full; try { localStorage.setItem(KEY, `${this.push ? 'push' : 'pull'} ${this.full ? 'full' : 'smooth'}${this.f.ops === 'vertical' ? ' at-' + this.f.site : this.base && ' at-' + this.base}`); } catch { /* fine */ } this.card(true); $('card').querySelector<HTMLElement>(`[data-a=${a}]${b!.dataset.v ? `[data-v=${b!.dataset.v}]` : ''}`)!.focus(); }
     else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
     else { this.f.start(a as Start); this.ended = 0; this.buttons(); this.card(false); }
   }
   /** Buttons only show when there is something for them to do. */
   private buttons() {
-    const f = this.f, l = f.label(), sig = [f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown].join(); if (sig === this.shown) return; this.shown = sig;
-    $('gun').hidden = !f.hasGun; $<HTMLButtonElement>('gun').disabled = f.ammo <= 0; $('drop').hidden = !l; if (l) $('drop').innerHTML = `<b>${l.left}</b>${l.name}`;
-    $('swap').hidden = f.types.length < 2; $('wheels').hidden = f.ac.fixedGear; $('wheels').textContent = f.input.gearDown ? 'Gear up' : 'Gear down'; $('thr').classList.toggle('ab', f.sim.c.burner); $('next').hidden = !(f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown); $('hover').hidden = f.ops !== 'vertical'; $('hover').textContent = f.input.hover ? 'Fly' : 'Hover'; $('thr').classList.toggle('hov', f.input.hover); const j = this.job(); $('act').hidden = !j; $('act').textContent = j === 'dump' ? (f.input.dump ? 'Stop dumping' : 'Dump fuel') : 'Call tanker';
+    const f = this.f, l = f.label(), sig = [f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.sim.onGround, f.sim.onGround && f.sim.speed > 4, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown].join(); if (sig === this.shown) return; this.shown = sig;
+    const land = f.input.gearDown; $('brake').hidden = !land; $('gun').hidden = !f.hasGun || land; $<HTMLButtonElement>('gun').disabled = f.ammo <= 0; $('drop').hidden = !l || land; if (l) $('drop').innerHTML = `<b>${l.left}</b>${l.name}`;
+    $('swap').hidden = f.types.length < 2 || land; $('wheels').hidden = f.sim.onGround; $('wheels').textContent = `${f.ac.fixedGear ? 'Flaps' : 'Gear'} ${land ? 'up' : 'down'}`; $('thr').classList.toggle('ab', f.sim.c.burner); $('next').hidden = !(f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown); $('hover').hidden = f.ops !== 'vertical' || (f.sim.onGround && f.sim.speed > 4); $('hover').textContent = f.sim.onGround ? (f.input.hover ? 'Short run' : 'Straight up') : f.input.hover ? 'Fly' : 'Hover'; $('thr').classList.toggle('hov', f.input.hover); const j = this.job(); $('act').hidden = !j; $('act').textContent = j === 'dump' ? (f.input.dump ? 'Stop dumping' : 'Dump fuel') : 'Call tanker';
   }
 
   // ---------------------------------------------------------------- frame
@@ -107,16 +111,16 @@ export class Cockpit {
   }
   private warn() {
     const s = this.f.sim, V = s.speed, low = s.pos.y - s.h0 - ground(s.pos.x, s.pos.z).y; if (s.end) return '';
-    if (s.hot > 1.12) return 'Engine on fire. Throttle back'; if (s.hot > 1) return 'Overheating. Throttle back'; if (s.heavy) return s.onGround ? 'Too heavy to lift. Take less fuel or fewer weapons' : 'Not enough lift. Dump fuel or drop stores'; if (s.hovering) return s.fuel <= 0 ? 'Out of fuel' : s.fuel < 0.1 ? 'Fuel low' : ''; if (this.f.tanker?.link) return '';
+    if (s.hot > 1.12) return 'Engine on fire. Throttle back'; if (s.hot > 1) return 'Overheating. Throttle back'; if (s.heavy) return s.onGround ? 'Too heavy to go straight up. Tap Short run' : 'Not enough lift. Dump fuel or drop stores'; if (s.hovering) return s.fuel <= 0 ? 'Out of fuel' : s.fuel < 0.1 ? 'Fuel low' : ''; if (this.f.tanker?.link) return '';
     if (s.stress > 0.12) return s.n > s.gLimit ? 'Wings overloaded. Ease off' : 'Too fast for this airframe'; if (s.onGround) return '';
     if (s.stalled) return 'Stall. Nose down, add power'; if (low > 4 && low < 900 && s.vel.y < -14 && low / -s.vel.y < 3.6) return 'Pull up';
-    if (s.gear > 0.5 && low < 130 && V < s.stall(0) * 1.9 && s.vel.y < -1 && !s.c.floats) return 'Wheels are up'; if (this.f.tooHeavy > 0.05 && s.gear < 0.5 && low < 400 && !this.f.input.dump) return `${this.f.tooHeavy.toFixed(1)} t too heavy to land. ${s.fuel > 0.12 ? 'Dump fuel' : 'Drop stores'}`; if (s.fuel <= 0) return 'Out of fuel. Glide it in'; if (s.fuel < 0.15) return 'Fuel low'; return '';
+    if (s.gear > 0.5 && low < 130 && V < s.stall(0) * 1.9 && s.vel.y < -1 && !s.c.floats) return 'Wheels are up'; if (this.f.tooHeavy > 0.05 && s.gear < 0.5 && low < 400 && !this.f.input.dump) return `${this.f.tooHeavy.toFixed(1)} t too heavy to ${this.f.ops === 'vertical' ? 'set down' : 'land'}. ${s.fuel > 0.12 ? 'Dump fuel' : 'Drop stores'}${this.f.ops === 'vertical' ? ' or use the runway' : ''}`; if (s.fuel <= 0) return 'Out of fuel. Glide it in'; if (s.fuel < 0.15) return 'Fuel low'; return '';
   }
   private hud(w: number, h: number) {
     const c = this.g, cv = c.canvas, D = Math.min(devicePixelRatio, 2), f = this.f, s = f.sim;
     if (w !== this.W || h !== this.H || D !== this.dpr) { this.W = w; this.H = h; this.dpr = D; cv.width = w * D; cv.height = h * D; }
     c.setTransform(D, 0, 0, D, 0, 0); c.clearRect(0, 0, w, h);
-    const note = $('flynote'), W = this.menu ? '' : this.warn(), text = W || (f.note.t > 0 && !this.menu ? f.note.text : ''); if (note.textContent !== text) { note.textContent = text; note.hidden = !text; } note.classList.toggle('bad', !!W && W !== 'Fuel low' && !W.includes('too heavy to land'));
+    const note = $('flynote'), W = this.menu ? '' : this.warn(), text = W || (f.note.t > 0 && !this.menu ? f.note.text : ''); if (note.textContent !== text) { note.textContent = text; note.hidden = !text; } note.classList.toggle('bad', !!W && W !== 'Fuel low' && !W.includes('t too heavy to'));
     const thr = Math.round(f.input.throttle * 100); if (thr !== this.thr) { this.thr = thr; $('thr').style.setProperty('--t', String(thr / 100)); $('thr').setAttribute('aria-valuenow', String(thr)); }
     const heat = Math.round(clamp(s.hot / 1.2) * 50) / 50; if (heat !== this.heat) { this.heat = heat; const q = $('heat'); q.style.setProperty('--h', String(heat)); q.className = s.hot > 1 ? 'bad' : s.hot > 0.86 ? 'warn' : ''; }
     const set = (id: string, v: string, cls = '') => { const k = v + cls; if (this.nums[id] === k) return; this.nums[id] = k; const q = $(id); q.textContent = v; q.className = cls; };

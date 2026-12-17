@@ -5,8 +5,11 @@ import { STORE_KG, type StoreKey } from './parts';
 export type Slot = 'big' | 'small' | 'mid' | 'belly' | 'w1' | 'w2' | 'w3' | 'tip';
 export type Load = [store: StoreKey, count: number];
 export interface Point { id: Slot; name: string; /** 1, or 2 for a pair */ n: 1 | 2; /** kg each */ limit: number; /** hangs out in the open */ out: boolean; wing: boolean }
-export const WEAPONS: StoreKey[] = ['heat', 'radar', 'long', 'rockets', 'iron', 'guided', 'glide', 'gunpod'], EXTRAS: StoreKey[] = ['tank', 'jammer', 'pod'];
+export const WEAPONS: StoreKey[] = ['heat', 'radar', 'long', 'iron', 'guided', 'rockets', 'glide', 'gunpod'], EXTRAS: StoreKey[] = ['tank', 'jammer', 'pod'];
 export const NAMES: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar missile', long: 'Long-range missile', rockets: 'Rocket pod', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer pod', pod: 'Targeting pod' };
+/** The same, short enough to head a row, and the hardpoints short enough to head a column. */
+export const SHORT: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar', long: 'Long range', rockets: 'Rockets', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer', pod: 'Aim pod' };
+export const column = (p: Point) => (p.id === 'big' ? 'Big bay' : p.id === 'small' ? 'Small bay' : p.id === 'mid' ? 'Centre' : p.id === 'belly' ? (p.n > 1 ? 'Bodies' : 'Body') : p.id === 'tip' ? 'Tips' : p.name.split(' ')[0]);
 
 const podded = (s: Modular) => s.loc === 'wing';
 export function points(s: Modular): Point[] {

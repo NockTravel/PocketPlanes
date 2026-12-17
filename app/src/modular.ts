@@ -178,6 +178,8 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   bulk(nCk, c2, -1);
   if (c2 > c3 + 0.3) { nMid.add('paint', ...body.skin(step(c2, c3))); bulk(nMid, c2, 1); bulk(nMid, c3, -1); }
   const cA = Math.min(c2, c3);
+  /** Lift fan: how big, and where its middle is. Anything else on the spine moves back to make room. */
+  const fan = vert ? (() => { const r = Math.min(0.46 * F.T.cs, body.at(c2 - 0.7).w * 0.6); return { r, z: c2 - 1.38 * r }; })() : null;
   nAft.add('paint', ...body.skin(step(cA, F.zT))); bulk(nAft, cA, 1);
   const hatch = mk('Canopy', 'special', V(0, 1.5, 0.6)), crew = nCk.child('Crew', V(), 'special', V(0, 0.0, 0));
   const cp = cockpit(body, co); hatch.place(cp.glass, M()); crew.place(cp.fixed, M());
@@ -512,11 +514,11 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
   }
   if (s.jammer) {
-    const n = mk('Jammer blades', 'defence', V(0, 0.9, 0)), z = F.wb ? -2.6 : -1.6 * k;
+    const n = mk('Jammer blades', 'defence', V(0, 0.9, 0)), z = Math.min(F.wb ? -2.6 : -1.6 * k, fan ? fan.z - fan.r * 2.4 - 1 : 99);
     for (const [dz, up] of [[0, 1], [0.55, 1], [0.3, -1], [0.9, -1]] as const) { const zz = z + dz, y = body.skinY(zz, 0, up > 0); if (tailJet && s.intake === 'chin' && up < 0) continue; const w = new Wing([{ x: 0, y: 0, z: 0.12, ch: 0.26, th: 0.03 }, { x: 0.26, y: 0, z: 0.0, ch: 0.13, th: 0.015 }], 1, { round: 0.2 }); n.s(up > 0 ? 'lgrey' : 'black', w.slab(0, 1, 0, 1, 4).applyMatrix4(M(V(0, y - up * 0.02, zz), [0, 0, (up * Math.PI) / 2]))); }
   }
   if (s.turret) {
-    const n = mk('Laser turret', 'defence', V(0, 1.6, -0.6)), z = F.wb ? Math.min(-2.2, c2 - 0.4) : Math.min(c2 - 1.0, -0.4 * k);
+    const n = mk('Laser turret', 'defence', V(0, 1.6, -0.6)), z = Math.min(F.wb ? Math.min(-2.2, c2 - 0.4) : Math.min(c2 - 1.0, -0.4 * k), fan ? fan.z - fan.r * 2.5 : 99);
     const top = Math.max(body.skinY(z, 0), ...duct.map((d) => (z < d.z0 && z > d.z1 && Math.abs(d.at(z).x) < 0.1 ? d.at(z).y + d.at(z).t : -9)));
     n.s('dark', revolve([[0.1, 0.0], [0.1, 0.15], [-0.06, 0.2], [-0.06, 0]], 24).applyMatrix4(M(V(0, top + 0.05, z), [-Math.PI / 2, 0, 0]))); n.s('grey', ball(0.14, V(0, top + 0.2, z))); n.s('lens', ball(0.07, V(0, top + 0.24, z + 0.085))); n.s('lampR', ball(0.018, V(0.085, top + 0.24, z + 0.09), V(1, 1, 1), 8));
     for (const sd of [1, -1]) { const zz = F.wb ? F.zT + 1.8 : F.zT + 0.9, x = body.at(zz).w; n.s('lens', ball(0.06, V(sd * x * 0.98, 0.14, zz), V(0.7, 1, 1), 12)); n.s('dark', tube(0.075, 0.02, -0.02, 14).applyMatrix4(M(V(sd * x * 0.97, 0.14, zz), [0, Math.PI / 2, 0]))); }
@@ -569,15 +571,25 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     for (let i = 0; i < 6; i++) n.s(i % 2 ? 'dark' : 'white', bar(V(0, y, z - (i / 6) * L), V(0, y, z - ((i + 1) / 6) * L), 0.035 * k, 10));
     n.s('steel', box(0.16 * k, 0.07, 0.14, V(0, y - 0.03, z - L)), ball(0.06 * k, V(0, y, z))); hookM.push({ node: n, axis: V(1, 0, 0), kind: 'hook', side: 1 });
   }
-  if (vert) {
-    const r = Math.min(0.5 * F.T.cs, body.at(c2 - 0.6).w * 0.74), zf = Math.min(c2 - r - 0.1, s.loc === 'tail2' ? 9 : 9), n = mk('Lift fan', 'special', V(0, 1.4, 0)), yt = body.skinY(zf, 0), yb = body.skinY(zf, 0, false), flat = M(V(0, yt + 0.012, zf), [-Math.PI / 2, 0, 0]);
-    n.s('steel', revolve([[0.03, r * 0.97], [0.05, r * 1.0], [0.0, r * 1.07]], 36, 0, 6.2832, 2).applyMatrix4(flat)); n.s('black', tube(r * 0.97, 0.004, -0.004, 30).applyMatrix4(flat)); n.place(fanFace(r * 0.94, 22, 'alu', 0.3), M(V(0, yt + 0.018, zf), [-Math.PI / 2, 0, 0], V(1, 1, 0.1)));
-    n.s('black', box(r * 1.5, 0.02, r * 1.7, V(0, yb + 0.01, zf))); for (let i = 0; i < 5; i++) n.s('burnt', box(r * 1.5, 0.05, 0.03, V(0, yb - 0.015, zf + (i - 2) * r * 0.34), [0.5, 0, 0]));
-    const hz = zf - r * 1.12, lid = n.child('Fan door', V(0, body.skinY(hz, 0) + 0.02, hz), 'special'); // one big door on top, hinged at the back
-    const patch = (up: boolean, x0: number, x1: number, off: number) => grid((u, v, q) => { const x = lerp(x0, x1, v), z = lerp(zf + r * 1.12, hz, u); q.set(x, body.skinY(z, x, up) + (up ? off : -off), z); }, range(0, 1, 8), range(0, 1, 10), { flip: up, uv: (_u, _v, q) => [q.z / 4, q.x / 4] });
-    lid.add('paint', patch(true, -r * 1.06, r * 1.06, 0.075)); lid.s('primer', grid((u, v, q) => { const x = lerp(-r * 1.06, r * 1.06, v), z = lerp(zf + r * 1.12, hz, u); q.set(x, body.skinY(z, x, true) + 0.05, z); }, range(0, 1, 8), range(0, 1, 10), { flip: false }));
+  if (fan) {
+    // The fan sits in a low fairing that grows out of the spine, so its ring and door are flat while the body under them curves.
+    const { r, z: zf } = fan, n = mk('Lift fan', 'special', V(0, 1.4, 0)), za = zf - 1.15 * r, zb = zf + 1.15 * r, m = (body.skinY(zb, 0) - body.skinY(za, 0)) / (zb - za);
+    const y0 = Math.max(...range(za, zb, 8).map((z) => body.skinY(z, 0) - m * (z - zf))) + 0.1, top = (z: number) => y0 + m * (z - zf), flat = (o: number) => M(V(0, y0 + o, zf), [-Math.PI / 2 - Math.atan(m), 0, 0]);
+    const reach = (a: number) => { const c = Math.abs(Math.cos(a)), q = Math.sin(a), side = Math.min(1.8 * r, 0.97 * body.at(zf).w); return Math.min(lerp(side, q > 0 ? 1.36 * r : 2.4 * r, q * q), (0.97 * body.at(zf + q * r * (q > 0 ? 1.3 : 2)).w) / Math.max(c, 0.001)); };
+    n.add('paint', grid((u, v, o) => {
+      const a = v * Math.PI * 2, R1 = reach(a), d = lerp(1.03 * r, R1, u), x = Math.cos(a) * d, z = zf + Math.sin(a) * d; o.set(x, lerp(top(z), body.skinY(z, x) - 0.012, smooth(Math.min(1.14 * r, R1 * 0.86), R1, d)), z);
+    }, range(0, 1, 14), range(0, 1, 64), { flip: true, uv: (_u, _v, q) => [q.z / 4, q.x / 4] }));
+    n.s('steel', revolve([[-0.06, r * 0.96], [0.012, r * 0.975], [0.02, r * 1.0], [-0.004, r * 1.06]], 40, 0, 6.2832, 2).applyMatrix4(flat(0))); n.s('black', tube(r * 0.97, -0.057, -0.07, 30).applyMatrix4(flat(0))); n.place(fanFace(r * 0.94, 22, 'alu', 0.3), M(V(0, y0 - 0.055, zf), [-Math.PI / 2 - Math.atan(m), 0, 0], V(1, 1, 0.1)));
+    // one round door on top, hinged at the back
+    const hz = zf - r * 1.12, lid = n.child('Fan door', V(0, top(hz) + 0.03, hz), 'special'), R = r * 1.1, disc = (o: number, dome: number, up: boolean) => grid((u, v, q) => { const a = v * Math.PI * 2, z = zf + Math.sin(a) * R * u; q.set(Math.cos(a) * R * u, top(z) + o + dome * (1 - u * u), z); }, range(0, 1, 6), range(0, 1, 40), { flip: up, uv: (_u, _v, q) => [q.z / 4, q.x / 4] });
+    lid.add('paint', disc(0.05, 0.025, true), grid((u, v, q) => { const a = v * Math.PI * 2, z = zf + Math.sin(a) * R; q.set(Math.cos(a) * R, top(z) + lerp(0.05, 0.004, u), z); }, [0, 1], range(0, 1, 40), { flip: false, uv: (_u, _v, q) => [q.z / 4, q.x / 4] }));
+    lid.s('primer', disc(0.03, 0.02, false)); lid.s('steel', bar(V(-r * 0.32, top(hz) + 0.02, hz), V(r * 0.32, top(hz) + 0.02, hz), 0.022, 8));
     lift.push({ node: lid, axis: V(1, 0, 0), kind: 'lid', side: 1 });
-    for (const sd of [1, -1]) { const hx = sd * r * 0.8, d = n.child('Fan louvre', V(hx, body.skinY(zf, Math.abs(hx), false) - 0.03, zf), 'special'); d.add('paint', patch(false, sd > 0 ? 0.01 : -r * 0.8, sd > 0 ? r * 0.8 : -0.01, 0.035)); lift.push({ node: d, axis: V(0, 0, 1), kind: 'louvre', side: sd }); }
+    // louvres underneath, following whatever is lowest there: the body, or a chin intake
+    const chin = duct.find((d) => Math.abs(d.at(zf).x) < 0.1 && d.at(zf).y < 0 && zf < d.z0 && zf > d.z1), low = chin ?? body, hw = Math.min(r * 0.8, low.at(zf).w * 0.72), yl = (z: number, x: number) => low.skinY(z, x, false);
+    const under = (x0: number, x1: number, z0: number, z1: number, o0: number, o1: number, down = true) => grid((u, v, q) => { const x = lerp(x0, x1, v), z = lerp(z0, z1, u); q.set(x, yl(z, x) - lerp(o0, o1, u), z); }, range(0, 1, 6), range(0, 1, 10), { flip: !down, uv: (_u, _v, q) => [q.z / 4, q.x / 4] });
+    n.s('black', under(-hw, hw, zf + r, zf - r, 0.006, 0.006)); for (let i = 0; i < 6; i++) { const z = zf + (i - 2.5) * r * 0.32; n.s('steel', under(-hw, hw, z + 0.035, z - 0.035, 0.008, 0.03), under(-hw, hw, z + 0.035, z - 0.035, 0.008, 0.03, false)); }
+    for (const sd of [1, -1]) { const d = n.child('Fan louvre', V(sd * hw, yl(zf, hw) - 0.04, zf), 'special'), a = sd > 0 ? 0.006 : -hw, b = sd > 0 ? hw : -0.006; d.add('paint', under(a, b, zf + r * 1.04, zf - r * 1.04, 0.046, 0.046)); d.s('primer', under(a, b, zf + r * 1.04, zf - r * 1.04, 0.038, 0.038, false)); lift.push({ node: d, axis: V(0, 0, 1), kind: 'louvre', side: sd }); }
   }
   if (s.probe) {
     const z = F.ne ? zc + co.front! * 0.5 : Math.min(zc + co.front! + 0.15, front - 0.35), x = -body.at(z).w * 0.74, y = body.skinY(z, Math.abs(x)) + 0.02, L = (F.wb ? 1.5 : 1.9) * k, n = mk('Refuelling probe', 'special', V(-0.7, 0.6, 0.6), V(x, y, z - 0.25));

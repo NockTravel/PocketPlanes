@@ -40,11 +40,13 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Radar missiles | A radar |
 | Long-range missiles | Flat-plate radar or better |
 | Laser bombs | Second seat, flight computer, twin fuselage or a targeting pod |
-| Vertical take-off | One jet, or two side by side, inside the tail. Not a ramjet |
+| Vertical take-off | One jet, or two side by side, inside the tail, forward seat, no dorsal intake. Not a ramjet |
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
 
 ### Hardpoints (`app/src/points.ts`)
+
+The Weapons page is a grid: points across the top, weapons down the side. Each tap hangs one more, then goes back to none.
 
 Each point has a weight limit in kg. That decides what fits and how many. Pairs are loaded the same both sides. A spec's `pts` says what hangs where, for example `{ belly: ['tank', 1], w1: ['iron', 3] }`.
 
@@ -64,9 +66,13 @@ Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bom
 | | Adds | Limit |
 | --- | --- | --- |
 | Carrier | Hook, launch bar, folding wings, tougher wheels | What the catapult can throw, and what a wire can stop |
-| Vertical | Lift fan, nozzles that swing down | What the engine can lift |
+| Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run |
 
-`launchMax()` in `sim.ts` works out both. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
+Vertical planes can use the pad, the runway or the ship. The choice is on the pause card, and it also sets where home is.
+
+The brake is an airbrake in the air and wheel brakes on the ground, where it shuts the throttle too.
+
+`launchMax()` in `sim.ts` works out the limits. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
 
 ### One engine or two
 
@@ -93,6 +99,7 @@ Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bom
 | Nozzles down or back | Hover, Fly | H |
 | Call the tanker, dump fuel | Button appears when it's useful | T |
 | Missiles, bombs, rockets, tanks | Tap the round button, Swap to change | F, Q to change |
+| Brake | Hold Brake, in the guns' place while the wheels are down | Space or B |
 | Wheels | Gear up, Gear down | G |
 | Pause, invert the stick, leave | Top right | Esc |
 
