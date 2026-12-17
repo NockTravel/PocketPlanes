@@ -22,11 +22,14 @@ export interface Modular {
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
-  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: 'none' | 'wingman' | 'ai'; stealth: boolean; supercruise: boolean; smoke: boolean;
+  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
-export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[] }
+export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; turrets?: Turret[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[] }
+export type Mate = 'none' | 'wingman' | 'ai';
+/** A gun turret. It swings from rest to aim anywhere within reach of mid: the cosine has to beat min. r is how far out the muzzles are. */
+export interface Turret { node: Node; at: V3; rest: V3; mid: V3; min: number; r: number }
 export interface Moving { node: Node; axis: V3; kind: string; side: number }
 export interface Aircraft extends Extras {
   group: THREE.Group; body: THREE.Group; nodes: Node[]; props: Prop[]; controls: Moving[]; gear: Moving[]; swing: Moving[]; nozzles: Moving[]; bay: Moving[]; flames: Node[];

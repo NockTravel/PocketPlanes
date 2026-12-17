@@ -12,25 +12,29 @@ import { analyse, type Report, type Tab } from './systems';
 import { BODIES, ENGINES, FINS, FLEET, INTAKES, INTAKE_NOTE, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
-import { Sim, craftFrom, craftFromDelivery } from './sim';
+import { Sim, craftFrom, craftFromBomber, craftFromDelivery, takeoffRun } from './sim';
 import { bases } from './bases';
+import { GUNS, bombs, bomberStats, normaliseBomber, type Bomber } from './bomber';
 import { ground, height } from './land';
 import type { Zone } from './parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const KEY = 'pocket-planes-2';
-const TABS: Record<Klass, [Tab, string][]> = {
+const TABS: Record<'combat' | 'aerobatic' | 'delivery' | 'bomber', [Tab, string][]> = {
   combat: [['engine', 'Engine'], ['aero', 'Shape'], ['weapons', 'Weapons'], ['defence', 'Defences'], ['radar', 'Radar'], ['special', 'Special'], ['ops', 'Take-off'], ['paint', 'Paint']],
   aerobatic: [['engine', 'Engine'], ['aero', 'Shape'], ['ops', 'Take-off'], ['show', 'Display kit'], ['special', 'Crew'], ['paint', 'Paint']],
+  bomber: [['engine', 'Engines'], ['cargo', 'Bombs'], ['defence', 'Guns'], ['special', 'Escort'], ['ops', 'Take-off'], ['paint', 'Paint']],
   delivery: [['engine', 'Engine'], ['cargo', 'Hold'], ['gear', 'Undercarriage'], ['paint', 'Paint']],
 };
 const state = { id: 'larrikin', tab: 'engine' as Tab, specs: {} as Record<string, Spec> };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ id: state.id, specs: state.specs })); } catch { /* fine without it */ } };
+const tabsOf = (p: { klass: Klass; spec: Spec }) => TABS[p.spec.kind === 'modular' ? (p.klass as 'combat' | 'aerobatic') : p.spec.kind];
 const preset = () => FLEET.find((p) => p.id === state.id)!;
 /** Testing switch: planes you haven't changed arrive fully upgraded. The engine, wings and paint that make each one itself stay put. */
 let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } catch { /* on by default */ }
 function top(s: Spec): Spec {
   if (s.kind === 'delivery') return { ...s, engine: 3, hold: 3, winglets: true };
+  if (s.kind === 'bomber') return { ...s, engine: s.frame === 'dart' ? 3 : 2, bay: 3, guns: GUNS[s.frame], flares: true }; // the two old ones keep the engines they are known for
   if (s.role === 'aerobatic') return { ...s, stage: 3, probe: true };
   const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true, mates: s.mates }; return m;
 }
@@ -58,7 +62,7 @@ const paints = (s: Spec) => grp('Paint', `<div class="paint">${Object.entries(LI
 
 const LAYOUT: Record<string, string> = { tail1: 'Sits behind the pilot.', tail2: 'Set closer or wider apart to suit the body and wing.', stack: 'One above the other: slim from the front, tall from the side, and hot.', wing: 'Runs cool and leaves the nose free, but rolls slower.', dorsal: 'High and clear of the dirt. Good for rough strips.', boom: 'Two bodies share a centre wing. Carries a lot, rolls slowly. The second pilot can aim guided bombs.', pushpull: 'One pulls, one pushes. Two engines with the drag of one.' };
 /** Where it can go today: how much room it needs against how much there is. */
-const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFrom(report, normalise(s).engine === 'prop') : craftFromDelivery(s), L = c ? bases(s, c) : []; return L.length > 1 ? grp('Where it can go', `<div class="sites">${L.map((b) => `<div class="${b.ok ? '' : 'no'}"><b>${b.name}</b>${b.need ? `<div class="t"><i style="width:${Math.min(100, (b.need / b.have) * 100)}%"></i></div><em>${b.need < 5000 ? fmt(Math.round(b.need / 10) * 10) : 'over 5,000'} of ${fmt(b.have)} m</em>` : `<span></span><em>${b.ok ? (b.id === 'ship' && s.kind === 'modular' && s.ops === 'carrier' ? 'catapult and wires' : b.id === 'road' ? 'short run' : 'ready') : b.why}</em>`}</div>`).join('')}</div>`) : ''; };
+const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFrom(report, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : craftFromDelivery(s), L = c ? bases(s, c) : []; return L.length > 1 ? grp('Where it can go', `<div class="sites">${L.map((b) => `<div class="${b.ok ? '' : 'no'}"><b>${b.name}</b>${b.need ? `<div class="t"><i style="width:${Math.min(100, (b.need / b.have) * 100)}%"></i></div><em>${b.need < 5000 ? fmt(Math.round(b.need / 10) * 10) : 'over 5,000'} of ${fmt(b.have)} m</em>` : `<span></span><em>${b.ok ? (b.id === 'ship' && s.kind === 'modular' && s.ops === 'carrier' ? 'catapult and wires' : b.id === 'road' ? 'short run' : 'ready') : b.why}</em>`}</div>`).join('')}</div>`) : ''; };
 function options(raw: Spec, tab: Tab): string {
   if (tab === 'paint') return paints(raw) + grp('Start again', `<div class="ch"><button id="reset" class="rs">Reset ${preset().name}</button></div>`);
   if (raw.kind === 'delivery') {
@@ -66,6 +70,16 @@ function options(raw: Spec, tab: Tab): string {
     if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.'); }
     if (tab === 'cargo') return grp('Hold size', chips('hold', s.hold, [[1, 'Standard'], [2, big ? 'Upper hold' : 'Belly pod'], [3, 'Stretched, both']]), 'A bigger hold carries more but costs speed and runway.');
     return grp('Undercarriage', chips('gear', s.gear, [['wheels', 'Wheels'], ['tundra', 'Tundra tyres', s.frame === 'freighter' ? 'Too heavy for tundra tyres' : ''], ['floats', 'Floats', big ? 'Small planes only' : ''], ['skis', 'Skis', big ? 'Small planes only' : '']]), big ? 'Floats and skis only fit the two smaller planes.' : 'Tundra tyres take off shorter. Floats open water stops.') + sites(s);
+  }
+  if (raw.kind === 'bomber') {
+    const s = normaliseBomber(raw), n = bombs(s), run = takeoffRun(craftFromBomber(s)), str = { fortress: 4, strato: 6, dart: 4 }[s.frame];
+    if (tab === 'engine') return grp('Engine stage', chips('engine', s.engine, MK), { fortress: ['Four radials, three blades', 'Four turbocharged radials, four blades', 'Four turboprops, six swept blades'], strato: ['Four turbojets', 'Eight turbojets in pairs', 'Four big fans'], dart: ['Four afterburners, two to a side', 'Hotter core, wider throat', 'Most thrust, full petals'] }[s.frame][s.engine - 1]);
+    if (tab === 'cargo') return grp('Bomb bay', chips('bay', s.bay, [[1, `Short, ${bombs({ ...s, bay: 1 })}`], [2, `Long, ${bombs({ ...s, bay: 2 })}`], [3, `Full, ${bombs({ ...s, bay: 3 })}`]]), 'More bombs are heavier: a longer take-off and a slower climb until they are gone.')
+      + grp('What it carries', chips('load', s.load, [['iron', 'Iron bombs'], ['guided', 'Laser bombs'], ['glide', 'Glide bombs']]), s.load === 'iron' ? `Dropped ${str} at a time in a line. Pick a target, fly down the line, and the bomb aimer lets them go.` : s.load === 'guided' ? 'One at a time. The aim pod has to keep the laser on the target until each one hits.' : 'One at a time, from further off. They find their own way, with a smaller bang.')
+      + grp('Aiming', flag(s, [['pod', 'Aim pod']]), s.load === 'guided' ? 'Laser bombs need it. Taking it off swaps them for iron bombs.' : 'Only laser bombs use it.');
+    if (tab === 'defence') return grp('Gun turrets', GUNS[s.frame] ? chips('guns', s.guns, s.frame === 'fortress' ? [[0, 'None'], [1, 'Top and tail'], [2, 'All round']] : [[0, 'None'], [1, 'Tail guns']]) : '', GUNS[s.frame] ? 'The gunners pick their own targets and shoot at anyone who comes close.' : 'No guns on this one. It outruns trouble instead.') + grp('Against missiles', flag(s, [['flares', 'Flares and chaff']]), 'They go by themselves when a missile gets close.');
+    if (tab === 'special') return grp('Flies with you', chips('mates', s.mates, [['none', 'Nobody'], ['wingman', 'Escort fighter'], ['ai', 'AI wingmen']]), s.mates === 'ai' ? 'Three drones you call in. 75 seconds here, then 60 before they can come back.' : s.mates === 'wingman' ? 'One good fighter pilot beside you the whole flight.' : 'On your own.');
+    return grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), `Takes off in ${fmt(Math.round(run / 10) * 10)} m with ${n} bombs. Too big and heavy for roads, dirt or ships, so it needs the runway.`);
   }
   const s = normalise(raw), jet = s.engine !== 'prop', aero = s.role === 'aerobatic', inside = jet && inTail(s);
   if (tab === 'engine') {
@@ -118,6 +132,11 @@ function stats() {
     $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
     return;
   }
+  if (s.kind === 'bomber') {
+    const a = bomberStats(s), n = bombs(normaliseBomber(s)); report = null; view.strain = { droop: s.frame === 'strato' ? 0.5 : 0.1, hot: 0 };
+    $('stats').innerHTML = `<div class="w"><b>${n} bombs</b><span>${fmt(a.empty + a.fuel + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 2400, 'km/h') + row('Climb', a.climb, a.climb, 80, 'm/s') + row('Bomb load', a.load, a.load, 8, 't', 1) + row('Take-off', takeoffRun(craftFromBomber(s)), 0, 1800, 'm') + row('Spotted from', a.spot, a.spot, 20, 'km');
+    return;
+  }
   const a = (report = analyse(s, ac.stores, ac.wingKg, false, undefined, hanging(ac).lean)), c = analyse({ ...normalise(s), pts: {} } as Modular, ac.stores.filter((k) => k === 'radarpod'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
   view.strain = { droop: Math.min(1, Math.max(0, (a.wing - 0.7) * 1.5)), hot: isJet(s) && inTail(s) ? Math.min(1, Math.max(0, (a.heat - 0.95) * 1.6)) : 0 }; view.poke();
   const lv = (x: number) => (x > 1.02 ? 'bad' : x > 0.85 ? 'warn' : 'ok'), g = (n: string, x: number, t: string) => `<div class="g ${lv(x)}"><span>${n}</span><em>${t}</em><div class="t"><i style="width:${Math.min(100, x * 80)}%"></i><s></s></div></div>`, off = Math.abs(a.balance);
@@ -160,12 +179,12 @@ function risks() {
 
 // ---------------------------------------------------------------- render
 function panel() {
-  const p = preset(), tabs = TABS[p.klass];
+  const p = preset(), tabs = tabsOf(p);
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
   stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
-  for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
+  for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
 }
 let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
@@ -185,6 +204,7 @@ function apply(patch: Record<string, unknown>) {
   const s = spec();
   if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } undo = { id: state.id, spec: state.specs[state.id] };
   if (s.kind === 'modular') { const r = change(s, patch as Partial<Modular>); state.specs[state.id] = r.spec; load(false); note(r.notes); }
+  else if (s.kind === 'bomber') { const b = { ...s, ...patch } as Bomber, said: string[] = []; if (patch.load === 'guided' && !s.pod) { b.pod = true; said.push('Also fitted an aim pod, which laser bombs need.'); } if (patch.pod === false && s.load === 'guided') { b.load = 'iron'; said.push('Laser bombs need the aim pod, so iron bombs went on instead.'); } state.specs[state.id] = b; load(false); note(said); }
   else { state.specs[state.id] = { ...s, ...patch } as Spec; load(false); note([]); }
   save();
 }
@@ -195,6 +215,7 @@ const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapo
 function shuffle(a: Spec): Spec {
   const r = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], yes = (p: number) => Math.random() < p, st = () => r([1, 2, 3] as const);
   if (a.kind === 'delivery') return { ...a, engine: st(), hold: st(), gear: r(a.frame === 'hopper' || a.frame === 'courier' ? ['wheels', 'tundra', 'floats', 'skis'] as const : a.frame === 'hauler' ? ['wheels', 'tundra'] as const : ['wheels'] as const), winglets: yes(0.5), livery: r(['post', 'bush', 'freight', 'metal', 'galah', 'navy']) };
+  if (a.kind === 'bomber') return normaliseBomber({ ...a, engine: st(), bay: st(), load: r(['iron', 'iron', 'guided', 'glide'] as const), guns: r([0, 1, 2] as const), pod: yes(0.4), flares: yes(0.7), fuel: r([0.5, 0.75, 1]), mates: r(['none', 'wingman', 'ai'] as const), livery: r(['drab', 'forest', 'grey', 'desert', 'metal', 'navy', 'splinter', 'ram', 'pale']) } as Bomber);
   const jet = yes(0.7), combat = a.role === 'combat', stealth = combat && jet && yes(0.2);
   const out = normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
     wing: jet ? r(WINGS.filter((w) => w[0] !== 'biplane'))[0] : r(['straight', 'biplane', 'straight', 'swept'] as const), fins: stealth ? r(['canted', 'vtail', 'none'] as const) : r(FINS)[0], canards: !stealth && yes(0.35), ventral: yes(0.3), seat: r(['fwd', 'mid', 'aft'] as const), sweep: Math.random(),
@@ -222,7 +243,7 @@ async function boot() {
   const mobile = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
   try { view = new Viewer($('stage'), mobile); } catch { $('waitText').textContent = 'This browser could not start 3D graphics (WebGL).'; return; }
   await wait(70, 'Bolting on the wings');
-  view.onPick = (z) => { const t = (z === 'body' ? (preset().klass === 'delivery' ? 'paint' : 'aero') : z) as Tab; if (TABS[preset().klass].some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
+  view.onPick = (z) => { const t = (z === 'body' ? (preset().klass === 'heavy' ? 'paint' : 'aero') : z) as Tab; if (tabsOf(preset()).some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
   const still = (window as any).__still; // tests drive frames by hand
   load(true); if (!still) fleet();
   await wait(100);

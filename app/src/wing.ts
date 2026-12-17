@@ -61,7 +61,7 @@ export class Friends {
     const f = this.f, s = f.sim, k = this.kind === 'none' ? null : KIND[this.kind]; if (!k) return;
     this.away = this.away.filter((m) => { m.t += dt; m.vel.y += 22 * dt; m.o.position.addScaledVector(m.vel, dt); m.o.lookAt(m.o.position.clone().add(m.vel)); if (m.t < 9) return true; f.scene.remove(m.o); return false; });
     if (s.end) return; if (this.rest > 0) this.rest = Math.max(0, this.rest - dt);
-    if (this.late > 0 && !s.onGround && (this.late -= dt) <= 0) { this.arrive(f.mode !== 'air'); if (f.mode !== 'air') f.say('Wingman: coming up beside you', 3); }
+    if (this.late > 0 && !s.onGround && !f.input.gearDown && (this.late -= dt) <= 0) { this.arrive(f.mode !== 'air'); if (f.mode !== 'air') f.say('Wingman: coming up beside you', 3); }
     if (!this.here) return; if (this.kind === 'ai') { this.left -= dt; if (this.left <= 0) return this.go('out of time, heading home'); if (this.list.every((m) => !m.air && !m.ground && !m.goal)) return this.go('all weapons gone, heading home'); if (s.onGround) return this.go('see you up there'); }
     const yaw = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), s.heading);
     for (const m of this.list) {

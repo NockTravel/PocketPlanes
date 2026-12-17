@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Delivery } from './delivery';
 import { deliveryStats } from './specs';
+import { bomberStats, normaliseBomber, type Bomber } from './bomber';
 import type { Report } from './systems';
 
 const G = 9.81, RHO = 1.225, KMH = 3.6;
@@ -18,6 +19,11 @@ export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
   return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
+}
+/** left: bombs still aboard. sweep: 0 wings spread, 1 folded back, for the one that can. */
+export function craftFromBomber(a: Bomber, left?: number, sweep = 0): Craft {
+  const s = normaliseBomber(a), d = bomberStats(s, left), f = { fortress: 0, strato: 1, dart: 2 }[s.frame], cap = d.fuel / s.fuel, full = (d.empty + cap + 6) * 1000, top = lerp(d.slow, d.speed, sweep);
+  return { dry: (d.empty + d.load) * 1000, fuelKg: cap * 1000, fuel0: s.fuel, burn: (d.fuel * 1000) / (d.minutes * 60), thrust: d.thrust * 1000, area: d.area * (1 - 0.2 * sweep), vMax: top / KMH, vLimit: (f === 2 ? lerp(1300, d.speed * 1.06, sweep) : d.speed * 1.18) / KMH, gMax: [3.4, 2.8, 4.6][f] * (1 + 0.1 * sweep), hung: 0, strength: (0.00013 * full) / 0.8, roll: [42, 32, 78][f], heat: [0.62, 0.6, 0.94][f], heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: f === 2, prop: f === 0, floats: false, ops: 'runway' };
 }
 /** The ship's catapult: stroke in metres, energy in joules, hardest shove in m/s2. And the most energy an arrestor wire soaks up. */
 export const CAT = { L: 95, E: 4.4e6, a: 31 }, WIRE = 22e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;

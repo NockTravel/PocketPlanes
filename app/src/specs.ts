@@ -1,9 +1,11 @@
 // Fleet presets, the upgrade catalogue and delivery performance. Combat and aerobatic performance lives in systems.ts.
 import type { Modular } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
+import type { Bomber } from './bomber';
 
-export type Spec = Modular | Delivery;
-export type Klass = 'combat' | 'aerobatic' | 'delivery';
+export type Spec = Modular | Delivery | Bomber;
+/** heavy covers cargo planes and bombers */
+export type Klass = 'combat' | 'aerobatic' | 'heavy';
 export interface Preset { id: string; klass: Klass; name: string; blurb: string; spec: Spec }
 
 const base: Modular = {
@@ -12,7 +14,9 @@ const base: Modular = {
 };
 const C = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset => ({ id, klass: 'combat', name, blurb, spec: { ...base, ...o } });
 const A = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset => ({ id, klass: 'aerobatic', name, blurb, spec: { ...base, role: 'aerobatic', smoke: true, ...o } });
-const D = (id: string, name: string, blurb: string, o: Partial<Delivery>): Preset => ({ id, klass: 'delivery', name, blurb, spec: { kind: 'delivery', frame: 'hopper', livery: 'post', num: 0, engine: 1, hold: 1, gear: 'wheels', doors: true, winglets: false, ...o } });
+const D = (id: string, name: string, blurb: string, o: Partial<Delivery>): Preset => ({ id, klass: 'heavy', name, blurb, spec: { kind: 'delivery', frame: 'hopper', livery: 'post', num: 0, engine: 1, hold: 1, gear: 'wheels', doors: true, winglets: false, ...o } });
+
+const B = (id: string, name: string, blurb: string, o: Partial<Bomber>): Preset => ({ id, klass: 'heavy', name, blurb, spec: { kind: 'bomber', frame: 'fortress', livery: 'drab', num: 0, engine: 1, bay: 2, load: 'iron', guns: 1, pod: false, flares: true, fuel: 1, ...o } });
 
 export const FLEET: Preset[] = [
   C('larrikin', 'Larrikin', 'Starter warbird', { livery: 'forest', num: 0, gun: 'cannon', bomb: 'iron', bombs: 2 }),
@@ -37,6 +41,9 @@ export const FLEET: Preset[] = [
   A('swiftlet', 'Swiftlet', 'Light racer, pilot well aft', { livery: 'galah', num: 4, stage: 3, wing: 'straight', seat: 'aft' }),
   A('lorikeet', 'Lorikeet', 'Display-team jet', { body: 2, livery: 'lorikeet', num: 1, engine: 'turbojet', stage: 3, loc: 'tail1', intake: 'cheek', wing: 'swept', seat: 'fwd', crew: 'two' }),
   A('brolga', 'Brolga', 'Thrust-vectoring dancer', { body: 3, livery: 'sunburst', num: 3, engine: 'vector', stage: 1, loc: 'tail1', intake: 'chin', wing: 'delta', fins: 'tailless', canards: true, seat: 'fwd' }),
+  B('bunyip', 'Bunyip', 'Four-engine fortress, slow and bristling', { frame: 'fortress', livery: 'drab', num: 2, guns: 2, flares: false }),
+  B('dropbear', 'Drop Bear', 'Eight-jet heavy bomber', { frame: 'strato', livery: 'forest', num: 6, engine: 2, guns: 1 }),
+  B('peregrine', 'Peregrine', 'Swing-wing bomber, twice the speed of sound', { frame: 'dart', livery: 'ram', num: 4, engine: 1, guns: 0, load: 'guided', pod: true }),
   D('swamphen', 'Swamphen', 'Bush hopper on floats', { frame: 'hopper', livery: 'bush', num: 1, engine: 2, gear: 'floats', hold: 1 }),
   D('galah', 'Galah', 'Twin turboprop courier', { frame: 'courier', livery: 'post', num: 2, engine: 2, hold: 2 }),
   D('pelican', 'Pelican', 'Four-engine ramp hauler', { frame: 'hauler', livery: 'freight', num: 3, engine: 2, hold: 1 }),

@@ -15,6 +15,7 @@ export function bases(spec: Spec, c: Craft): Base[] {
   const out: Base[] = [], add = (id: Site, k: 'field' | 'road' | 'dirt') => { const need = takeoffRun(c, k === 'dirt' ? 'dirt' : 'runway') * 1.1, have = STRIPS[k].z1 - STRIPS[k].z0, ok = need < have - 40; out.push({ id, name: SITE[id], need, have, ok, why: ok ? '' : need > 5000 ? 'Too heavy to take off there' : `Needs ${Math.ceil(need / 50) * 50} m and has ${have}` }); };
   const there = (id: Site) => out.push({ id, name: SITE[id], need: 0, have: 0, ok: true, why: '' });
   if (spec.kind === 'delivery') { if (spec.gear === 'floats') return out; add('field', 'field'); if (spec.frame !== 'freighter') { add('road', 'road'); add('dirt', 'dirt'); } return out; }
+  if (spec.kind === 'bomber') { add('field', 'field'); return out; }
   const s = normalise(spec), dusty = isJet(s) && inTail(s) && s.intake === 'chin';
   if (s.ops === 'vertical') { there('pad'); out.push({ id: 'field', name: SITE.field, need: 0, have: 0, ok: true, why: '' }); there('ship'); there('road'); there('farp'); return out; }
   if (s.ops === 'carrier') there('ship'); add('field', 'field');

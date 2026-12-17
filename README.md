@@ -102,6 +102,22 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 
 `launchMax()` in `sim.ts` works out the limits. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
 
+### Heavy class
+
+Cargo planes (`delivery.ts`) and bombers (`bomber.ts`). These have their own airframes and upgrades instead of the modular body.
+
+| Bomber | Type | Bombs | Guns | Take-off |
+| --- | --- | --- | --- | --- |
+| Bunyip | Slow, four radials | 6, 12 or 18 | Up to six turrets, all round | About 450 m |
+| Drop Bear | Heavy jet, eight engines in pairs | 12, 18 or 24 | Tail | About 850 m |
+| Peregrine | Fast swing-wing, near twice the speed of sound | 8, 12 or 16 | None | About 500 m |
+
+- Iron bombs go in a string of four or six. The bomb aimer centres the string on the target you pick.
+- Laser bombs (with the aim pod) and glide bombs go one at a time.
+- Gunners pick their own targets and shoot at anyone within reach of their turret.
+- An escort fighter or AI wingmen can fly along.
+- They need the runway: too big for roads, dirt or ships.
+
 ### One engine or two
 
 | | One | Two |
@@ -191,7 +207,8 @@ In a hover the throttle's middle band holds height, and the stick turns and move
 
     import { Kit } from './materials';
     import { buildModular } from './modular';     // combat and aerobatic
-    import { buildDelivery } from './delivery';   // delivery
+    import { buildDelivery } from './delivery';   // cargo planes
+    import { buildBomber } from './bomber';       // bombers
     import { analyse } from './systems';
 
     const kit = new Kit(isMobile, anisotropy);    // once
