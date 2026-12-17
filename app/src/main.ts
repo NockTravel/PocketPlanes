@@ -56,7 +56,7 @@ const paints = (s: Spec) => grp('Paint', `<div class="paint">${Object.entries(LI
 
 const LAYOUT: Record<string, string> = { tail1: 'Sits behind the pilot.', tail2: 'Set closer or wider apart to suit the body and wing.', stack: 'One above the other: slim from the front, tall from the side, and hot.', wing: 'Runs cool and leaves the nose free, but rolls slower.', dorsal: 'High and clear of the dirt. Good for rough strips.', boom: 'Two bodies share a centre wing. Carries a lot, rolls slowly. The second pilot can aim guided bombs.', pushpull: 'One pulls, one pushes. Two engines with the drag of one.' };
 function options(raw: Spec, tab: Tab): string {
-  if (tab === 'paint') return paints(raw) + grp('Start again', `<div class="ch"><button id="reset">Reset ${preset().name}</button></div>`);
+  if (tab === 'paint') return paints(raw) + grp('Start again', `<div class="ch"><button id="reset" class="rs">Reset ${preset().name}</button></div>`);
   if (raw.kind === 'delivery') {
     const s = normaliseDelivery(raw), big = s.frame === 'hauler' || s.frame === 'freighter';
     if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.'); }
@@ -154,7 +154,7 @@ function fleet() {
 function load(reframe: boolean) { view.show(spec(), reframe); panel(); }
 function pick(id: string) { state.id = id; openRisk = ''; risksOpen = false; note([]); view.want.doors = true; $('bDoors').setAttribute('aria-pressed', 'true'); load(true); document.querySelectorAll<HTMLElement>('#fleet button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
 let undo: { id: string; spec: Spec | undefined } | null = null;
-function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); }
+function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; }
 /** Applies one or more choices, letting the rules fit or remove whatever depends on them. */
 function apply(patch: Record<string, unknown>) {
   const s = spec();
@@ -207,7 +207,7 @@ async function boot() {
   $('zones').onclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab; if (!t) return; if (small()) { $('app').classList.toggle('slim', t === state.tab && !$('app').classList.contains('slim')); $('stats').classList.remove('open'); } state.tab = t; panel(); $(`tab-${t}`).focus(); $('opts').scrollTop = 0; const z = TABZ[t]; view.frameUp(0.9, z ?? 'all'); if (z) view.flash(z); };
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.id === 'reset') { delete state.specs[state.id]; load(true); save(); return; }
+    if (b.id === 'reset') return;
     if (b.dataset.open) { openPt = openPt === b.dataset.open ? '' : (b.dataset.open as Slot); const at = $('opts').scrollTop; panel(); $('opts').scrollTop = at; document.querySelector<HTMLElement>(`[data-open="${b.dataset.open}"]`)?.focus({ preventScroll: true }); document.querySelector('.hp.on')?.scrollIntoView({ block: 'nearest' }); return; }
     if (b.dataset.pt) { const id = b.dataset.pt as Slot, m = normalise(spec() as Modular), pts = { ...m.pts }, at = $('opts').scrollTop, had = pts[id], p = points(m).find((q) => q.id === id)!; if (b.dataset.n) pts[id] = [had![0], +b.dataset.n]; else if (b.dataset.store) pts[id] = [b.dataset.store as StoreKey, Math.min(fits(p, b.dataset.store as StoreKey), Math.max(1, had?.[1] ?? 1))]; else delete pts[id]; const q = b.dataset.n ? `[data-pt="${id}"][data-n]` : `[data-pt="${id}"][data-store="${b.dataset.store}"]`; set('pts', pts); $('opts').scrollTop = at; document.querySelector<HTMLElement>(q)?.focus({ preventScroll: true }); return; }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
@@ -234,6 +234,7 @@ async function boot() {
   $('bMax').onclick = () => { maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } undo = { id: state.id, spec: state.specs[state.id] }; delete state.specs[state.id]; showMax(); thumbs.forEach((c) => delete c.dataset.ok); load(false); note([maxed ? `${preset().name} is fully upgraded.` : `${preset().name} is back to how it starts out.`]); fleet(); save(); };
   tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors'); tog('bFold', 'fold'); tog('bHover', 'hover');
   $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
+  $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const had = state.specs[state.id]; if (!had) { undo = null; note([`${preset().name} has no changes to reset.`]); return; } undo = { id: state.id, spec: had }; delete state.specs[state.id]; load(true); note([`${preset().name} is reset.`]); save(); });
   $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
 }
 (window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, Sim, craftFrom, craftFromDelivery };
