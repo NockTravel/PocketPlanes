@@ -2,9 +2,9 @@
 import '@fontsource/saira-stencil-one/latin-400.css';
 import './fonts.css';
 import { LIVERIES } from './materials';
-import { normalise, type Modular } from './modular';
+import { normalise, type Modular, hanging } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
-import { EXTRAS, NAMES, SHORT, WEAPONS, fits, hang, kgOn, points, type Slot } from './points';
+import { EXTRAS, NAMES, ONE, SHORT, WEAPONS, fits, hang, kgOn, points, swap, twin, type Slot } from './points';
 import { icon } from './icons';
 import { STORE_KG, type StoreKey } from './parts';
 import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
@@ -79,16 +79,15 @@ function options(raw: Spec, tab: Tab): string {
   if (tab === 'weapons') {
     // the plane stands head-on above with its pylons numbered. Pick one there, then tap what to hang on it
     const P = points(s); if (!P.some((p) => p.id === sta)) sta = (P.find((p) => s.pts![p.id]) ?? P[0]).id;
-    const p = P.find((q) => q.id === sta)!, l = s.pts![p.id], kg = kgOn(p, l), over = report?.warns.find((w) => w.bad && (w.id === 'launch' || w.id === 'wing')), hung = P.some((q) => q.out && s.pts![q.id]), need = new Set<string>(), two = s.crew !== 'solo' || s.loc === 'boom';
+    const p = P.find((q) => q.id === sta)!, l = s.pts![p.id], kg = kgOn(l), W = report?.warns ?? [], heavy = W.find((w) => w.bad && (w.id === 'launch' || w.id === 'wing')), tipped = report && W.some((w) => w.id === 'lean'), hung = P.some((q) => q.out && s.pts![q.id]), says = heavy ? (heavy.id === 'launch' ? 'too heavy' : 'wings overloaded') : s.stealth && hung ? 'easy to spot' : tipped ? (report!.lean > 0 ? 'left heavy' : 'right heavy') : 'total', two = s.crew !== 'solo' || s.loc === 'boom';
     const tile = (k: StoreKey) => {
-      const most = fits(p, k), n = l?.[0] === k ? l[1] : 0, lack = n || !most ? [] : storeNeeds(s, k); if (lack.length) need.add(`${NAMES[k]}s need ${lack[0].say}.`);
-      return `<button data-arm="${k}" aria-pressed="${n > 0}" aria-label="${NAMES[k]}${most ? `, ${n} of ${most}` : ', does not fit here'}" ${most ? '' : 'disabled'} class="${lack.length ? 'lock' : ''}">${icon(k, true)}<span>${SHORT[k]}</span><i>${range(most).map((i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</i></button>`;
+      const most = fits(p, k), n = l?.[0] === k ? l[1] : 0, lack = n || !most ? [] : storeNeeds(s, k);
+      return `<button data-arm="${k}" aria-pressed="${n > 0}" aria-label="${NAMES[k]}${most ? `, ${n} of ${most}` : ', does not fit here'}" ${most ? '' : 'disabled'} class="${lack.length ? 'lock' : ''}" ${lack.length ? `title="Needs ${esc(lack[0].say)}"` : ''}>${icon(k, true)}<span>${SHORT[k]}</span><i>${range(most).map((i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</i></button>`;
     };
     const pack = (t: string, pts: Modular['pts']) => `<button data-k="pts" data-v="${esc(JSON.stringify(pts))}">${t}</button>`, G = ['none', 'mg', 'cannon', 'rotary'] as const, gun = { none: 'None', mg: 'Twin', cannon: 'Cannon', rotary: 'Rotary' };
-    return `<div class="grp"><div class="inf"><div><b>${p.name}</b><span>${fmt(kg)} of ${fmt(p.limit)} kg${p.n > 1 ? ' each side' : ''}</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></div><div class="${over ? 'bad' : ''}"><b>${fmt(report?.mass ?? 0, 1)} t</b><span>${over ? over.title : 'total'}</span></div></div>`
+    return `<div class="grp"><div class="inf"><div><b>${p.name}</b><span>${fmt(kg)} of ${fmt(p.limit)} kg</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></div><div class="${heavy ? 'bad' : says === 'total' ? '' : 'warn'}"><b>${fmt(report?.mass ?? 0, 1)} t</b><span>${says}</span></div></div>`
       + `<div class="arm">${WEAPONS.concat(EXTRAS).map(tile).join('')}<button data-arm="" aria-pressed="${!l}"><span>Empty</span></button></div>`
-      + `<div class="fit"><button data-k="gun" data-v="&quot;${G[(G.indexOf(s.gun) + 1) % 4]}&quot;" aria-label="Guns: ${gun[s.gun]}. Tap to change"><small>Guns</small>${gun[s.gun]}</button>${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : [['heat', 2], [two ? 'guided' : 'iron', two ? 4 : 6], ['rockets', 2]]))}${pack('Light', hang(s, [['heat', 2]]))}${pack('Clear', {})}</div>`
-      + `<p>${[s.stealth && hung ? 'Anything hung on the wings makes you much easier to spot.' : '', ...[...need].slice(0, 2)].filter(Boolean).join(' ')}</p></div>`;
+      + `<div class="fit"><button data-k="gun" data-v="&quot;${G[(G.indexOf(s.gun) + 1) % 4]}&quot;" aria-label="Guns: ${gun[s.gun]}. Tap to change"><small>Guns</small>${gun[s.gun]}</button><button data-mirror aria-pressed="${mirror}" aria-label="Mirror: load both sides the same">Mirror</button>${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : [['heat', 2], [two ? 'guided' : 'iron', two ? 4 : 6], ['rockets', 2]]))}${pack('Clear', {})}</div>` + '</div>';
   }
   if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The laser turret needs electricity. Jammer pods go on a hardpoint, under Weapons.');
   if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' It sets how far you can see targets: 7, 12 or 20 km. Bigger radars need more electricity.');
@@ -115,7 +114,7 @@ function stats() {
     $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
     return;
   }
-  const a = (report = analyse(s, ac.stores, ac.wingKg)), c = analyse({ ...normalise(s), pts: {} } as Modular, ac.stores.filter((k) => k === 'radarpod'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
+  const a = (report = analyse(s, ac.stores, ac.wingKg, false, undefined, hanging(ac).lean)), c = analyse({ ...normalise(s), pts: {} } as Modular, ac.stores.filter((k) => k === 'radarpod'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
   view.strain = { droop: Math.min(1, Math.max(0, (a.wing - 0.7) * 1.5)), hot: isJet(s) && inTail(s) ? Math.min(1, Math.max(0, (a.heat - 0.95) * 1.6)) : 0 }; view.poke();
   const lv = (x: number) => (x > 1.02 ? 'bad' : x > 0.85 ? 'warn' : 'ok'), g = (n: string, x: number, t: string) => `<div class="g ${lv(x)}"><span>${n}</span><em>${t}</em><div class="t"><i style="width:${Math.min(100, x * 80)}%"></i><s></s></div></div>`, off = Math.abs(a.balance);
   $('stats').innerHTML = `<div class="w"><b>${fmt(a.mass, 1)} t</b><span>${a.load > 0.05 ? fmt(a.load * 1000) + ' kg carried' : 'nothing carried'}</span></div>${more()}`
@@ -123,21 +122,22 @@ function stats() {
     + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s') + (s.ops === 'runway' ? `<div class="s"><span>Take-off</span><div class="t"><u style="width:${Math.min(100, a.run / 18)}%"></u><i style="width:${Math.min(100, Math.min(a.run, c.run) / 18)}%"></i></div><em>${a.run < 5000 ? fmt(Math.round(a.run / 10) * 10) + ' m' : 'too far'}</em></div>` : row('Launch', a.mass, a.mass, a.launchMax * 1.25, 't', 1))
     + (aero ? '' : row('Spotted from', a.spot, Math.min(a.spot, c.spot), 20, 'km', 1)) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
 }
-/** the hardpoint being loaded */ let sta: Slot | '' = '';
+/** the hardpoint being loaded */ let sta: Slot | '' = ''; /** load the other side to match */ let mirror = false; try { mirror = localStorage.getItem(KEY + '-mirror') === 'yes'; } catch { /* one side at a time */ }
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 /** Hardpoints as they look from the front, left to right. Numbers run from the pilot's left wing, so they count down. */
 const stations = () => (view.ac?.spots ?? []).slice().sort((a, b) => a.at.x - b.at.x);
+const chosen = (id: Slot) => id === sta || (mirror && sta !== '' && twin(sta) === id);
 function pylons() {
   const on = state.tab === 'weapons', box = $('sta'); $('app').classList.toggle('page', on); view.look(on ? (small() ? { top: 28, bottom: 84 } : { top: 70, bottom: 160 }) : null); if (!on) { box.innerHTML = ''; return; }
   const s = normalise(spec() as Modular), P = points(s), S = stations();
-  box.innerHTML = S.map((q, i) => { const p = P.find((r) => r.id === q.id)!, l = s.pts![q.id], no = S.length - i; return `<button data-sta="${q.id}" aria-pressed="${q.id === sta}" aria-label="Pylon ${no}, ${p.name.toLowerCase()}: ${l ? `${l[1]} ${NAMES[l[0]]!.toLowerCase()}` : 'empty'}"><small>${no}</small><span class="n${l?.[1] ?? 0}">${l ? range(l[1]).map(() => icon(l[0])).join('') : ''}</span></button>`; }).join('');
+  box.innerHTML = S.map((q, i) => { const p = P.find((r) => r.id === q.id)!, l = s.pts![q.id], no = S.length - i; return `<button data-sta="${q.id}" aria-pressed="${chosen(q.id)}" aria-label="Pylon ${no}, ${p.name.toLowerCase()}: ${l ? `${l[1]} ${NAMES[l[0]]!.toLowerCase()}` : 'empty'}"><small>${no}</small><span class="n${l?.[1] ?? 0}">${l ? range(l[1]).map(() => icon(l[0])).join('') : ''}</span></button>`; }).join('');
   lines();
 }
 /** Thin lines from each number up to the pylon it stands for. */
 function lines() {
   const g = $('pyl'), box = $('sta'); if (state.tab !== 'weapons' || !box.children.length || !box.offsetParent) { g.innerHTML = ''; return; }
   const o = $('stage').getBoundingClientRect(), S = stations(), at = view.spots(); let a = '', b = '';
-  S.forEach((q, i) => { const r = box.children[i].getBoundingClientRect(), t = at.find((v) => v.id === q.id && v.side === q.side)!, x = (r.left + r.right) / 2 - o.left, y = r.top - o.top, on = q.id === sta, d = `M${t.x.toFixed(1)} ${t.y.toFixed(1)}L${x.toFixed(1)} ${(y - 12).toFixed(1)}V${y.toFixed(1)}`, m = `<path d="${d}"/><circle cx="${t.x.toFixed(1)}" cy="${t.y.toFixed(1)}" r="${on ? 4.5 : 2.5}"/>`; if (on) b += m; else a += m; });
+  S.forEach((q, i) => { const r = box.children[i].getBoundingClientRect(), t = at.find((v) => v.id === q.id && v.side === q.side)!, x = (r.left + r.right) / 2 - o.left, y = r.top - o.top, on = chosen(q.id), d = `M${t.x.toFixed(1)} ${t.y.toFixed(1)}L${x.toFixed(1)} ${(y - 12).toFixed(1)}V${y.toFixed(1)}`, m = `<path d="${d}"/><circle cx="${t.x.toFixed(1)}" cy="${t.y.toFixed(1)}" r="${on ? 4.5 : 2.5}"/>`; if (on) b += m; else a += m; });
   g.innerHTML = `<g>${a}</g><g class="on">${b}</g>`;
 }
 const small = () => matchMedia('(max-width:979px)').matches;
@@ -231,9 +231,11 @@ async function boot() {
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.id === 'reset') return;
+    if (b.dataset.mirror !== undefined) { mirror = !mirror; try { localStorage.setItem(KEY + '-mirror', mirror ? 'yes' : 'no'); } catch { /* fine */ } panel(); view.poke(); document.querySelector<HTMLElement>('[data-mirror]')?.focus({ preventScroll: true }); return; }
     if (b.dataset.arm !== undefined && sta) { // none, one, two, three, and round again
-      const k = b.dataset.arm as StoreKey | '', m = normalise(spec() as Modular), pts = { ...m.pts }, had = pts[sta], p = points(m).find((q) => q.id === sta)!, n = k && had?.[0] === k ? (had[1] + 1) % (fits(p, k) + 1) : 1, top = $('opts').scrollTop;
-      if (k && n) pts[sta] = [k, n]; else delete pts[sta]; set('pts', pts); $('opts').scrollTop = top; document.querySelector<HTMLElement>(`[data-arm="${k}"]`)?.focus({ preventScroll: true }); return;
+      const k = b.dataset.arm as StoreKey | '', m = normalise(spec() as Modular), had = m.pts![sta], p = points(m).find((q) => q.id === sta)!, n = k && had?.[0] === k ? (had[1] + 1) % (fits(p, k) + 1) : 1, top = $('opts').scrollTop; let pts: NonNullable<Modular['pts']> = { ...m.pts };
+      const put = (id: Slot) => { if (k && n) pts[id] = [k, n]; else delete pts[id]; }, t = twin(sta); if (k && n && ONE.includes(k)) pts = swap(pts, k, null); // only ever one jammer or aim pod, so it moves
+      put(sta); if (mirror && t && !(k && ONE.includes(k))) put(t); set('pts', pts); $('opts').scrollTop = top; document.querySelector<HTMLElement>(`[data-arm="${k}"]`)?.focus({ preventScroll: true }); return;
     }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
@@ -262,7 +264,7 @@ async function boot() {
   $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const had = state.specs[state.id]; if (!had) { undo = null; note([`${preset().name} has no changes to reset.`]); return; } undo = { id: state.id, spec: had }; delete state.specs[state.id]; load(true); note([`${preset().name} is reset.`]); save(); });
   $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, Sim, craftFrom, craftFromDelivery };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, report: () => report, Sim, craftFrom, craftFromDelivery };
 (window as any).__land = { ground, height };
 boot();
 export type { Delivery };

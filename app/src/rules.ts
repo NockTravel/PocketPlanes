@@ -1,5 +1,5 @@
 // The few upgrades that physically need another one. Everything else mixes freely and is handled by drawbacks in systems.ts.
-import { NAMES, clip, fits, has, points, swap } from './points';
+import { NAMES, clip, fits, has, points, swap, twin } from './points';
 import type { StoreKey } from './parts';
 import { normalise } from './modular';
 import type { Modular } from './modular';
@@ -67,7 +67,7 @@ export function missing(s: Modular, key: keyof Modular, value: unknown): Need[] 
 /** Makes one change, fits whatever the new part needs, and takes off anything left without its own needs. */
 export function change(s: Modular, patch: Partial<Modular>): { spec: Modular; notes: string[] } {
   if (!s.pts) s = { ...s, pts: normalise(s).pts };
-  if ('tanks' in patch || 'jammer' in patch) { const { tanks, jammer, ...rest } = patch; let pts = rest.pts ?? s.pts!; for (const [k, on] of [['tank', tanks], ['jammer', jammer]] as [StoreKey, boolean | undefined][]) if (on !== undefined) { pts = swap(pts, k, null); if (on) { const p = points(s).filter((q) => fits(q, k) > 0).sort((a, b) => +!!pts[a.id] - +!!pts[b.id])[0]; if (p) pts = { ...pts, [p.id]: [k, 1] }; } } patch = { ...rest, pts }; }
+  if ('tanks' in patch || 'jammer' in patch) { const { tanks, jammer, ...rest } = patch; let pts = rest.pts ?? s.pts!; for (const [k, on] of [['tank', tanks], ['jammer', jammer]] as [StoreKey, boolean | undefined][]) if (on !== undefined) { pts = swap(pts, k, null); if (on) { const p = points(s).filter((q) => fits(q, k) > 0).sort((a, b) => +!!pts[a.id] - +!!pts[b.id])[0]; const o = p && k === 'tank' ? twin(p.id) : null; if (p) pts = { ...pts, [p.id]: [k, 1], ...(o ? { [o]: [k, 1] } : {}) }; } } patch = { ...rest, pts }; }
   let t = { ...s, ...patch } as Modular;
   const notes: string[] = [], asked = LOCKS.filter((l) => l.key in patch && patch[l.key] === l.value);
   if (patch.engine && !('loc' in patch) && isJet(t) !== isJet(s)) { // props and jets live in different places

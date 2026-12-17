@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { V, ball, bar, box, merge, revolve, tube, type Geo } from './geo';
 import { solid, type Kit, type PalKey } from './materials';
-import { normalise, type Aircraft } from './modular';
+import { normalise, type Aircraft, hanging } from './modular';
 import { has } from './points';
 import { DETAIL, STORE_KG, type StoreKey } from './parts';
 import { ease, rig, stance } from './rig';
@@ -48,7 +48,7 @@ export class Flight {
   /** weapon types still on the racks, and which one the button fires */ types: { key: StoreKey; left: number }[] = []; pick = 0; lock: { t: Target | null; k: number } = { t: null, k: 0 };
   site: Site = 'field'; /** vertical planes: take a short run instead of going straight up */ dash = false; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
   private land: Land; private sun = new THREE.DirectionalLight(0xfff1dc, 3.3); private puffs: Puffs; private t = 0; private camQ = new THREE.Quaternion(); private cz = 0; private st = { hook: 0, probe: 0, gear: 0, doors: 0, droop: 0, flap: 0, burn: 0, r: 0, p: 0 };
-  private targets: Target[] = []; private shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private wingKg = 0; private side = 1; private boomed = false; private env: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
+  private targets: Target[] = []; private shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private side = 1; private boomed = false; private env: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
   constructor(private r: THREE.WebGLRenderer, private kit: Kit, private make: (s: Spec) => Aircraft, public spec: Spec, private mobile: boolean) {
     this.land = new Land(kit, mobile); this.scene.add(this.land.group);
     this.sun.position.copy(this.land.sunDir).multiplyScalar(60); this.scene.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe3f2, 0x6a6a4c, 0.55));
@@ -70,7 +70,7 @@ export class Flight {
     const ac = this.ac, [A, B] = ac.contact, main = Math.abs(A.x - B.x) < 9 && ac.contact[0].z > ac.contact[1].z && this.spec.kind === 'modular' && this.ac.gear.some((g) => g.node.name === 'Tail wheel') ? A : B;
     this.cz = main === A ? A.z - 0.35 : B.z + 0.45; const s = stance(ac, this.cz); ac.body.position.set(0, 0, -this.cz);
     if (!this.mobile) ac.group.traverse((o: any) => { if (o.isMesh) o.frustumCulled = false; });
-    this.scene.add(ac.group); this.stores = ac.stores.slice(); this.wingKg = ac.wingKg; this.side = 1; this.pods = 0;
+    this.scene.add(ac.group); this.stores = ac.stores.slice(); this.side = 1; this.pods = 0;
     if (!this.sim) this.sim = new Sim(this.craft(), ground, s.height, -s.up); else { this.sim.h0 = s.height; this.sim.sit = -s.up; this.sim.retune(this.craft()); }
     this.sim.wire = wire; this.limits = launchMax(this.sim.c); this.eye.copy(ac.eye).add(ac.body.position); this.hide = []; for (const n of ac.nodes) if (/^(Canopy|Cockpit section|Refuelling probe)/.test(n.g.name) || (this.spec.kind === 'delivery' && /^(Nose section|Hold|Tail section|Cowling|Engine$|Nose gear)/.test(n.g.name))) this.hide.push(n.g); this.look(this.inside);
     this.ammo = { none: 0, mg: 900, cannon: 420, rotary: 700 }[this.gunKind()]; this.count();
@@ -96,7 +96,7 @@ export class Flight {
   get armed() { return this.hasGun || this.types.length > 0; }
   get hasGun() { return this.gunKind() !== 'none' && this.ac.muzzles.length > 0; }
   /** how far off enemies notice you, m, and whether any have */ spot = 12000; spotted = false; private sw = 0; private swSet = 0; private swV = 0;
-  private craft() { const s0 = this.spec; const fixed = this.ac.fixedGear; if (s0.kind === 'delivery') return { ...craftFromDelivery(s0), fixed }; const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, r = analyse(s, this.stores, this.wingKg, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return { ...craftFrom(r, normalise(s).engine === 'prop'), fixed }; }
+  private craft() { const s0 = this.spec; const fixed = this.ac.fixedGear; if (s0.kind === 'delivery') return { ...craftFromDelivery(s0), fixed }; const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, on = hanging(this.ac), r = analyse(s, this.stores, on.wing, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length, on.lean); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return { ...craftFrom(r, normalise(s).engine === 'prop'), fixed }; }
   private count() { const m = new Map<StoreKey, number>(); for (const r of this.ac.rack) if (!r.node.g.userData.gone && STORE[r.key]) m.set(r.key, (m.get(r.key) ?? 0) + (r.key === 'rockets' ? 1 : 1)); const was = this.types[this.pick]?.key; this.types = (['heat', 'radar', 'long', 'guided', 'glide', 'iron', 'rockets', 'tank'] as StoreKey[]).filter((k) => m.has(k)).map((key) => ({ key, left: m.get(key)! })); this.pick = Math.max(0, this.types.findIndex((t) => t.key === was)); }
   label(i = this.pick) { const t = this.types[i]; return t ? { name: STORE[t.key]!.label, left: t.key === 'rockets' ? t.left * 4 - this.pods : t.left } : null; }
   swap() { if (this.types.length) { this.pick = (this.pick + 1) % this.types.length; this.lock = { t: null, k: 0 }; } }
@@ -218,16 +218,16 @@ export class Flight {
     const left = this.ac.rack.filter((r) => r.key === t.key && !r.node.g.userData.gone), px = (r: (typeof left)[0]) => r.node.pivot.x, r = left.sort((a, b) => Math.abs(px(b)) - Math.abs(px(a))).find((q) => Math.sign(px(q)) === this.side) ?? left[0]; if (!r) return;
     this.side *= -1; this.bayT = 1.6; const o = r.node.g; o.updateWorldMatrix(true, true); this.scene.attach(o); o.userData.gone = true;
     const down = V(0, -1, 0).applyQuaternion(s.q); this.shots.push({ key: t.key, o, pos: o.position, vel: s.vel.clone().addScaledVector(down, w.mode === 'air' ? 5 : 3), t: 0, target: w.mode === 'air' || w.mode === 'lock' ? this.lock.t : null, life: w.mode === 'air' ? 18 : 60 });
-    this.shed(t.key, r.wing); this.count();
+    this.shed(t.key); this.count();
   }
   /** The load got lighter: drag, weight, wing stress and top speed all follow. */
-  private shed(k: StoreKey, wing: boolean) { const i = this.stores.indexOf(k); if (i >= 0) this.stores.splice(i, 1); if (wing) this.wingKg = Math.max(0, this.wingKg - STORE_KG[k]); this.sim.retune(this.craft()); }
+  private shed(k: StoreKey) { const i = this.stores.indexOf(k); if (i >= 0) this.stores.splice(i, 1); this.sim.retune(this.craft()); }
   private rockets(dt: number) {
     this.salvoT -= dt; if (this.salvo <= 0 || this.salvoT > 0) return; const left = this.ac.rack.filter((r) => r.key === 'rockets' && !r.node.g.userData.gone); if (!left.length) { this.salvo = 0; return; }
     const total = left.length * 4; if (this.pods >= total) { this.salvo = 0; return; }
     this.salvoT = 0.09; this.salvo--; const r = left[this.pods % left.length]; this.pods++; const o = new THREE.Mesh(this.rocketG, this.kit.solidMat), p = r.node.g.getWorldPosition(V()).addScaledVector(this.fwd(), 1.5); o.position.copy(p); this.scene.add(o);
     const aim = this.fwd(); aim.x += rnd(0.006); aim.y += rnd(0.006) + 0.012; this.shots.push({ key: 'rocket', o, pos: o.position, vel: this.sim.vel.clone().addScaledVector(aim, 90), t: 0, target: null, life: 8 });
-    if (this.pods >= total) { this.salvo = 0; for (const q of left) { q.node.g.userData.gone = true; q.node.g.visible = false; this.shed('rockets', q.wing); } this.pods = 0; this.say('Rockets gone. Empty pods dropped', 2.5); this.count(); }
+    if (this.pods >= total) { this.salvo = 0; for (const q of left) { q.node.g.userData.gone = true; q.node.g.visible = false; this.shed('rockets'); } this.pods = 0; this.say('Rockets gone. Empty pods dropped', 2.5); this.count(); }
   }
   private flyShots(dt: number) {
     const d = V(), z = V(0, 0, 1);

@@ -11,13 +11,13 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (
 export interface Craft { /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
   thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
-  heat: number; heatSeconds: number; balance: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical';
+  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical';
 }
 type Lean = Omit<Report, 'run' | 'warns' | 'launchMax' | 'landMax' | 'dashMax'>;
-export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, burner: r.burner, prop, floats: false, ops: r.ops });
+export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, burner: r.burner, prop, floats: false, ops: r.ops });
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
-  return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
+  return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
 }
 /** The ship's catapult: stroke in metres, energy in joules, hardest shove in m/s2. And the most energy an arrestor wire soaks up. */
 export const CAT = { L: 95, E: 4.4e6, a: 31 }, WIRE = 22e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;
@@ -119,8 +119,9 @@ export class Sim {
       }
     } else {
       const level = Math.abs(bank) < 1.3 && U.y > 0, hold = level ? clamp(cosG / Math.max(Math.cos(bank), 0.4), 0, 2.5) : cosG * U.y, top = Math.max(hold, Math.min(avail * 0.98, c.gMax));
-      want = y >= 0 ? lerp(hold, top, pow(y, 1.35)) : lerp(hold, -Math.min(3, avail * 0.6), pow(-y, 1.35)); ask = pow(x, 1.5) * rate;
+      want = y >= 0 ? lerp(hold, top, pow(y, 1.35)) : lerp(hold, -Math.min(3, avail * 0.6), pow(-y, 1.35)); ask = pow(x, 1.5) * rate - c.lean * 0.5 * clamp((2 * Vs) / V) ** 2; // a lopsided load pulls, less so at speed
     }
+    ask = clamp(ask, -rate * (1 + 0.45 * Math.min(0, c.lean)), rate * (1 - 0.45 * Math.max(0, c.lean)));
     this.stalled = V < Vs * 1.22 && (want > avail * 0.96 || avail < 1); want = clamp(want, -avail * 0.7, avail);
     const heavy = Math.max(0, -c.balance - 0.2), twitch = Math.max(0, c.balance - 0.2);
     this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.11 * (1 + heavy * 2.5)) / (1 + twitch))));
