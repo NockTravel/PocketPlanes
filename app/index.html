@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pocket Planes hangar</title>
-<meta name="claude:search" content="Pocket Planes hangar: a 3D aircraft model viewer for a browser flying game. Pick a combat, aerobatic or delivery plane, swap engines, wings, fins, weapons, defences, radar and specials, pull the airframe apart, run the engine, raise the gear. Every upgrade is unlocked. Shows weight and performance changing with load. Also called a plane builder, aircraft configurator or parts hangar.">
+<meta name="claude:search" content="Pocket Planes hangar: a 3D aircraft model viewer for a browser flying game. Pick a combat, aerobatic or delivery plane, swap engines, wings, fins, weapons, defences, radar and specials, pull the airframe apart, run the engine, raise the gear, then fly it: take-off, landing, guns, missiles, bombs and rockets on a test range, with thumb controls on a phone. Every upgrade is unlocked. Shows weight and performance changing with load. Also called a plane builder, aircraft configurator or parts hangar.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:dark;--lk:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 14'%3E%3Cpath d='M1 6h9v8H1z'/%3E%3Cpath d='M3 6V4a2.5 2.5 0 0 1 5 0v2' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E");--panel:#123f3d;--deep:#0c302f;--raise:#1d5652;--ink:#f5f1e4;--dim:#b2cfc9;--line:rgba(245,241,228,.16);--hot:#ff7d33;--hotink:#1c1006}
@@ -26,9 +26,10 @@ h1,h2{font-family:"Saira Stencil One",Impact,sans-serif;font-weight:400;line-hei
 #stage canvas:active{cursor:grabbing}
 #top{position:absolute;inset:14px 16px auto;display:flex;gap:10px 22px;align-items:flex-start;justify-content:space-between;pointer-events:none}
 #top>*{pointer-events:auto}
-#plate{background:var(--panel);padding:10px 18px 11px 16px;border-radius:8px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
+#plate{display:block;text-align:left;background:var(--panel);padding:10px 18px 11px 16px;border-radius:8px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
 #plate h1{font-size:clamp(26px,3.6vw,40px)}
-#plate p{margin:3px 0 0;font-size:15px;color:var(--dim)}
+#plate span{display:block;margin-top:3px;font-size:15px;color:var(--dim)}
+@media (min-width:980px){#plate{cursor:default}#bView,#fleet .classes{display:none}}
 #left{position:relative}
 #risks{position:absolute;top:calc(100% + 8px);left:0;width:290px;display:grid;gap:6px;justify-items:start;max-height:calc(100dvh - 330px);overflow-y:auto;scrollbar-width:thin}
 .rk{border-radius:8px;background:var(--panel);box-shadow:0 8px 24px rgba(8,24,24,.28);max-width:100%}
@@ -39,9 +40,10 @@ h1,h2{font-family:"Saira Stencil One",Impact,sans-serif;font-weight:400;line-hei
 #riskAll{background:var(--panel);border-radius:8px;box-shadow:0 8px 24px rgba(8,24,24,.28);width:auto}
 #note{position:absolute;left:16px;bottom:70px;display:flex;align-items:center;gap:6px;max-width:min(560px,calc(100% - 32px));padding:0 6px 0 16px;border-radius:8px;background:var(--ink);color:var(--deep);font-weight:600;box-shadow:0 8px 24px rgba(8,24,24,.28)}
 #noteText{padding:9px 0}#undo{padding:0 12px;border-radius:6px;font-weight:700;text-decoration:underline;flex:none}
-#classes{display:flex;background:var(--panel);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
-#classes button{padding:0 14px;border-radius:5px;font-weight:600}
-#classes button[aria-pressed=true]{background:var(--ink);color:var(--deep)}
+#right{display:flex;gap:10px}#bFly{background:var(--hot);color:var(--hotink);border-radius:8px;padding:0 22px;min-height:52px;font:400 22px/1 "Saira Stencil One",Impact,sans-serif;box-shadow:0 8px 24px rgba(8,24,24,.28)}
+.classes{display:flex;background:var(--panel);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
+.classes button{padding:0 14px;border-radius:5px;font-weight:600}
+.classes button[aria-pressed=true]{background:var(--ink);color:var(--deep)}
 #view{position:absolute;left:16px;right:16px;bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
 #view>*{pointer-events:auto;background:var(--panel);border-radius:8px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
 #view button{padding:0 14px;font-weight:600}
@@ -60,10 +62,11 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 <div id="app">
 <main id="stage">
   <div id="top">
-    <div id="left"><div id="plate"><h1 id="pname">Pocket Planes</h1><p id="pblurb">Opening the hangar</p></div><div id="risks" aria-label="Risks" hidden></div></div>
-    <nav id="classes" aria-label="Plane class"></nav>
+    <div id="left"><button id="plate" aria-expanded="false" aria-controls="fleet"><h1 id="pname">Pocket Planes</h1><span id="pblurb">Opening the hangar</span></button><div id="risks" aria-label="Risks" hidden></div></div>
+    <div id="right"><nav id="classes" class="classes" aria-label="Plane class"></nav><button id="bFly">Fly it</button></div>
   </div>
   <div id="note" role="status" hidden><span id="noteText"></span><button id="undo">Undo</button></div>
+  <button id="bView" aria-expanded="false" aria-controls="view">View</button>
   <div id="view">
     <label for="explode">Take apart <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
     <button id="bEngine" aria-pressed="false">Engine</button>
@@ -72,17 +75,67 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
     <button id="bXray" aria-pressed="false">X-ray</button>
     <button id="bShuffle">Shuffle</button>
   </div>
+<style>
+#app.flying #panel,#app.flying #fleet,#app.flying #stage>:not(canvas):not(#fly):not(#wait){display:none!important}
+#app.flying #stage{position:fixed;inset:0;z-index:5}
+#app.flying #stage canvas{cursor:default}
+#fly{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+#fly button{touch-action:none}
+#fly #hud{position:absolute;inset:0;pointer-events:none}
+#flynote{position:absolute;top:84px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:7px 14px;border-radius:8px;background:rgba(12,48,47,.8);font-weight:600;text-align:center;pointer-events:none}
+#flynote.bad{background:#b3200e;color:#fff}
+#stick{position:absolute;left:0;top:0;width:128px;height:128px;border-radius:50%;border:2px solid rgba(245,241,228,.55);background:rgba(12,48,47,.22);pointer-events:none}
+#stick i{position:absolute;left:38px;top:38px;width:48px;height:48px;border-radius:50%;background:rgba(245,241,228,.82)}
+#thr{--t:0;position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));width:60px;height:clamp(190px,42%,320px);border-radius:12px;background:linear-gradient(rgba(12,48,47,.62),rgba(12,48,47,.62));touch-action:none;cursor:ns-resize}
+#thr.ab{background:linear-gradient(rgba(255,125,51,.75) 0 calc(24px + (100% - 48px)*.15),rgba(12,48,47,.62) 0)}
+#thr b{position:absolute;left:0;right:0;height:48px;bottom:calc(var(--t)*(100% - 48px));border-radius:10px;background:var(--ink);color:var(--deep);display:grid;place-content:center;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#thr b::before{content:"";display:block;width:26px;height:10px;border:solid var(--deep);border-width:2px 0;opacity:.6}
+#heat{--h:.3;position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 66px);bottom:max(16px,env(safe-area-inset-bottom));width:7px;height:clamp(190px,42%,320px);border-radius:4px;background:rgba(12,48,47,.62);overflow:hidden;pointer-events:none}
+#heat::after{content:"";position:absolute;inset:calc(100% - var(--h)*100%) 0 0;background:var(--ink)}#heat.warn::after{background:#f4c542}#heat.bad::after{background:#ff4b33}
+.fire{position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 84px);display:grid;place-content:center;text-align:center;border-radius:50%;font-weight:700;line-height:1.05;background:rgba(12,48,47,.62);border:2px solid rgba(245,241,228,.6)}
+#gun{bottom:max(16px,env(safe-area-inset-bottom));width:88px;height:88px;background:rgba(255,125,51,.85);color:var(--hotink);border-color:#ffd9c0;font-size:18px}
+#gun.on{background:#fff}#gun:disabled{opacity:.4}
+#drop{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 98px);right:calc(max(10px,env(safe-area-inset-right)) + 88px);width:80px;height:80px;font-size:15px}#drop b{display:block;font-size:24px}#drop:active{background:var(--ink);color:var(--deep)}
+#gun[hidden]~#drop{bottom:max(16px,env(safe-area-inset-bottom))}
+#swap{position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 102px);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 186px);width:52px;height:44px;border-radius:22px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
+#gun[hidden]~#swap{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 88px)}
+#wheels{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(190px,42%,320px) + 10px);padding:0 12px;border-radius:22px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
+#pause{position:absolute;top:10px;right:max(10px,env(safe-area-inset-right));width:48px;height:48px;border-radius:10px;background:rgba(12,48,47,.62)}
+#pause::before{content:"";display:block;width:14px;height:18px;margin:auto;border:solid var(--ink);border-width:0 5px}
+#fly.menu>:not(#card):not(#hud){display:none}
+#card{position:absolute;inset:0;margin:auto;width:min(420px,calc(100% - 28px));height:max-content;max-height:calc(100% - 20px);overflow-y:auto;background:var(--panel);border-radius:12px;padding:18px 18px 16px;box-shadow:0 16px 50px rgba(4,18,18,.45);touch-action:auto}
+#card h2{font-size:28px}#card p{margin:8px 0 14px;color:var(--dim);font-size:15.5px}
+#card button{border-radius:8px;background:var(--raise);font-weight:600;padding:0 14px;min-height:48px}
+#card .go{background:var(--hot);color:var(--hotink);font-weight:700}#card>.go{width:100%;margin-bottom:8px}
+#card .from{display:grid;gap:8px;grid-template-columns:1fr 1fr}#card .from button:first-child{grid-column:1/-1}
+#card .opt{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#card .opt button{flex:1 1 auto;background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
+@media (max-height:430px){#flynote{top:12px}#heat,#thr{height:calc(100% - 136px)}#wheels{bottom:calc(100% - 112px)}#card{width:min(620px,calc(100% - 28px))}#card .from{grid-template-columns:repeat(3,1fr)}#card .from button:first-child{grid-column:auto}}
+</style>
+<div id="fly" hidden>
+  <canvas id="hud" aria-hidden="true"></canvas>
+  <div id="stick" hidden><i></i></div>
+  <div id="flynote" role="status" hidden></div>
+  <i id="heat" aria-hidden="true"></i>
+  <div id="thr" role="slider" tabindex="0" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></div>
+  <button id="gun" class="fire">Guns</button>
+  <button id="drop" class="fire"></button>
+  <button id="swap">Swap</button>
+  <button id="wheels">Gear up</button>
+  <button id="pause" aria-label="Pause"></button>
+  <div id="card" role="dialog" aria-label="Flight test"></div>
+</div>
   <div id="wait"><b>Pocket Planes</b><i></i><span id="waitText">Rolling out the fleet</span></div>
 </main>
 <style>
-#fleet{grid-area:2/1;display:flex;gap:8px;overflow-x:auto;padding:10px 16px 12px;background:var(--deep);scroll-snap-type:x proximity;scroll-padding-inline:16px}
-#fleet button{flex:0 0 152px;scroll-snap-align:start;text-align:left;padding:0;border-radius:8px;overflow:hidden;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
-#fleet canvas{display:block;width:100%;aspect-ratio:16/9;background:#1f5d59}
-#fleet span{display:block;padding:5px 10px 7px;font-weight:600;font-size:15px}
-#fleet button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--hot)}
-#fleet button[aria-pressed=true] span{color:var(--hot)}
+#fleet{grid-area:2/1;background:var(--deep)}
+#planes{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 12px;scroll-snap-type:x proximity;scroll-padding-inline:16px}
+#planes button{flex:0 0 152px;scroll-snap-align:start;text-align:left;padding:0;border-radius:8px;overflow:hidden;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+#planes canvas{display:block;width:100%;aspect-ratio:16/9;background:#1f5d59}
+#planes span{display:block;padding:5px 10px 7px;font-weight:600;font-size:15px}
+#planes button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--hot)}
+#planes button[aria-pressed=true] span{color:var(--hot)}
 </style>
-<section id="fleet" aria-label="Fleet"></section>
+<section id="fleet" aria-label="Fleet"><nav class="classes" aria-label="Plane class"></nav><div id="planes"></div></section>
 <style>
 #panel{grid-area:1/2/3/3;background:var(--panel);display:grid;grid-template-rows:auto minmax(0,1fr) auto;box-shadow:-10px 0 30px rgba(8,24,24,.25);z-index:1}
 #zones{display:flex;flex-wrap:wrap;gap:2px;padding:10px 12px;background:var(--deep)}
@@ -127,25 +180,30 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #stats small{color:var(--dim);font-size:14px}
 #more{display:none}
 @media (max-width:979px){
- #app{grid-template:minmax(0,1fr) auto minmax(0,43dvh)/minmax(0,1fr)}
- #stage{grid-area:1/1}#fleet{grid-area:2/1;padding:7px 12px 8px;scroll-padding-inline:12px}#panel{grid-area:3/1;grid-template-rows:auto minmax(0,1fr);box-shadow:none}
- #fleet button{flex-basis:104px}#fleet span{font-size:14px;padding:3px 8px 5px}
- #top{inset:10px 10px auto}#plate{padding:8px 14px}#plate h1{font-size:25px}#plate p{font-size:14px}
- #view{left:0;right:0;bottom:10px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:0 10px;pointer-events:auto}#view::-webkit-scrollbar{display:none}
+ #app{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
+ #stage{grid-area:1/1}#panel{grid-area:2/1;grid-template-rows:auto minmax(0,1fr) auto;max-height:46dvh;box-shadow:none}
+ #top{inset:10px;gap:10px}.classes{box-shadow:none}#top .classes{display:none}
+ #plate{display:flex;align-items:center;gap:10px;padding:0 12px 0 14px;min-height:48px}#plate span{display:none}#plate h1{font-size:22px}
+ #plate::after{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:translateY(-3px) rotate(45deg)}#app.picking #plate::after{transform:translateY(2px) rotate(225deg)}
+ #bFly{min-height:48px;font-size:20px;padding:0 18px}
+ #fleet{display:none}#app.picking #panel{display:none}
+ #app.picking #fleet{display:grid;grid-area:2/1;grid-template-rows:auto minmax(0,1fr);height:46dvh}#fleet .classes{background:none;padding:8px 10px 0}#fleet .classes button{flex:1}
+ #planes{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));grid-auto-rows:max-content;align-content:start;overflow:hidden auto;padding:8px 12px 14px}#planes span{font-size:14px;padding:3px 8px 5px}
+ #bView{position:absolute;left:10px;bottom:10px;padding:0 16px;font-weight:600;background:var(--panel);border-radius:8px}
+ #view{display:none;left:0;right:0;bottom:62px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:0 10px;pointer-events:auto}#view::-webkit-scrollbar{display:none}#stage.tools #view{display:flex}#stage.tools #bView{background:var(--ink);color:var(--deep)}
  #view>*{flex:none;box-shadow:none}#view button{padding:0 12px}#view label{padding:0 12px;gap:9px}#view input{width:92px}
- #zones{flex-wrap:nowrap;overflow-x:auto;padding:6px 10px;scrollbar-width:none}#zones button{flex:none}
- #scroll{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}#opts{overflow:visible;padding:13px 14px 16px;flex:1 0 auto}
- #stats{position:sticky;bottom:0;padding:8px 14px;box-shadow:0 -8px 20px rgba(4,18,18,.3)}
- #stats:not(.open) .s,#stats:not(.open) small{display:none}#stats .gs{margin:0 0 3px;gap:12px}#risks{width:min(280px,66vw);max-height:calc(57dvh - 250px)}#note{left:10px;bottom:64px;max-width:calc(100% - 20px);font-size:15px}
- #stats .w{align-items:center}#stats .w b{font-size:21px}#stats .w span{margin-left:auto}
- #more{display:block;padding:0 12px;border-radius:6px;background:var(--raise);font-weight:600;margin:-2px 0}
+ #left{position:static}#risks{top:auto;left:auto;right:0;bottom:0;width:min(290px,calc(100vw - 110px));justify-items:end;max-height:calc(100% - 58px)}
+ #zones{flex-wrap:nowrap;overflow-x:auto;padding:5px 10px;scrollbar-width:none}#zones button{flex:none}
+ #opts{padding:12px 14px 16px;gap:16px}#app.slim #opts{display:none}
+ #stats{padding:6px 12px 8px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;box-shadow:0 -8px 20px rgba(4,18,18,.3)}
+ #stats .gs{order:-2;margin:0;gap:12px}#stats .g{font-size:14px;gap:3px 4px}#stats .g span{white-space:nowrap}#more{order:-1;display:block;padding:0 12px;border-radius:6px;background:var(--raise);font-weight:600}
+ #stats .w,#stats .s,#stats small{grid-column:1/-1}#stats:not(.open) .w,#stats:not(.open) .s,#stats:not(.open) small{display:none}#app:has(#stats.open) #opts{display:none}
+ #stage.tools #note{bottom:116px}#note{left:10px;bottom:64px;max-width:calc(100% - 20px);font-size:15px}
 }
-@media (min-width:980px){#scroll{display:contents}}
-@media (max-width:520px){#plate{padding:0 12px;min-height:52px;display:grid;align-content:center}#plate p{display:none}#plate h1{font-size:22px}#classes button{padding:0 10px;font-size:15px}#stats .w span{font-size:14px}}
 </style>
 <aside id="panel" aria-label="Upgrades">
   <div id="zones" role="tablist" aria-label="Upgrade zones"></div>
-  <div id="scroll"><div id="opts"></div><div id="stats" aria-live="polite"></div></div>
+  <div id="opts"></div><div id="stats"></div>
 </aside>
 </div>
 <script type="module" src="/src/main.ts"></script>

@@ -7,7 +7,8 @@ import { World } from './scene';
 import { bounds, buildModular, type Aircraft } from './modular';
 import { buildDelivery } from './delivery';
 import type { Spec } from './specs';
-import type { Node, Zone } from './parts';
+import { ease, rig, stance } from './rig';
+import type { Zone } from './parts';
 
 export const build = (s: Spec, kit: Kit): Aircraft => (s.kind === 'delivery' ? buildDelivery(s, kit) : buildModular(s, kit));
 
@@ -18,10 +19,11 @@ export class Viewer {
   strain = { droop: 0, hot: 0 };
   want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false };
   private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0 };
-  private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
+  /** the person has turned the view themselves, so leave it alone */ private moved = false; private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
   private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
   private smoke: THREE.Points | null = null; private smokeU = { uT: { value: 0 }, uA: { value: 0 }, uS: { value: 1 } };
   onPick: (z: Zone) => void = () => {};
+  /** Set while flying: takes over drawing from the hangar. */ takeover: ((dt: number) => void) | null = null;
   reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
   constructor(host: HTMLElement, public mobile: boolean) {
@@ -35,7 +37,7 @@ export class Viewer {
     this.ctl = new OrbitControls(this.cam, r.domElement);
     Object.assign(this.ctl, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.75, minDistance: 2.5, maxDistance: 34, maxPolarAngle: 1.535, enablePan: true, panSpeed: 0.6 });
     this.ctl.addEventListener('change', () => this.poke());
-    this.ctl.addEventListener('start', () => (this.shot = null));
+    this.ctl.addEventListener('start', () => { this.shot = null; this.moved = true; });
     const ray = new THREE.Raycaster(); let dn = [0, 0];
     r.domElement.addEventListener('pointerdown', (e) => (dn = [e.clientX, e.clientY]));
     r.domElement.addEventListener('pointerup', (e) => {
@@ -52,7 +54,7 @@ export class Viewer {
   start() { const f = (t: number) => { requestAnimationFrame(f); this.frame(t); }; requestAnimationFrame(f); }
   private resize(h: HTMLElement) {
     const w = h.clientWidth, d = h.clientHeight; if (!w || !d) return;
-    this.renderer.setSize(w, d, true); this.cam.aspect = w / d; if (w > 700) this.cam.setViewOffset(w, d, -0.07 * w, 0, w, d); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); // leave room for the risk list this.poke(3);
+    this.renderer.setSize(w, d, true); this.cam.aspect = w / d; if (w > 700) this.cam.setViewOffset(w, d, -0.07 * w, 0, w, d); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); /* leaves room for the risk list */ if (this.ac && !this.moved && !this.takeover) this.frameUp(0); this.poke(3);
   }
 
   show(spec: Spec, reframe: boolean) {
@@ -65,7 +67,7 @@ export class Viewer {
     if (spec.kind === 'modular') this.now.sweep = spec.sweep;
     if (ac.smoke.length) this.makeSmoke(ac);
     this.skin(); this.pose(0);
-    if (reframe) this.frameUp(old ? 0.9 : 0);
+    if (reframe) { this.moved = false; this.frameUp(old ? 0.9 : 0); }
     else if (old && Math.abs(ac.size.len / old.size.len - 1) > 0.04) this.cam.position.sub(this.ctl.target).multiplyScalar(ac.size.len / old.size.len).add(this.ctl.target); // a longer body needs a step back
     this.renderer.shadowMap.needsUpdate = true; this.poke(4);
     return ac;
@@ -97,34 +99,18 @@ export class Viewer {
 
   private pose(dt: number) {
     const ac = this.ac!; const n = this.now, w = this.want, T = this.t;
-    const to = (a: number, b: number, r: number) => (Math.abs(a - b) < 0.0015 ? b : lerp(a, b, 1 - Math.exp(-dt * r)));
+    const to = (a: number, b: number, r: number) => ease(a, b, r, dt);
     const before = n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4, snap = dt === 0;
     if (!snap) { n.explode = to(n.explode, w.explode, 9); n.gear = to(n.gear, w.gearUp ? 1 : 0, 3.2); n.doors = to(n.doors, w.doors ? 1 : 0, 4); n.power = to(n.power, w.engine ? 1 : 0, 1.7); n.droop = to(n.droop, this.strain.droop, 5); n.hot = to(n.hot, w.engine ? this.strain.hot : 0, 0.55); if (this.spec?.kind === 'modular') n.sweep = to(n.sweep, this.spec.sweep, 5); }
-    const e = n.explode, q = new THREE.Quaternion();
+    const e = n.explode;
     if (e !== this.wasE) { const k = (1 + 0.34 * e) / (1 + 0.34 * this.wasE); this.cam.position.sub(this.ctl.target).multiplyScalar(k).add(this.ctl.target); this.wasE = e; } // step back as it comes apart
-    const walk = (k: Node) => { const u = k.g.userData; k.g.position.copy(u.base).addScaledVector(u.explode, e * 1.05); k.kids.forEach(walk); if (k.flex) k.g.rotation.z = -k.flex * n.droop * 0.09; };
-    ac.nodes.forEach(walk);
-    // control check while the engine runs
-    const chk = this.reduced ? 0 : n.power, sx = Math.sin(T * 1.3) * chk, sy = Math.sin(T * 0.9 + 1) * chk;
-    for (const c of ac.controls) {
-      const a = { aileron: sx * 0.3 * c.side, flap: 0, elevator: sy * 0.22, stab: sy * 0.16 + sx * 0.07 * c.side, canard: -sy * 0.2, rudder: sx * 0.24, ruddervator: sy * 0.18 + sx * 0.14 * c.side }[c.kind] ?? 0;
-      c.node.g.quaternion.setFromAxisAngle(c.axis, a);
-    }
-    for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * n.sweep * 0.84);
-    for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, sy * 0.24 + sx * 0.08 * c.side);
-    for (const c of ac.bay) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'ramp' ? -0.56 * n.doors : c.kind === 'cargo' ? 1.85 * n.doors : c.side * 1.72 * n.doors);
-    const gt = smooth(0, 1, n.gear);
-    for (const c of ac.gear) { if (c.kind === 'fixed') continue; c.node.g.quaternion.copy(q.setFromAxisAngle(c.axis, gt * 1.5)); c.node.g.visible = n.gear < 0.97; c.node.g.scale.setScalar(1 - 0.35 * gt); }
-    // props and fire
-    const u = ac.paint.userData.u; if (u) u.uHot.value = n.hot;
-    this.kit.power.value = n.power; this.kit.time.value = T; this.kit.disc.opacity = smooth(0.35, 0.9, n.power) * 0.75;
-    for (const p of ac.props) { p.spin.g.rotation.z += dt * n.power * 34 * p.dir; p.blades.g.visible = n.power < 0.72; p.disc.g.visible = n.power > 0.35; }
-    for (const f of ac.flames) f.g.visible = n.power > 0.02;
+    const chk = this.reduced ? 0 : n.power, roll = Math.sin(T * 1.3) * chk, pitch = -Math.sin(T * 0.9 + 1) * chk; // control check while the engine runs
+    rig(ac, this.kit, { ...n, burn: n.power, roll, pitch, yaw: roll, flap: 0 }, T, dt);
     if (this.smoke) { this.smoke.visible = n.power > 0.02; this.smokeU.uT.value = T; this.smokeU.uA.value = n.power; this.smokeU.uS.value = (this.renderer.domElement.height / 2) / Math.tan((this.cam.fov * Math.PI) / 360); }
     // stance: sit on the wheels, or bank in flight
-    const [A, B] = ac.contact, th = Math.atan2(A.y - B.y, A.z - B.z), up = th > 1.6 ? th - Math.PI : th < -1.6 ? th + Math.PI : th, cz = ac.body.userData.cz, lift = e * 1.1;
+    const cz = ac.body.userData.cz, st = stance(ac, cz);
     ac.body.position.set(0, 0, -cz);
-    ac.group.rotation.set(up, 0, 0); ac.group.position.set(0, -(A.y * Math.cos(up) - (A.z - cz) * Math.sin(up)) + lift, 0);
+    ac.group.rotation.set(st.up, 0, 0); ac.group.position.set(0, st.height + e * 1.1, 0);
     const moved = before !== n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4;
     if (snap || moved || (n.power > 0.02 && n.power < 0.98)) this.renderer.shadowMap.needsUpdate = true;
     return moved || n.power > 0.003 || n.hot > 0.003;
@@ -137,6 +123,7 @@ export class Viewer {
   }
   frame(t: number) {
     const dt = Math.min(0.05, (t - this.last) / 1000 || 0); this.last = t; this.t += dt;
+    if (this.takeover) { this.takeover(dt); return; }
     if (!this.ac) return;
     const moving = dt > 0 ? this.pose(dt) : false;
     if (this.shot) { const s = this.shot; s.t = Math.min(1, s.t + dt / 0.9); const k = smooth(0, 1, s.t); const a = new THREE.Spherical().setFromVector3(s.from[0].clone().sub(s.from[1])), b = new THREE.Spherical().setFromVector3(s.to[0].clone().sub(s.to[1])); if (b.theta - a.theta > Math.PI) b.theta -= Math.PI * 2; if (b.theta - a.theta < -Math.PI) b.theta += Math.PI * 2; this.ctl.target.lerpVectors(s.from[1], s.to[1], k); this.cam.position.setFromSpherical(new THREE.Spherical(lerp(a.radius, b.radius, k), lerp(a.phi, b.phi, k), lerp(a.theta, b.theta, k))).add(this.ctl.target); if (s.t >= 1) this.shot = null; this.poke(); }

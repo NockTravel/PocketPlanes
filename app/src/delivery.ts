@@ -100,6 +100,7 @@ export function buildDelivery(spec: Delivery, kit: Kit): Aircraft {
     : f === 'courier' ? { st: [P(0, 0.97, 1.15, 2.1, 0.32), P(2.4, 0.99, 1.15, 2.1, 0.3), P(7.1, 1.12, 0.85, 1.15, 0.13)], round: 0.35, ur: 0.95, camber: 0.025 }
     : f === 'hauler' ? { st: [P(0, 1.42, 1.9, 3.1, 0.5), P(3.4, 1.42, 1.9, 3.1, 0.46), P(10.4, 1.36, 1.35, 1.5, 0.17)], round: 0.3, ur: 0.97, camber: 0.022 }
     : { st: [P(0.5, -0.68, 3.5, 5.6, 0.62), P(1.2, -0.66, 3.1, 5.1, 0.56), P(3.6, -0.42, 1.25, 3.0, 0.34), P(9.6, 0.12, -2.75, 1.15, 0.12)], round: 0.2, ur: 0.985, camber: 0.012 };
+  const back = { hopper: 0.22, courier: 0.35, hauler: 0.5, freighter: 0.5 }[f]; W.st.forEach((p) => (p.z -= back));
   const wings: Wing[] = [], wn: Node[] = [], len = 1;
   for (const sd of [1, -1] as const) {
     const w = new Wing(W.st, sd, W), n = mk(sd > 0 ? 'Left wing' : 'Right wing', 'body', V(sd * 2.6, f === 'freighter' ? 0 : 1.2, 0)); wings.push(w); wn.push(n);
@@ -190,7 +191,7 @@ export function buildDelivery(spec: Delivery, kit: Kit): Aircraft {
     const zW = zT + 0.75, yW = belly(zW); gn('Tail wheel', V(0, yW, zW), V(1, 0, 0), leg({ top: V(0, yW + 0.1, zW + 0.12), axle: V(0, yW - 0.2, zW - 0.06), r: 0.12 * (g === 'tundra' ? 1.3 : 1), w: 0.09, door: 0, heavy: 0.6 }), 1, true);
     contact = [V(0, gy, zM), V(0, yW - 0.32, zW - 0.06)];
   } else {
-    const zNg = { courier: up(3.55), hauler: up(5.0), freighter: up(6.3), hopper: 0 }[f], zM = { courier: up(-0.35), hauler: up(-0.7) + st3 / 2, freighter: -1.35, hopper: 0 }[f], yN = belly(zNg);
+    const zNg = { courier: up(3.55), hauler: up(5.0), freighter: up(6.3), hopper: 0 }[f], zM = { courier: up(-0.35) - back, hauler: up(-0.7) + st3 / 2 - back * 0.6, freighter: -1.35 - back * 0.8, hopper: 0 }[f], yN = belly(zNg);
     gn('Nose gear', V(0, yN, zNg), V(-1, 0, 0), leg({ top: V(0, yN + 0.15, zNg), axle: V(0, gy + rB * 0.8, zNg - 0.1), r: rB * 0.8, w: wB * 0.75, twin: true, door: 1, light: true, steer: true, heavy: kB }));
     if (f === 'hauler') for (const sd of [1, -1]) { // sponsons with tandem wheels
       const n = mk('Sponson ' + sd, 'body', V(sd * 1.2, -0.4, 0)), lf = new Loft([{ z: zM + 2.6, x: sd * 1.3, y: -0.92, w: 0.05, t: 0.08 }, { z: zM + 1.5, x: sd * 1.42, y: -0.95, w: 0.4, t: 0.42, n: 2.8 }, { z: zM - 1.3, x: sd * 1.42, y: -0.95, w: 0.42, t: 0.44, n: 2.8 }, { z: zM - 2.8, x: sd * 1.25, y: -0.85, w: 0.05, t: 0.08 }]); n.add('paint', ...lf.skin(range(zM + 2.6, zM - 2.8, 26), { na: 32 }));
@@ -200,5 +201,5 @@ export function buildDelivery(spec: Delivery, kit: Kit): Aircraft {
   }
   const paint = kit.paint(lv, zN, zT, C.w * 1.08);
   void revolve; void THREE;
-  return finishAircraft(nodes, paint, kit, false, { props, controls, gear, swing: [], nozzles: [], bay, flames, contact, fixedGear, smoke: [], dropped: 0, stores: [], wingKg: 0, hard: { used: 0, max: 0 } });
+  return finishAircraft(nodes, paint, kit, false, { props, controls, gear, swing: [], nozzles: [], bay, flames, contact, fixedGear, smoke: [], dropped: 0, stores: [], wingKg: 0, rack: [], muzzles: [], headroom: 1, hard: { used: 0, max: 0 } });
 }

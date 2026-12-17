@@ -25,6 +25,7 @@ const slick: Need = { say: 'swept or delta-type wings', got: 'swept wings', ok: 
 const deltaish: Need = { say: 'a delta or cropped delta wing', got: 'a delta wing', ok: (s) => ['delta', 'cropped', 'diamond', 'lambda'].includes(s.wing), fit: () => ({ wing: 'delta' }) };
 const blend: Need = { say: 'a diamond or lambda wing', got: 'a lambda wing', ok: (s) => s.wing === 'diamond' || s.wing === 'lambda', fit: () => ({ wing: 'lambda' }) };
 const brain: Need = { say: 'a flight computer', got: 'a flight computer', ok: (s) => s.crew === 'computer', fit: () => ({ crew: 'computer' }) };
+const tailed: Need = { say: 'a tail', got: 'a V-tail', ok: (s) => s.fins !== 'none', fit: () => ({ fins: 'vtail' }) };
 const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar >= 1, fit: () => ({ radar: 1 }) };
 const plate: Need = { say: 'a flat-plate radar or better', got: 'a flat-plate radar', ok: (s) => s.radar >= 2, fit: () => ({ radar: 2 }) };
 const guide: Need = { say: 'a second seat or flight computer to aim them', got: 'a flight computer', ok: (s) => s.crew !== 'solo' || s.loc === 'boom', fit: () => ({ crew: 'computer' }) };
@@ -39,7 +40,8 @@ export const LOCKS: Lock[] = [
   { key: 'stealth', value: true, name: 'Stealth', needs: [modern, inside, one], drop: () => ({ stealth: false }) },
   { key: 'supercruise', value: true, name: 'Supercruise', needs: [strong, slick], drop: () => ({ supercruise: false }) },
   { key: 'fins', value: 'tailless', name: 'The fin-only tail', needs: [deltaish], drop: () => ({ fins: 'single' }) },
-  { key: 'fins', value: 'none', name: 'The no-tail layout', needs: [blend, brain], drop: (s) => ({ fins: s.wing === 'diamond' || s.wing === 'lambda' ? 'vtail' : 'single' }) },
+  { key: 'fins', value: 'none', name: 'The tailless layout', needs: [blend, brain], drop: (s) => ({ fins: s.wing === 'diamond' || s.wing === 'lambda' ? 'vtail' : 'single' }) },
+  { key: 'ventral', value: true, name: 'Belly strakes', needs: [tailed], drop: () => ({ ventral: false }) },
   { key: 'missile', value: 'radar', name: 'Radar-guided missiles', needs: [dish], drop: () => ({ missile: 'heat' }) },
   { key: 'missile', value: 'long', name: 'Long-range missiles', needs: [plate], drop: (s) => ({ missile: s.radar ? 'radar' : 'heat' }) },
   { key: 'bomb', value: 'guided', name: 'Laser-guided bombs', needs: [guide], drop: () => ({ bomb: 'iron' }) },

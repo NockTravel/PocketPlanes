@@ -9,7 +9,7 @@ const canvas = (w: number, h: number, f: (g: CanvasRenderingContext2D) => void, 
 };
 const R = (() => { let s = 99; return () => ((s = (s * 48271) % 2147483647) - 1) / 2147483646; })();
 
-const SKY = /* glsl */ `varying vec3 vD; uniform vec3 uSun;
+export const SKY = /* glsl */ `varying vec3 vD; uniform vec3 uSun;
  vec3 sky(vec3 d){ float h=max(d.y,0.); vec3 c=mix(vec3(.80,.87,.90),vec3(.20,.44,.74),pow(h,.48)); float s=max(dot(d,uSun),0.); c+=vec3(1.,.86,.62)*(pow(s,420.)*5.+pow(s,18.)*.16); return c; }
  float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);} float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
  float f2(vec2 p){return n2(p)*.5+n2(p*2.1)*.27+n2(p*4.3)*.14+n2(p*8.7)*.09;}`;

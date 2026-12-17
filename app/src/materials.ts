@@ -14,6 +14,7 @@ export const PAL = {
   suit: [0x55603f, 0.85, 0], helmet: [0xe9e9e6, 0.3, 0], visor: [0x14181d, 0.08, 0.6], seat: [0x24272a, 0.85, 0], tub: [0x3f5a58, 0.8, 0],
   lampR: [0xff2a18, 0.3, 0, 3], lampG: [0x18ff62, 0.3, 0, 3], lampW: [0xffffff, 0.3, 0, 3], screen: [0x2fe07a, 0.4, 0, 1.4], eye: [0x27d5ff, 0.2, 0, 2.4],
   ember: [0xff7a22, 0.6, 0, 0.0], lens: [0x1a1030, 0.05, 0.9], wood: [0x8a6034, 0.6, 0], crate: [0xb98d56, 0.8, 0], strap: [0x23466e, 0.8, 0], ceramic: [0xcfc9b8, 0.75, 0],
+  gum: [0x4d5d3c, 0.95, 0], gum2: [0x66704a, 0.95, 0], sea: [0x2f5f66, 0.6, 0],
   duct: [0xb9bdbb, 0.6, 0], fan: [0x9ea4a8, 0.3, 0.95], floor: [0x565b5d, 0.8, 0.3], carbon: [0x1b1d20, 0.35, 0.2], rubber: [0x111214, 0.85, 0],
 } satisfies Record<string, Pal>;
 export type PalKey = keyof typeof PAL;

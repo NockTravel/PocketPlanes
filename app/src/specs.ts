@@ -49,7 +49,7 @@ export const ENGINES: { id: Modular['engine']; name: string; stages: [string, st
   { id: 'ramjet', name: 'Ramjet', stages: ['Bell and plug', 'Wider bell, longer plug', 'Full hypersonic bell'] },
 ];
 export const WINGS: [Modular['wing'], string][] = [['straight', 'Straight'], ['biplane', 'Biplane'], ['swept', 'Swept'], ['delta', 'Delta'], ['cropped', 'Cropped delta'], ['forward', 'Forward-swept'], ['swing', 'Swing wing'], ['diamond', 'Diamond'], ['lambda', 'Lambda']];
-export const FINS: [Modular['fins'], string][] = [['single', 'Single'], ['ttail', 'T-tail'], ['twin', 'Twin'], ['canted', 'Canted twin'], ['vtail', 'V-tail'], ['tailless', 'Fin only'], ['none', 'No tail']];
+export const FINS: [Modular['fins'], string][] = [['single', 'Single'], ['ttail', 'T-tail'], ['twin', 'Twin'], ['canted', 'Canted twin'], ['vtail', 'V-tail'], ['tailless', 'Fin only'], ['none', 'Tailless']];
 export const INTAKES: [Modular['intake'], string][] = [['nose', 'Nose'], ['chin', 'Chin'], ['cheek', 'Cheeks'], ['dorsal', 'Dorsal']];
 
 export const BODIES: [Modular['body'], string, string][] = [[1, 'Warbird', 'Light and riveted. Cheap to push around, quick to overheat.'], [2, 'Jet age', 'Stressed skin. Carries more and copes with early jets.'], [3, 'Modern', 'Big, strong and heat-proof. Needed for stealth.']];

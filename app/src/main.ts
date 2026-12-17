@@ -8,6 +8,9 @@ import { change, inTail, isJet, isTwin, layouts, missing, twinLayout } from './r
 import { analyse, type Report, type Tab } from './systems';
 import { BODIES, CLEAN, ENGINES, FINS, FLEET, INTAKES, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
+import { Cockpit } from './cockpit';
+import { Sim, craftFrom, craftFromDelivery } from './sim';
+import { ground, height } from './land';
 import type { Zone } from './parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -83,26 +86,29 @@ function stats() {
   const s = spec(), ac = view.ac!;
   if (s.kind === 'delivery') {
     const a = deliveryStats(s); report = null; view.strain = { droop: 0, hot: 0 };
-    $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span>${more()}</div>` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
+    $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
     return;
   }
   const a = (report = analyse(s, ac.stores, ac.wingKg)), c = analyse({ ...s, ...CLEAN } as Modular, ac.stores.filter((k) => k === 'radarpod' || k === 'jammer'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
   view.strain = { droop: Math.min(1, Math.max(0, (a.wing - 0.7) * 1.5)), hot: isJet(s) && inTail(s) ? Math.min(1, Math.max(0, (a.heat - 0.95) * 1.6)) : 0 }; view.poke();
   const lv = (x: number) => (x > 1.02 ? 'bad' : x > 0.85 ? 'warn' : 'ok'), g = (n: string, x: number, t: string) => `<div class="g ${lv(x)}"><span>${n}</span><em>${t}</em><div class="t"><i style="width:${Math.min(100, x * 80)}%"></i><s></s></div></div>`, off = Math.abs(a.balance);
-  $('stats').innerHTML = `<div class="w"><b>${fmt(a.mass, 1)} t</b><span>${a.load > 0.05 ? fmt(a.load * 1000) + ' kg carried' : 'nothing carried'}</span>${more()}</div>`
-    + `<div class="gs">${g('Heat', a.heat, Math.round(a.heat * 100) + '%')}${g('Wing load', a.wing, Math.round(a.wing * 100) + '%')}<div class="g ${off > 0.6 ? 'bad' : off > 0.25 ? 'warn' : 'ok'}"><span>Balance</span><em>${off <= 0.25 ? 'good' : a.balance > 0 ? 'tail' : 'nose'}</em><div class="t mid"><b style="left:${50 + a.balance * 48}%"></b></div></div></div>`
-    + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s')
+  $('stats').innerHTML = `<div class="w"><b>${fmt(a.mass, 1)} t</b><span>${a.load > 0.05 ? fmt(a.load * 1000) + ' kg carried' : 'nothing carried'}</span></div>${more()}`
+    + `<div class="gs">${g('Heat', a.heat, Math.round(a.heat * 100) + '%')}${g(small() ? 'Wings' : 'Wing load', a.wing, Math.round(a.wing * 100) + '%')}<div class="g ${off > 0.6 ? 'bad' : off > 0.25 ? 'warn' : 'ok'}"><span>Balance</span><em>${off <= 0.25 ? 'good' : a.balance > 0 ? 'tail' : 'nose'}</em><div class="t mid"><b style="left:${50 + a.balance * 48}%"></b></div></div></div>`
+    + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s') + `<div class="s"><span>Take-off</span><div class="t"><u style="width:${Math.min(100, a.run / 18)}%"></u><i style="width:${Math.min(100, Math.min(a.run, c.run) / 18)}%"></i></div><em>${a.run < 5000 ? fmt(Math.round(a.run / 10) * 10) + ' m' : 'too far'}</em></div>`
     + (aero ? '' : row('Radar return', a.seen, Math.min(a.seen, c.seen), 100, '%')) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
 }
+const small = () => matchMedia('(max-width:979px)').matches;
+/** Phone only: the strip of view tools. Closes when something else needs the space. */
+function tools(on: boolean) { $('stage').classList.toggle('tools', on); $('bView').setAttribute('aria-expanded', String(on)); }
 let openRisk = '', risksOpen = false;
 function risks() {
-  const W = report?.warns ?? [], box = $('risks'), small = matchMedia('(max-width:979px)').matches;
+  const W = report?.warns ?? [], box = $('risks'), phone = small();
   if (W.length === 1) risksOpen = false;
   box.hidden = !W.length; if (!W.length) { openRisk = ''; risksOpen = false; box.innerHTML = ''; return; }
   if (!W.some((w) => w.id === openRisk)) openRisk = '';
   const n = W.filter((w) => w.bad).length;
-  box.innerHTML = (small && W.length > 1 ? `<button id="riskAll" class="${n ? 'bad' : 'warn'}" aria-expanded="${risksOpen}">${W.length} risks</button>` : '')
-    + (small && !risksOpen && W.length > 1 ? '' : W.map((w) => `<div class="rk ${w.bad ? 'bad' : 'warn'}"><button data-risk="${w.id}" aria-expanded="${w.id === openRisk}">${esc(w.title)}</button>${w.id === openRisk ? `<p>${esc(w.text)}</p><div class="ch">${w.fixes.map((f, i) => `<button data-fix="${w.id}:${i}">${esc(f.label)}</button>`).join('')}</div>` : ''}</div>`).join(''));
+  box.innerHTML = (phone && W.length > 1 ? `<button id="riskAll" class="${n ? 'bad' : 'warn'}" aria-expanded="${risksOpen}">${W.length} risks</button>` : '')
+    + (phone && !risksOpen && W.length > 1 ? '' : W.map((w) => `<div class="rk ${w.bad ? 'bad' : 'warn'}"><button data-risk="${w.id}" aria-expanded="${w.id === openRisk}">${esc(w.title)}</button>${w.id === openRisk ? `<p>${esc(w.text)}</p><div class="ch">${w.fixes.map((f, i) => `<button data-fix="${w.id}:${i}">${esc(f.label)}</button>`).join('')}</div>` : ''}</div>`).join(''));
 }
 
 // ---------------------------------------------------------------- render
@@ -113,12 +119,12 @@ function panel() {
   $('opts').innerHTML = options(spec(), state.tab);
   stats(); risks();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
-  $('classes').innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
+  for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear;
 }
 let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
 function fleet() {
-  const kl = preset().klass, box = $('fleet'), list = FLEET.filter((p) => p.klass === kl); box.textContent = '';
+  const kl = preset().klass, box = $('planes'), list = FLEET.filter((p) => p.klass === kl); box.textContent = '';
   for (const p of list) { const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); box.append(b); }
   box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden) { const c = thumbs.get(p.id)!; view.snap(p.spec, c); c.dataset.ok = '1'; } setTimeout(next, 60); };
@@ -150,6 +156,17 @@ function shuffle(a: Spec): Spec {
     radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), stealth, supercruise: jet && yes(0.3), smoke: !combat, livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
 }
 
+let cockpit: Cockpit | null = null;
+async function fly(mobile: boolean) {
+  if (cockpit) return; const w = $('wait'); w.hidden = false; w.style.transition = 'none'; w.style.opacity = '1'; w.style.pointerEvents = 'auto'; await wait(30, `Rolling out ${preset().name}`);
+  const done = () => { w.style.transition = ''; w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450); };
+  $('app').classList.add('flying'); $('app').classList.remove('picking'); $('fly').hidden = false; await wait(45);
+  try {
+    cockpit = new Cockpit(view, spec(), preset().name, mobile, () => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); $('bFly').focus(); });
+    await wait(70); await cockpit.ready(); await wait(100); done();
+  } catch (e) { console.error(e); cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); done(); note(['The flight test could not start on this device.']); }
+}
+
 async function boot() {
   await wait(12);
   await Promise.race([Promise.all(['400 40px "Saira Stencil One"', '600 20px "Saira Variable"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
@@ -164,30 +181,35 @@ async function boot() {
   if (!still) view.start();
   const w = $('wait'); w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450);
 
-  $('zones').onclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab; if (!t) return; state.tab = t; panel(); $(`tab-${t}`).focus(); $('opts').scrollTop = 0; $('scroll').scrollTop = 0; const z = TABZ[t]; view.frameUp(0.9, z ?? 'all'); if (z) view.flash(z); };
+  $('zones').onclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab; if (!t) return; if (small()) { $('app').classList.toggle('slim', t === state.tab && !$('app').classList.contains('slim')); $('stats').classList.remove('open'); } state.tab = t; panel(); $(`tab-${t}`).focus(); $('opts').scrollTop = 0; const z = TABZ[t]; view.frameUp(0.9, z ?? 'all'); if (z) view.flash(z); };
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.id === 'reset') { delete state.specs[state.id]; load(true); save(); return; }
-    if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, $('scroll').scrollTop]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; $('scroll').scrollTop = top[1]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
+    if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
   $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };
   $('stats').onclick = (e) => { if ((e.target as HTMLElement).id !== 'more') return; $('stats').classList.toggle('open'); stats(); $('more').focus({ preventScroll: true }); };
   $('risks').onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button'); if (!t) return;
-    if (t.id === 'riskAll') { note([]); risksOpen = !risksOpen; risks(); return; }
-    if (t.dataset.risk && matchMedia('(max-width:979px)').matches) note([]);
+    tools(false); if (t.id === 'riskAll') { note([]); risksOpen = !risksOpen; risks(); return; }
+    if (t.dataset.risk && small()) note([]);
     if (t.dataset.risk) { openRisk = openRisk === t.dataset.risk ? '' : t.dataset.risk; risks(); document.querySelector<HTMLElement>(`[data-risk="${t.dataset.risk}"]`)?.focus(); return; }
     if (t.dataset.fix) { const [id, i] = t.dataset.fix.split(':'), f = report?.warns.find((w) => w.id === id)?.fixes[+i]; if (f) apply(f.patch); }
   };
   $('undo').onclick = () => { if (!undo) return; if (undo.spec) state.specs[undo.id] = undo.spec; else delete state.specs[undo.id]; state.id = undo.id; undo = null; load(false); note([]); save(); };
-  $('classes').onclick = (e) => { const k = (e.target as HTMLElement).dataset.class; if (!k || k === preset().klass) return; state.id = FLEET.find((p) => p.klass === k)!.id; state.tab = 'engine'; pick(state.id); fleet(); };
-  $('fleet').onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) pick(id); };
+  for (const n of document.querySelectorAll<HTMLElement>('.classes')) n.onclick = (e) => { const k = (e.target as HTMLElement).dataset.class; if (!k || k === preset().klass) return; state.id = FLEET.find((p) => p.klass === k)!.id; state.tab = 'engine'; pick(state.id); fleet(); };
+  const drawer = (on: boolean) => { $('app').classList.toggle('picking', on); $('plate').setAttribute('aria-expanded', String(on)); tools(false); if (on) fleet(); };
+  $('plate').onclick = () => { if (small()) drawer(!$('app').classList.contains('picking')); };
+  $('planes').onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) { pick(id); drawer(false); } };
+  $('bView').onclick = () => { const on = !$('stage').classList.contains('tools'); if (on) { note([]); openRisk = ''; risksOpen = false; risks(); } tools(on); };
+  $('bFly').onclick = () => fly(mobile);
   $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
   const tog = (id: string, k: 'engine' | 'gearUp' | 'doors') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
   tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors');
   $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
   $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, Sim, craftFrom, craftFromDelivery };
+(window as any).__land = { ground, height };
 boot();
 export type { Delivery };

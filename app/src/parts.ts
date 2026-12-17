@@ -1,12 +1,14 @@
 // Reusable parts: engines, propellers, nozzles, weapons, undercarriage, cockpits. Every part is a Pre (prefab) that a Node places.
 import * as THREE from 'three';
 import { ATLAS, solid, type PalKey } from './materials';
-import { V, M, Loft, Wing, ball, bar, box, cap, clamp, grid, lerp, merge, range, revolve, ribbon, strut, tube, type Geo, type Sta, type V3 } from './geo';
+import { V, M, Loft, Wing, ball, bar, box, cap, clamp, grid, lerp, merge, range, revolve, ribbon, smooth, strut, tube, type Geo, type Sta, type V3 } from './geo';
 
 export type Zone = 'engine' | 'aero' | 'weapons' | 'defence' | 'radar' | 'special' | 'cargo' | 'gear' | 'show' | 'body';
 type Bucket = 'paint' | 'solid' | 'glass' | 'decal' | 'flame' | 'disc';
 
 export class Pre {
+  /** cockpits only: clear air above the tallest helmet, metres */
+  room = 0;
   items: [Bucket, Geo][] = [];
   add(b: Bucket, ...g: Geo[]) { g.forEach((x) => this.items.push([b, x])); return this; }
   s(k: PalKey, ...g: Geo[]) { g.forEach((x) => this.items.push(['solid', solid(x, k)])); return this; }
@@ -131,9 +133,13 @@ export function fanFace(R: number, blades = 22, cone: PalKey = 'lgrey', hub = 0.
   return p;
 }
 
+/** Set while building for flight: leaves out parts that only show in the hangar. */
+export const DETAIL = { lite: false };
+
 /** Bare engine core: shows when the airframe is exploded. Runs forward from z = 0. */
 export function core(R: number, len: number, stage: number): Pre {
   const p = new Pre(), r = R * 0.94;
+  if (DETAIL.lite) return p;
   p.place(fanFace(r * 0.93, 24), M(V(0, 0, len)));
   p.s('alu', revolve([[len + 0.04, r * 0.93], [len + 0.04, r], [len - 0.28, r], [len - 0.28, r * 0.9]], 32));
   p.s('steel', revolve([[len - 0.28, r * 0.9], [len * 0.62, r * 0.7], [len * 0.62, r * 0.76], [len * 0.56, r * 0.76]], 32));
@@ -426,9 +432,9 @@ export function leg(o: Leg): Pre {
 
 function pilot(at: V3, helmet: PalKey = 'helmet'): Pre {
   const p = new Pre();
-  p.s('seat', box(0.46, 0.08, 0.42, V(0, 0.04, 0.02)), box(0.44, 0.74, 0.1, V(0, 0.4, -0.24), [-0.16, 0, 0]), box(0.3, 0.2, 0.15, V(0, 0.82, -0.3), [-0.16, 0, 0]));
-  p.s('steel', bar(V(-0.2, 0.0, -0.22), V(-0.2, 0.9, -0.38), 0.025, 8), bar(V(0.2, 0.0, -0.22), V(0.2, 0.9, -0.38), 0.025, 8));
-  p.s('yellow', revolve([[0.012, 0.05], [0.012, 0.07], [-0.012, 0.07], [-0.012, 0.05]], 14).applyMatrix4(M(V(-0.07, 0.95, -0.28))), revolve([[0.012, 0.05], [0.012, 0.07], [-0.012, 0.07], [-0.012, 0.05]], 14).applyMatrix4(M(V(0.07, 0.95, -0.28))));
+  p.s('seat', box(0.46, 0.08, 0.42, V(0, 0.04, 0.02)), box(0.44, 0.74, 0.1, V(0, 0.4, -0.24), [-0.16, 0, 0]), box(0.28, 0.16, 0.14, V(0, 0.78, -0.3), [-0.16, 0, 0]));
+  p.s('steel', bar(V(-0.2, 0.0, -0.22), V(-0.2, 0.74, -0.36), 0.025, 8), bar(V(0.2, 0.0, -0.22), V(0.2, 0.74, -0.36), 0.025, 8));
+  p.s('yellow', revolve([[0.012, 0.03], [0.012, 0.045], [-0.012, 0.045], [-0.012, 0.03]], 14).applyMatrix4(M(V(-0.06, 0.87, -0.27))), revolve([[0.012, 0.03], [0.012, 0.045], [-0.012, 0.045], [-0.012, 0.03]], 14).applyMatrix4(M(V(0.06, 0.87, -0.27))));
   p.s('suit', ball(0.2, V(0, 0.34, -0.08), V(1, 1.3, 0.72)), ball(0.1, V(0.2, 0.5, -0.07)), ball(0.1, V(-0.2, 0.5, -0.07)), bar(V(0.22, 0.48, -0.06), V(0.24, 0.26, 0.12), 0.06, 10), bar(V(-0.22, 0.48, -0.06), V(-0.24, 0.26, 0.12), 0.06, 10), bar(V(0.24, 0.26, 0.12), V(0.14, 0.24, 0.32), 0.05, 10), bar(V(-0.24, 0.26, 0.12), V(-0.18, 0.2, 0.32), 0.05, 10));
   p.s('strap', box(0.05, 0.4, 0.03, V(0.09, 0.42, 0.075), [-0.1, 0, 0.12]), box(0.05, 0.4, 0.03, V(-0.09, 0.42, 0.075), [-0.1, 0, -0.12]));
   p.s(helmet, ball(0.165, V(0, 0.76, -0.04), V(0.95, 1.05, 1.08), 26)); p.s('visor', ball(0.15, V(0, 0.765, 0.02), V(0.96, 0.66, 1.02), 24)); p.s('black', ball(0.075, V(0, 0.66, 0.1), V(0.9, 1, 1)), bar(V(0.02, 0.63, 0.15), V(0.12, 0.36, 0.1), 0.02, 8));
@@ -454,12 +460,12 @@ const footprint = (o: CockpitOpt, z: number) => {
 };
 export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
   const { zF, zR } = cockpitSpan(o), L = zF - zR, glass = new Pre(), fixed = new Pre();
-  const pk = o.seats === 2 ? 0.42 : 0.46, base = new Map<number, number>();
+  const pk = o.seats === 2 ? 0.36 : 0.46, pe = o.seats === 2 ? 0.68 : pk, base = new Map<number, number>();
   const sill = (z: number) => { const k = Math.round(z * 4000); if (!base.has(k)) base.set(k, body.skinY(z, footprint(o, z))); return base.get(k)!; };
-  const H = (u: number) => o.height * (u < pk ? Math.pow(Math.sin((Math.PI / 2) * (u / pk)), o.style === 'framed' ? 0.8 : 0.95) : Math.pow(Math.cos((Math.PI / 2) * ((u - pk) / (1 - pk))), o.style === 'bubble' ? 0.75 : 1.1));
+  const H = (u: number) => o.height * (u < pk ? Math.pow(Math.sin((Math.PI / 2) * (u / pk)), o.style === 'framed' ? 0.8 : 0.95) : Math.pow(Math.cos((Math.PI / 2) * clamp((u - pe) / (1 - pe))), o.style === 'bubble' ? 0.75 : 1));
   const S = (u: number, b: number, q: V3) => {
     const z = zF - u * L, w = footprint(o, z), A = Math.PI * b, ex = o.style === 'framed' ? 0.8 : 0.9;
-    const top = body.skinY(z, 0), y0 = sill(z), h = top - y0 + H(u) * (o.seats === 2 && u > pk ? 1.06 : 1);
+    const top = body.skinY(z, 0), y0 = sill(z), h = top - y0 + H(u) * (o.seats === 2 ? 1 + 0.08 * smooth(0.3, 0.55, u) : 1);
     q.set(w * Math.sign(Math.cos(A)) * Math.pow(Math.abs(Math.cos(A)), ex), y0 + h * Math.pow(Math.sin(A), 0.86), z);
   };
   const us = range(0, 1, 36).map((t) => 0.5 - 0.5 * Math.cos(t * Math.PI)), bs = range(0, 1, 28);
@@ -480,9 +486,12 @@ export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
     const a = v * Math.PI * 1.6 - 0.9, w = footprint(o, z); q.set(sd * (w + Math.cos(a) * 0.03), sill(z) + Math.sin(a) * 0.034 + 0.004, z);
   }, range(zF - 0.002, zR + 0.002, 70).map((z, i) => (i % 70 ? z : z)), range(0, 1, 7), { flip: sd < 0, uv: (_a, _b, p) => [p.z / 4, p.y / 4] }));
   const deck = (z: number) => body.at(z).y + body.at(z).t - o.tub;
-  const seat = (z: number, lift: number, h: PalKey) => fixed.place(pilot(V(0, deck(z) + lift, z), h), M());
-  seat(o.zc - 0.12, 0.02, 'helmet');
-  if (o.seats === 2) seat(o.zc - 1.32, 0.12, 'orange');
+  // seats drop until the helmet and headrest clear the glass, whatever the canopy
+  const roof = (z: number) => { const q = V(), u = (zF - z) / L; let y = 9; for (const b of [0.37, 0.5]) { S(u, b, q); y = Math.min(y, q.y); } return y; };
+  const seat = (z: number, lift: number, h: PalKey) => { const y = Math.min(deck(z) + lift, roof(z - 0.04) - 0.955, roof(z + 0.12) - 0.9, roof(z - 0.27) - 0.94); fixed.place(pilot(V(0, y, z), h), M()); return roof(z - 0.04) - y - 0.933; };
+  const room = [seat(o.zc - 0.12, 0.02, 'helmet')];
+  if (o.seats === 2) room.push(seat(o.zc - 1.3, 0.1, 'orange'));
+  fixed.room = Math.min(...room);
   const dash = (z: number, lift: number) => {
     const y = deck(z) + lift, w = footprint(o, z);
     fixed.s('black', ...new Loft([{ z: z + 0.5, y, w: w * 0.6, t: 0.03, b: 0.14, n: 3 }, { z: z + 0.12, y, w: w * 0.84, t: 0.11, b: 0.28, n: 3.5 }, { z, y, w: w * 0.84, t: 0.11, b: 0.28, n: 3.5 }]).skin(range(z + 0.5, z, 5), { na: 24 }));
