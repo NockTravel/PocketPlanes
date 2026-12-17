@@ -46,9 +46,9 @@ In the hangar a locked part fits whatever it needs when you pick it. In the game
 
 ### Hardpoints (`app/src/points.ts`)
 
-The Weapons page is a grid: points across the top, weapons down the side. Each tap hangs one more, then goes back to none.
+The Weapons page turns the plane head-on with its pylons numbered underneath. Pick a pylon, then tap a weapon: each tap hangs one more, then goes back to none. `spots` on a built plane says where every point is, and `icons.ts` holds the weapon pictures.
 
-Each point has a weight limit in kg. That decides what fits and how many. Pairs are loaded the same both sides. A spec's `pts` says what hangs where, for example `{ belly: ['tank', 1], w1: ['iron', 3] }`.
+Each point has a weight limit in kg. That decides what fits and how many. Wing pairs are loaded the same both sides. Stealth bays are loaded one by one (`bigL`, `bigR`, `smallL`, `smallR`), and `big` or `small` in a preset fills both. A spec's `pts` says what hangs where, for example `{ belly: ['tank', 1], w1: ['iron', 3] }`.
 
 | | Under the body | Wings | Inside |
 | --- | --- | --- | --- |

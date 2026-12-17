@@ -4,7 +4,8 @@ import './fonts.css';
 import { LIVERIES } from './materials';
 import { normalise, type Modular } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
-import { EXTRAS, NAMES, WEAPONS, fits, kgOn, points, type Point, type Slot, SHORT, column, hang } from './points';
+import { EXTRAS, NAMES, SHORT, WEAPONS, fits, hang, kgOn, points, type Slot } from './points';
+import { icon } from './icons';
 import { STORE_KG, type StoreKey } from './parts';
 import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
 import { analyse, type Report, type Tab } from './systems';
@@ -76,18 +77,18 @@ function options(raw: Spec, tab: Tab): string {
     + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, needs(s, 'fins', FINS))
     + grp('Pilot seat', chips('seat', s.seat, [['fwd', 'Forward'], ['mid', 'Middle'], ['aft', 'Aft']]), 'Moves the balance forward or back.');
   if (tab === 'weapons') {
-    // one page: hardpoints across the top, weapons down the side. Each tap where they cross hangs one more, then starts again from none
-    const P = points(s), all = WEAPONS.concat(EXTRAS), want = new Set<string>(), two = s.crew !== 'solo' || s.loc === 'boom', hung = P.some((q) => q.out && s.pts![q.id]);
-    const top = P.map((p) => { const w = kgOn(p, s.pts![p.id]) / p.limit; return `<span class="hd" title="${p.name}, up to ${fmt(p.limit)} kg"><b>${column(p)}</b>${p.limit < 1000 ? `${p.limit} kg` : `${fmt(p.limit / 1000, 1)} t`}<i style="--w:${Math.round(w * 100)}%"></i></span>`; }).join('');
-    const cell = (p: Point, k: StoreKey) => {
-      const most = fits(p, k), l = s.pts![p.id], n = l?.[0] === k ? l[1] : 0; if (!most) return '<span></span>'; const need = n ? [] : storeNeeds(s, k); if (need.length) want.add(`${NAMES[k]}s need ${need[0].say}.`);
-      return `<button data-cell="${p.id}-${k}" data-pt="${p.id}" ${n && n < most ? `data-n="${n + 1}"` : `data-store="${n ? '' : k}"`} aria-pressed="${n > 0}" aria-label="${NAMES[k]}, ${p.name.toLowerCase()}: ${n} of ${most}" class="${need.length ? 'lock' : ''}">${n || ''}</button>`;
+    // the plane stands head-on above with its pylons numbered. Pick one there, then tap what to hang on it
+    const P = points(s); if (!P.some((p) => p.id === sta)) sta = (P.find((p) => s.pts![p.id]) ?? P[0]).id;
+    const p = P.find((q) => q.id === sta)!, l = s.pts![p.id], kg = kgOn(p, l), over = report?.warns.find((w) => w.bad && (w.id === 'launch' || w.id === 'wing')), hung = P.some((q) => q.out && s.pts![q.id]), need = new Set<string>(), two = s.crew !== 'solo' || s.loc === 'boom';
+    const tile = (k: StoreKey) => {
+      const most = fits(p, k), n = l?.[0] === k ? l[1] : 0, lack = n || !most ? [] : storeNeeds(s, k); if (lack.length) need.add(`${NAMES[k]}s need ${lack[0].say}.`);
+      return `<button data-arm="${k}" aria-pressed="${n > 0}" aria-label="${NAMES[k]}${most ? `, ${n} of ${most}` : ', does not fit here'}" ${most ? '' : 'disabled'} class="${lack.length ? 'lock' : ''}">${icon(k, true)}<span>${SHORT[k]}</span><i>${range(most).map((i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</i></button>`;
     };
-    const rows = all.filter((k) => P.some((p) => fits(p, k))).map((k) => `<span class="nm">${SHORT[k]}</span>${P.map((p) => cell(p, k)).join('')}`).join('');
-    const guns = `<span class="nm">Guns</span><div class="gn">${([['none', 'None'], ['mg', 'Twin'], ['cannon', 'Cannon'], ['rotary', 'Rotary']] as const).map(([v, n]) => `<button data-k="gun" data-v="&quot;${v}&quot;" aria-pressed="${s.gun === v}">${n}</button>`).join('')}</div>`;
-    const pack = (t: string, pts: Modular['pts']) => `<button data-k="pts" data-v="${esc(JSON.stringify(pts))}">${t}</button>`;
-    return `<div class="grp"><div class="mx" style="--n:${P.length}"><button class="cl" data-k="pts" data-v="{}">Clear</button>${top}${guns}${rows}</div><p>${[s.stealth && hung ? 'Anything hung on the wings makes you much easier to spot.' : 'Tap again for more. Wings load the same both sides.', ...[...want].slice(0, 2)].join(' ')}</p></div>`
-      + grp('Quick fit', `<div class="ch">${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground attack', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : [['heat', 2], [two ? 'guided' : 'iron', two ? 4 : 6], ['rockets', 2]]))}${pack('Light', hang(s, [['heat', 2]]))}</div>`);
+    const pack = (t: string, pts: Modular['pts']) => `<button data-k="pts" data-v="${esc(JSON.stringify(pts))}">${t}</button>`, G = ['none', 'mg', 'cannon', 'rotary'] as const, gun = { none: 'None', mg: 'Twin', cannon: 'Cannon', rotary: 'Rotary' };
+    return `<div class="grp"><div class="inf"><div><b>${p.name}</b><span>${fmt(kg)} of ${fmt(p.limit)} kg${p.n > 1 ? ' each side' : ''}</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></div><div class="${over ? 'bad' : ''}"><b>${fmt(report?.mass ?? 0, 1)} t</b><span>${over ? over.title : 'total'}</span></div></div>`
+      + `<div class="arm">${WEAPONS.concat(EXTRAS).map(tile).join('')}<button data-arm="" aria-pressed="${!l}"><span>Empty</span></button></div>`
+      + `<div class="fit"><button data-k="gun" data-v="&quot;${G[(G.indexOf(s.gun) + 1) % 4]}&quot;" aria-label="Guns: ${gun[s.gun]}. Tap to change"><small>Guns</small>${gun[s.gun]}</button>${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : [['heat', 2], [two ? 'guided' : 'iron', two ? 4 : 6], ['rockets', 2]]))}${pack('Light', hang(s, [['heat', 2]]))}${pack('Clear', {})}</div>`
+      + `<p>${[s.stealth && hung ? 'Anything hung on the wings makes you much easier to spot.' : '', ...[...need].slice(0, 2)].filter(Boolean).join(' ')}</p></div>`;
   }
   if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The laser turret needs electricity. Jammer pods go on a hardpoint, under Weapons.');
   if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' It sets how far you can see targets: 7, 12 or 20 km. Bigger radars need more electricity.');
@@ -122,6 +123,23 @@ function stats() {
     + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s') + (s.ops === 'runway' ? `<div class="s"><span>Take-off</span><div class="t"><u style="width:${Math.min(100, a.run / 18)}%"></u><i style="width:${Math.min(100, Math.min(a.run, c.run) / 18)}%"></i></div><em>${a.run < 5000 ? fmt(Math.round(a.run / 10) * 10) + ' m' : 'too far'}</em></div>` : row('Launch', a.mass, a.mass, a.launchMax * 1.25, 't', 1))
     + (aero ? '' : row('Spotted from', a.spot, Math.min(a.spot, c.spot), 20, 'km', 1)) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
 }
+/** the hardpoint being loaded */ let sta: Slot | '' = '';
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+/** Hardpoints as they look from the front, left to right. Numbers run from the pilot's left wing, so they count down. */
+const stations = () => (view.ac?.spots ?? []).slice().sort((a, b) => a.at.x - b.at.x);
+function pylons() {
+  const on = state.tab === 'weapons', box = $('sta'); $('app').classList.toggle('page', on); view.look(on ? (small() ? { top: 28, bottom: 84 } : { top: 70, bottom: 160 }) : null); if (!on) { box.innerHTML = ''; return; }
+  const s = normalise(spec() as Modular), P = points(s), S = stations();
+  box.innerHTML = S.map((q, i) => { const p = P.find((r) => r.id === q.id)!, l = s.pts![q.id], no = S.length - i; return `<button data-sta="${q.id}" aria-pressed="${q.id === sta}" aria-label="Pylon ${no}, ${p.name.toLowerCase()}: ${l ? `${l[1]} ${NAMES[l[0]]!.toLowerCase()}` : 'empty'}"><small>${no}</small><span class="n${l?.[1] ?? 0}">${l ? range(l[1]).map(() => icon(l[0])).join('') : ''}</span></button>`; }).join('');
+  lines();
+}
+/** Thin lines from each number up to the pylon it stands for. */
+function lines() {
+  const g = $('pyl'), box = $('sta'); if (state.tab !== 'weapons' || !box.children.length || !box.offsetParent) { g.innerHTML = ''; return; }
+  const o = $('stage').getBoundingClientRect(), S = stations(), at = view.spots(); let a = '', b = '';
+  S.forEach((q, i) => { const r = box.children[i].getBoundingClientRect(), t = at.find((v) => v.id === q.id && v.side === q.side)!, x = (r.left + r.right) / 2 - o.left, y = r.top - o.top, on = q.id === sta, d = `M${t.x.toFixed(1)} ${t.y.toFixed(1)}L${x.toFixed(1)} ${(y - 12).toFixed(1)}V${y.toFixed(1)}`, m = `<path d="${d}"/><circle cx="${t.x.toFixed(1)}" cy="${t.y.toFixed(1)}" r="${on ? 4.5 : 2.5}"/>`; if (on) b += m; else a += m; });
+  g.innerHTML = `<g>${a}</g><g class="on">${b}</g>`;
+}
 const small = () => matchMedia('(max-width:979px)').matches;
 /** Phone only: the strip of view tools. Closes when something else needs the space. */
 function tools(on: boolean) { $('stage').classList.toggle('tools', on); $('bView').setAttribute('aria-expanded', String(on)); }
@@ -140,9 +158,8 @@ function risks() {
 function panel() {
   const p = preset(), tabs = TABS[p.klass];
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
-  $('app').classList.toggle('page', state.tab === 'weapons'); // the loadout grid takes the whole page on a phone
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
-  stats(); $('opts').innerHTML = options(spec(), state.tab); risks();
+  stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
   for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
@@ -209,10 +226,15 @@ async function boot() {
   const w = $('wait'); w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450);
 
   $('zones').onclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab; if (!t) return; if (small()) { $('app').classList.toggle('slim', t === state.tab && !$('app').classList.contains('slim')); $('stats').classList.remove('open'); } state.tab = t; panel(); $(`tab-${t}`).focus(); $('opts').scrollTop = 0; const z = TABZ[t]; view.frameUp(0.9, z ?? 'all'); if (z) view.flash(z); };
+  view.onDraw = lines;
+  $('sta').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sta]'); if (!b) return; const i = [...$('sta').children].indexOf(b); sta = b.dataset.sta as Slot; panel(); ($('sta').children[i] as HTMLElement)?.focus({ preventScroll: true }); view.poke(); };
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.id === 'reset') return;
-    if (b.dataset.pt) { const id = b.dataset.pt as Slot, m = normalise(spec() as Modular), pts = { ...m.pts }, at = $('opts').scrollTop, had = pts[id]; if (b.dataset.n) pts[id] = [had![0], +b.dataset.n]; else if (b.dataset.store) pts[id] = [b.dataset.store as StoreKey, 1]; else delete pts[id]; const q = `[data-cell="${b.dataset.cell}"]`; set('pts', pts); $('opts').scrollTop = at; document.querySelector<HTMLElement>(q)?.focus({ preventScroll: true }); return; }
+    if (b.dataset.arm !== undefined && sta) { // none, one, two, three, and round again
+      const k = b.dataset.arm as StoreKey | '', m = normalise(spec() as Modular), pts = { ...m.pts }, had = pts[sta], p = points(m).find((q) => q.id === sta)!, n = k && had?.[0] === k ? (had[1] + 1) % (fits(p, k) + 1) : 1, top = $('opts').scrollTop;
+      if (k && n) pts[sta] = [k, n]; else delete pts[sta]; set('pts', pts); $('opts').scrollTop = top; document.querySelector<HTMLElement>(`[data-arm="${k}"]`)?.focus({ preventScroll: true }); return;
+    }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
   $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };

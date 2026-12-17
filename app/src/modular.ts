@@ -26,7 +26,7 @@ export interface Modular {
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
-export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null }
+export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[] }
 export interface Moving { node: Node; axis: V3; kind: string; side: number }
 export interface Aircraft extends Extras {
   group: THREE.Group; body: THREE.Group; nodes: Node[]; props: Prop[]; controls: Moving[]; gear: Moving[]; swing: Moving[]; nozzles: Moving[]; bay: Moving[]; flames: Node[];
@@ -448,7 +448,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
 
   // ------------------------------------------------------------ weapons
-  const stores: StoreKey[] = [], rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[] = [], muzzles: V3[] = [], P = points(full); let wingKg = 0, lowest = 0;
+  const stores: StoreKey[] = [], rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[] = [], muzzles: V3[] = [], P = points(full), spots: NonNullable<Extras['spots']> = []; let wingKg = 0, lowest = 0;
   /** where one, two, three or four stores sit under a pylon */ const spread = (n: number): [number, number, number][] => (n === 1 ? [[0, 0, 0]] : n === 2 ? [[0.19, -0.05, 0], [-0.19, -0.05, 0]] : n === 3 ? [[0.23, -0.05, 0], [-0.23, -0.05, 0], [0, -0.2, 0]] : [[0.16, -0.05, 0.75], [-0.16, -0.05, 0.75], [0.16, -0.05, -0.75], [-0.16, -0.05, -0.75]]);
   const put1 = (host: Node, it: StoreKey, at: V3, ex: V3, wing: boolean, k = 1) => { const c = host.child('store', at, 'weapons', ex); c.place(store(it), M(at, [0, 0, 0], k)); rack.push({ key: it, node: c, wing, out: host.name !== 'Weapons bay' }); if (it === 'gunpod') muzzles.push(V(at.x, at.y - 0.23, at.z + 1.8)); };
   if (!aero) {
@@ -471,23 +471,23 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       n.s('primer', box(bw * 2, 0.02, zA - zB, V(0, yb, zm))); for (let i = 0; i < 7; i++) n.s('primerD', box(bw * 2, 0.05, 0.05, V(0, yb - 0.02, lerp(zA, zB, (i + 0.5) / 7)))); for (const x of [0, 0.43, -0.43]) n.s('dark', box(0.045, 0.16, zA - zB, V(x, yb - 0.06, zm)));
       const tooth = (t: number) => 0.14 * (1 - Math.abs(((t * 2) % 1) * 2 - 1));
       for (const sd of [1, -1]) { const h = V(sd * bw, yb, zm), d = n.child('bay door', h, 'weapons'); d.add('paint', grid((u, v, o) => o.set(sd * lerp(bw, 0.0, v), yb - 0.012, lerp(zA + tooth(v * 0.5), zB - tooth(v * 0.5), u)), range(0, 1, 12), range(0, 1, 8), { uv: (_u, _v, p) => [p.z / 4, p.x / 4] })); bay.push({ node: d, axis: V(0, 0, 1), kind: 'bay', side: sd }); }
-      const big = s.pts!.big, small = s.pts!.small;
       for (const sd of [1, -1]) {
+        const L = sd > 0, big = s.pts![L ? 'bigL' : 'bigR'], small = s.pts![L ? 'smallL' : 'smallR']; spots.push({ id: L ? 'bigL' : 'bigR', side: sd, at: V(sd * 0.21, yb - 0.1, zm) }, { id: L ? 'smallL' : 'smallR', side: sd, at: V(sd * 0.56, yb - 0.1, zm + 0.5) });
         if (big) for (let i = 0; i < big[1]; i++) { const c = big[1]; put1(n, big[0], V(sd * (c > 2 && i > 1 ? 0.3 : c > 2 ? 0.14 : 0.21), yb - 0.05, zm + (c === 1 ? 0 : i % 2 ? -1.0 : 0.95)), V(0, -0.8, 0), false, big[0] === 'iron' || big[0] === 'guided' ? 0.82 : 0.76); stores.push(big[0]); }
         if (small) { put1(n, small[0], V(sd * 0.56, yb - 0.04, zm + 0.5), V(sd * 0.3, -0.6, 0), false, 0.7); stores.push(small[0]); }
       }
     }
     const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
     for (const p of P) {
-      const l = s.pts![p.id]; if (!l || !p.out || p.id === 'mid') continue; const [it, n] = l, deep = it === 'tank' ? 0.72 : it === 'iron' || it === 'guided' || it === 'rockets' ? 0.55 : 0.42;
+      if (!p.out || p.id === 'mid') continue; const l = s.pts![p.id], [it, n] = l ?? ['none' as StoreKey, 0], deep = it === 'tank' ? 0.72 : it === 'iron' || it === 'guided' || it === 'rockets' ? 0.55 : 0.42;
       if (p.id === 'belly') { // the twin-fuselage copy turns this one into two
-        const z = -0.55 * k - (F.T.back ?? 0) * 0.5, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); nMid.add('paint', pylon(V(0, y + 0.06, z), 0.2, 1.2));
+        const z = -0.55 * k - (F.T.back ?? 0) * 0.5, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); spots.push({ id: 'belly', side: 0, at: V(0, y - 0.1, z) }); if (!l) continue; nMid.add('paint', pylon(V(0, y + 0.06, z), 0.2, 1.2));
         for (const [dx, dy, dz] of spread(n)) put1(nMid, it, V(dx * 1.15, y - 0.14 + dy, z + 0.1 + dz), V(0, -1.3, 0), false); for (let i = 0; i < n * p.n; i++) stores.push(it); lowest = Math.min(lowest, y - 0.13 - deep - (n === 3 ? 0.2 : 0)); continue;
       }
       for (const sd of [1, -1]) {
-        const w = wings[sd > 0 ? 0 : 1]; wingKg += STORE_KG[it] * n; for (let i = 0; i < n; i++) stores.push(it);
-        if (p.id === 'tip') { const t = w.mid(0.995, 0.4), h = onWing(sd, w.x1); h.s('lgrey', box(0.05, 0.07, 1.9, V(t.x + sd * 0.02, t.y, t.z))); put1(h, it, V(t.x + sd * 0.14, t.y + 0.078, t.z + 0.1), V(sd * 0.7, 0, 0.3), true); lowest = Math.min(lowest, t.y - 0.4); continue; }
-        const x = Math.min(F.bw + rowX[p.id] * F.k * (warb ? 0.9 : 1), lim), h = onWing(sd, x), u = clamp(w.u(x), 0, 0.97), S = w.sec(u), top = w.at(u, 0.42), d = warb ? 0.14 : 0.24, foot = V(top.x, top.y + 0.03 - d, top.z), zz = foot.z + 0.15;
+        const w = wings[sd > 0 ? 0 : 1]; if (l) wingKg += STORE_KG[it] * n; for (let i = 0; i < n; i++) stores.push(it);
+        if (p.id === 'tip') { const t = w.mid(0.995, 0.4); spots.push({ id: 'tip', side: sd, at: V(t.x + sd * 0.14, t.y + 0.05, t.z) }); if (!l) continue; const h = onWing(sd, w.x1); h.s('lgrey', box(0.05, 0.07, 1.9, V(t.x + sd * 0.02, t.y, t.z))); put1(h, it, V(t.x + sd * 0.14, t.y + 0.078, t.z + 0.1), V(sd * 0.7, 0, 0.3), true); lowest = Math.min(lowest, t.y - 0.4); continue; }
+        const x = Math.min(F.bw + rowX[p.id] * F.k * (warb ? 0.9 : 1), lim), u = clamp(w.u(x), 0, 0.97), S = w.sec(u), top = w.at(u, 0.42), d = warb ? 0.14 : 0.24, foot = V(top.x, top.y + 0.03 - d, top.z), zz = foot.z + 0.15; spots.push({ id: p.id, side: sd, at: V(foot.x, foot.y + (l ? 0 : d), zz) }); if (!l) continue; const h = onWing(sd, x);
         h.add('paint', pylon(top.clone().add(V(0, 0.03, 0)), d, Math.min(1.5, S.ch * 0.6))); h.s('lgrey', box(0.07, 0.04, 1.1, V(foot.x, foot.y, zz - 0.05))); if (n > 1) for (const z of n === 4 ? [0.95, 0.55, -0.55, -0.95] : [0.2, -0.35]) h.s('lgrey', box(n === 3 ? 0.44 : 0.36, 0.05, 0.14, V(foot.x, foot.y - 0.03, zz + z)));
         for (const [dx, dy, dz] of spread(n)) put1(h, it, V(foot.x + dx, foot.y - 0.02 + dy, zz + dz), V(0, -1.1, 0.2), true); lowest = Math.min(lowest, foot.y - deep - (n === 3 ? 0.2 : 0));
       }
@@ -613,7 +613,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     for (const p of [...props]) { const t = twins.get(p.spin); if (t) props.push({ spin: t, blades: twins.get(p.blades)!, disc: twins.get(p.disc)!, dir: p.dir > 0 ? -1 : 1 }); }
     for (const r of [...rack]) { const t = twins.get(r.node); if (t) rack.push({ key: r.key, node: t, wing: r.wing, out: r.out }); }
     for (const m of [...muzzles]) { if (Math.abs(m.x) > F.bw + 0.2) m.x += Math.sign(m.x) * X0; else { muzzles.push(V(m.x - X0, m.y, m.z)); m.x += X0; } }
-    smoke.forEach((p) => (p.x += Math.sign(p.x) * X0)); if (tip0) tip0.x += X0; cp.fixed.eye.x += X0;
+    smoke.forEach((p) => (p.x += Math.sign(p.x) * X0)); if (tip0) tip0.x += X0; for (const q of [...spots]) { if (q.side) q.at.x += q.side * X0; else { spots.push({ ...q, side: -1, at: V(q.at.x - X0, q.at.y, q.at.z) }); q.side = 1; q.at.x += X0; } } cp.fixed.eye.x += X0;
     const r = wings[0].sec(clamp(wings[0].u(F.bw))), cw = mk('Centre wing', 'aero', V(0, -0.5, 0)), end = X0 - F.bw * 0.3;
     for (const sd of [1, -1] as const) {
       const q = (x: number, dy = 0, dz = 0): WSta => ({ x, y: r.y + dy, z: r.z + dz, ch: r.ch, th: r.th });
@@ -621,12 +621,12 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       if (s.wing === 'biplane') cw.add('paint', new Wing([q(0, 1.5, 0.42), q(X0 + 0.02, 1.5, 0.42)], sd, { round: 0, camber: pf.camber }).slab(0, 1, 0, 1));
       if (stab) { const t = stab as { y: number; z: number; ch: number; th: number }; controlWing(cw, new Wing([{ x: 0, ...t }, { x: X0 - 0.04, ...t }], sd, { round: 0 }), [{ u0: 0.06, u1: 0.8, c: 0.62, name: 'elevator' }], controls); }
     }
-    const mid = full.pts!.mid; if (mid) { const z = r.z - r.ch * 0.42, y = r.y - r.th * 0.5; cw.add('paint', pylon(V(0, y + 0.05, z), 0.24, Math.min(1.5, r.ch * 0.6))); for (const [dx, dy, dz] of spread(mid[1])) put1(cw, mid[0], V(dx * 1.15, y - 0.2 + dy, z + 0.1 + dz), V(0, -1.2, 0), false); for (let q = 0; q < mid[1]; q++) stores.push(mid[0]); }
+    const mid = full.pts!.mid, z = r.z - r.ch * 0.42, y = r.y - r.th * 0.5; if (!aero) spots.push({ id: 'mid', side: 0, at: V(0, y - 0.1, z) }); if (mid) { cw.add('paint', pylon(V(0, y + 0.05, z), 0.24, Math.min(1.5, r.ch * 0.6))); for (const [dx, dy, dz] of spread(mid[1])) put1(cw, mid[0], V(dx * 1.15, y - 0.2 + dy, z + 0.1 + dz), V(0, -1.2, 0), false); for (let q = 0; q < mid[1]; q++) stores.push(mid[0]); }
   }
 
   // ------------------------------------------------------------ assemble
   const paint = kit.paint(lv, F.zN + (noseIn ? 1.1 * k : 0), F.zT, F.bw, s.livery === 'sunburst');
-  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped: 0, stores, wingKg, rack, muzzles, headroom: cp.fixed.room, swivel, lift, fold, hook: hookM, probe: probeM, eye: cp.fixed.eye, tip: tip0 });
+  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped: 0, stores, wingKg, rack, muzzles, headroom: cp.fixed.room, swivel, lift, fold, hook: hookM, probe: probeM, eye: cp.fixed.eye, tip: tip0, spots });
 }
 
 /** Extent of the hard airframe, ignoring flames and prop discs. */

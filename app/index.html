@@ -66,6 +66,8 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
     <div id="right"><nav id="classes" class="classes" aria-label="Plane class"></nav><button id="bFly">Fly it</button></div>
   </div>
   <div id="note" role="status" hidden><span id="noteText"></span><button id="undo">Undo</button></div>
+  <svg id="pyl" aria-hidden="true"></svg>
+  <div id="sta" role="group" aria-label="Pylons, seen from the front"></div>
   <button id="bView" aria-expanded="false" aria-controls="view">View</button>
   <button id="bReset" class="rs">Reset</button>
   <div id="view">
@@ -180,11 +182,15 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 .lad button[aria-pressed=true]{background:var(--hot);color:var(--hotink)}
 .lad .bar{width:calc(var(--w)*1.15px);height:8px;border-radius:2px;background:currentColor;opacity:.55;margin-right:8px}
 .sw{display:flex;gap:4px}.sw i{width:15px;height:24px;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
-.mx{--rh:clamp(34px,(100dvh - 232px)/12 - 2px,46px);display:grid;grid-template-rows:39px;grid-template-columns:78px repeat(var(--n),minmax(0,1fr));grid-auto-rows:var(--rh);gap:2px 3px;align-items:stretch}.mx .nm{align-self:center;font-size:14.5px;font-weight:500;white-space:nowrap}
-.mx .hd{position:relative;display:block;padding-bottom:6px;text-align:center;font-size:13px;line-height:1.2;color:var(--dim);white-space:nowrap}.mx .hd b{display:block;color:var(--ink);font-weight:600}.mx .hd i{position:absolute;left:2px;right:2px;bottom:1px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--hot) var(--w),rgba(245,241,228,.2) 0)}
-.mx .hd,.mx .cl{position:sticky;top:0;z-index:1;background:var(--panel)}.mx button{min-height:0;min-width:0;padding:0;border-radius:6px;background:var(--raise);font-size:18px;font-weight:700;outline-offset:-3px}.mx .cl{margin:0 6px 6px 0;font-size:14px;font-weight:600;background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--line)}
-.mx [aria-pressed=true]{background:var(--hot);color:var(--hotink)}.mx .lock::before{content:"";display:inline-block;width:11px;height:14px;background:currentColor;opacity:.5;-webkit-mask:var(--lk) center/contain no-repeat;mask:var(--lk) center/contain no-repeat}.mx .gn{grid-column:2/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:3px}.mx .gn button{font-size:14.5px;font-weight:600}
-@media (min-width:980px) and (pointer:fine){.mx{--rh:28px}.mx button{font-size:16px}}
+#sta,#pyl{display:none}#app.page #sta{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);width:min(100% - 12px,660px);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px}
+#app.page #pyl{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}#pyl path{fill:none;stroke:var(--ink);stroke-width:1.5;opacity:.75}#pyl circle{fill:var(--ink)}#pyl .on path{stroke:var(--hot);stroke-width:2.5;opacity:1}#pyl .on circle{fill:var(--hot)}#pyl{filter:drop-shadow(0 0 1px rgba(8,24,24,.9))}
+#app.picking #sta,#app.picking #pyl{display:none!important}#app.page #note{bottom:150px}
+#sta button{--ac:#f4c542;min-width:0;min-height:0;height:64px;padding:2px 0 5px;display:grid;grid-template-rows:17px 1fr;justify-items:center;background:var(--panel);border-radius:6px;overflow:hidden}#sta small{font-size:13px;line-height:17px;font-weight:600;color:var(--dim)}#sta span{display:flex;justify-content:center;gap:1px;min-width:0;height:40px}#sta svg{height:40px;width:14px;flex:0 1 auto;min-width:0;fill:currentColor}#sta .n0{width:8px;height:8px;align-self:center;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--dim);opacity:.6}#sta .n3 svg,#sta .n4 svg{height:33px;width:11px;margin:0 -1px}
+#sta [aria-pressed=true]{background:var(--ink);color:var(--deep);--ac:#d9480f}#sta [aria-pressed=true] small{color:var(--deep)}
+.inf{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}.inf>div{position:relative;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;padding-bottom:7px}.inf>div:first-child{flex:1}.inf b{font-size:16px;font-weight:700}.inf span{font-size:14px;color:var(--dim)}.inf i{position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--hot) var(--w),rgba(245,241,228,.2) 0)}.inf .bad b,.inf .bad span{color:#ff9d8a}
+.arm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.arm button{--ac:#f4c542;position:relative;min-width:0;min-height:0;height:48px;padding:5px 2px 3px;display:grid;grid-template-rows:15px 1fr;justify-items:center;align-items:center;border-radius:6px;background:var(--raise);font-size:14px;font-weight:500;line-height:1.1;outline-offset:-3px}.arm svg{width:40px;height:14px;fill:currentColor;margin-right:14px}.arm span{grid-row:2;white-space:nowrap}.arm [data-arm=""] span{grid-row:1/3}
+.arm i{position:absolute;right:6px;top:6px;display:flex;flex-wrap:wrap;gap:2px;width:14px;justify-content:flex-end}.arm u{width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px currentColor;opacity:.75}.arm u.on{background:currentColor;opacity:1}.arm [aria-pressed=true]{--ac:#fff3d6;background:var(--hot);color:var(--hotink);font-weight:700}.arm button:disabled{opacity:.28}.arm .lock{background:none}
+.fit{display:flex;gap:4px;margin-top:6px}.fit button{flex:1 1 auto;min-width:0;min-height:0;height:40px;padding:0 6px;border-radius:6px;background:none;box-shadow:inset 0 0 0 1.5px var(--line);font-size:14px;font-weight:600;white-space:nowrap}.fit button:first-child{background:var(--raise);box-shadow:none}.fit small{font-size:13px;font-weight:500;color:var(--dim);margin-right:5px}.fit~p:empty{display:none}
 .lim .t{position:relative;height:10px;border-radius:2px;background:var(--line)}.lim .t i{position:absolute;inset:0 auto 0 0;border-radius:2px;background:var(--ink)}.lim .t s{position:absolute;left:80%;top:-3px;bottom:-3px;width:2px;background:var(--ink)}.lim.warn .t i{background:#f4c542}.lim.bad .t i{background:#ff4b33}
 .paint{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .paint button{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:9px 11px;border-radius:6px;background:var(--raise);font-weight:600;text-align:left}
@@ -225,13 +231,14 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
  #view>*{flex:none;box-shadow:none}#view button{padding:0 12px}#view label{padding:0 12px;gap:9px}#view input{width:92px}
  #left{position:static}#risks{top:auto;left:auto;right:0;bottom:0;width:min(290px,calc(100vw - 110px));justify-items:end;max-height:calc(100% - 58px)}#risks:not(:has([aria-expanded=true])){width:min(290px,calc(100vw - 190px))}
  #zones{flex-wrap:nowrap;overflow-x:auto;padding:5px 10px;scrollbar-width:none}#zones button{flex:none}
- #app.page:not(.slim) #panel{max-height:calc(100dvh - 68px)}#app.page:not(.slim) #bView,#app.page:not(.slim) #bReset,#app.page:not(.slim) #risks,#app.page:not(.slim) #view{display:none!important}#app.page #opts{padding-top:0}#app.page #opts .grp:first-child{padding-top:4px}
+ #app.page #sta{bottom:6px}#app.page:not(.slim) #panel{max-height:calc(100dvh - 200px)}#app.page #bView,#app.page #bReset,#app.page #risks,#app.page #view{display:none!important}#app.page #note{bottom:78px}#app.page #opts{padding-top:7px}
  #opts{padding:9px 14px 16px;gap:16px}#app.slim #opts{display:none}
  #stats{padding:6px 12px 8px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;box-shadow:0 -8px 20px rgba(4,18,18,.3)}
  #stats .gs{order:-2;margin:0;gap:12px}#stats .g{font-size:14px;gap:3px 4px}#stats .g span{white-space:nowrap}#more{order:-1;display:block;padding:0 12px;border-radius:6px;background:var(--raise);font-weight:600}
  #stats .w,#stats .s,#stats small{grid-column:1/-1}#stats:not(.open) .w,#stats:not(.open) .s,#stats:not(.open) small{display:none}#app:has(#stats.open) #opts{display:none}
- #stage.tools #note{bottom:116px}#note{left:10px;bottom:64px;max-width:calc(100% - 20px);font-size:15px}
+ #stage.tools #note{bottom:116px}#app:not(.page) #note{bottom:64px}#note{left:10px;max-width:calc(100% - 20px);font-size:15px}
 }
+@media (max-width:979px) and (max-height:480px) and (orientation:landscape){#app.page:not(.slim):not(.picking){grid-template:minmax(0,1fr)/minmax(0,1fr) 376px}#app.page:not(.slim):not(.picking) #panel{grid-area:1/2;height:100dvh;max-height:100dvh}}
 </style>
 <aside id="panel" aria-label="Upgrades">
   <div id="zones" role="tablist" aria-label="Upgrade zones"></div>

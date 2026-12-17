@@ -12,6 +12,8 @@ import type { Zone } from './parts';
 
 export const build = (s: Spec, kit: Kit): Aircraft => (s.kind === 'delivery' ? buildDelivery(s, kit) : buildModular(s, kit));
 
+type Lens = [fov: number, x: number, y: number];
+
 export class Viewer {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(28, 1, 0.1, 2000); ctl: OrbitControls; kit: Kit; world: World;
   ac: Aircraft | null = null; spec: Spec | null = null;
@@ -20,7 +22,10 @@ export class Viewer {
   want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false, fold: false, hover: false };
   private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0 };
   /** the person has turned the view themselves, so leave it alone */ private moved = false; private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
-  private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
+  private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; lens: [Lens, Lens]; t: number } | null = null;
+  /** field of view, and how far the picture is shifted, px */ private lens: Lens = [28, 0, 0]; private size = [1, 1]; private zone: Zone | 'all' | 'front' = 'all';
+  /** Loadout page: look at the plane head-on, between these margins in px */ front: { top: number; bottom: number } | null = null;
+  /** after each picture */ onDraw: () => void = () => {};
   private smoke: THREE.Points | null = null; private smokeU = { uT: { value: 0 }, uA: { value: 0 }, uS: { value: 1 } };
   onPick: (z: Zone) => void = () => {};
   /** Set while flying: takes over drawing from the hangar. */ takeover: ((dt: number) => void) | null = null;
@@ -35,7 +40,7 @@ export class Viewer {
     this.kit = new Kit(mobile, Math.min(8, r.capabilities.getMaxAnisotropy()));
     this.world = new World(this.scene, r, this.kit, mobile);
     this.ctl = new OrbitControls(this.cam, r.domElement);
-    Object.assign(this.ctl, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.75, minDistance: 2.5, maxDistance: 34, maxPolarAngle: 1.535, enablePan: true, panSpeed: 0.6 });
+    Object.assign(this.ctl, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.75, minDistance: 2.5, maxDistance: 60, maxPolarAngle: 1.535, enablePan: true, panSpeed: 0.6 });
     this.ctl.addEventListener('change', () => this.poke());
     this.ctl.addEventListener('start', () => { this.shot = null; this.moved = true; });
     const ray = new THREE.Raycaster(); let dn = [0, 0];
@@ -54,8 +59,15 @@ export class Viewer {
   start() { const f = (t: number) => { requestAnimationFrame(f); this.frame(t); }; requestAnimationFrame(f); }
   private resize(h: HTMLElement) {
     const w = h.clientWidth, d = h.clientHeight; if (!w || !d) return;
-    this.renderer.setSize(w, d, true); this.cam.aspect = w / d; if (w > 700) this.cam.setViewOffset(w, d, -0.07 * w, 0, w, d); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); /* leaves room for the risk list */ if (this.ac && !this.moved && !this.takeover) this.frameUp(0); this.poke(3);
+    this.renderer.setSize(w, d, true); this.size = [w, d]; this.optics();
+    if (this.ac && !this.moved && !this.takeover) this.frameUp(this.shot ? 0.9 : 0, this.zone); this.poke(3);
   }
+
+  private optics() { const [w, d] = this.size, [fov, x, y] = this.lens; this.cam.fov = fov; this.cam.aspect = w / d; this.cam.setViewOffset(w, d, x, y, w, d); this.cam.updateProjectionMatrix(); }
+  /** Swings to the head-on loadout view, or back. */
+  look(front: Viewer['front']) { const was = !!this.front; this.front = front; if (!!front === was) return; this.moved = false; this.frameUp(0.9); }
+  /** Where each hardpoint is in the picture, px. */
+  spots() { const [w, d] = this.size, v = V(); return (this.ac?.spots ?? []).map((q) => { v.copy(q.at).applyMatrix4(this.ac!.body.matrixWorld).project(this.cam); return { id: q.id, side: q.side, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * d }; }); }
 
   show(spec: Spec, reframe: boolean) {
     const old = this.ac;
@@ -81,16 +93,24 @@ export class Viewer {
   }
 
   /** Camera presets per zone. Angles are measured from the nose, positive to the plane's left. */
-  frameUp(dur = 0.9, zone: Zone | 'all' = 'all') {
-    if (!this.ac) return;
+  frameUp(dur = 0.9, zone: Zone | 'all' | 'front' = 'all') {
+    if (!this.ac) return; if (this.front) zone = 'front'; else if (zone === 'front') zone = 'all'; this.zone = zone; const [w, d] = this.size;
+    if (zone === 'front') { // a long lens keeps the far pylons from looking smaller
+      const { span, height } = this.ac.size, { top, bottom } = this.front!, room = Math.max(60, d - top - bottom), scale = Math.min((w - 26) / span, room / (height + 0.3)), fov = 16, dist = d / scale / 2 / Math.tan((fov * Math.PI) / 360), ty = height / 2, e = 0.035;
+      return this.goto(dur, V(0, ty + Math.sin(e) * dist, Math.cos(e) * dist), V(0, ty, 0), [fov, 0, d / 2 - top - room / 2]);
+    }
+    const base = 28;
     const { len, span, height } = this.ac.size, zoneView: Record<string, [number, number, number, number]> = { // azimuth, elevation, closeness, fore/aft focus
       all: [38, 8, 1, 0], engine: [this.ac.props.length && this.ac.flames.length === 0 ? 32 : 152, 12, 0.78, 0], aero: [46, 30, 1.0, 0], weapons: [40, -2, 0.86, 0], defence: [128, 16, 0.86, -0.04], radar: [28, 8, 0.62, 0.22], special: [52, 18, 0.66, 0.12], show: [140, 18, 0.95, 0], cargo: [72, 8, 0.85, 0], gear: [44, 2, 0.8, 0], body: [38, 11, 1, 0] };
-    const [az, el, k0, fz] = zoneView[zone] ?? zoneView.all, k = k0 * (1 + 0.34 * this.now.explode), A = (az * Math.PI) / 180, E = (el * Math.PI) / 180, fov = (this.cam.fov * Math.PI) / 360;
+    const [az, el, k0, fz] = zoneView[zone] ?? zoneView.all, k = k0 * (1 + 0.34 * this.now.explode), A = (az * Math.PI) / 180, E = (el * Math.PI) / 180, fov = (base * Math.PI) / 360;
     const proj = Math.abs(Math.sin(A)) * len + Math.abs(Math.cos(A)) * span, dist = Math.max((proj * 0.5) / Math.tan(fov) / this.cam.aspect, (height * 1.5 + len * Math.sin(Math.abs(E)) * 0.4) / 2 / Math.tan(fov)) * 0.9 * k + Math.min(len, span) * 0.17 * k;
     const ty = height * 0.42, tgt = V(0, ty, fz * len), pos = V(Math.sin(A) * Math.cos(E), Math.sin(E), Math.cos(A) * Math.cos(E)).multiplyScalar(dist).add(tgt);
     pos.y = Math.max(0.55, pos.y);
-    if (dur <= 0 || this.reduced) { this.cam.position.copy(pos); this.ctl.target.copy(tgt); this.ctl.update(); this.poke(); return; }
-    this.shot = { from: [this.cam.position.clone(), this.ctl.target.clone()], to: [pos, tgt], t: 0 };
+    this.goto(dur, pos, tgt, [base, w > 700 ? -0.07 * w : 0, 0]); // a wide picture leaves room for the risk list
+  }
+  private goto(dur: number, pos: THREE.Vector3, tgt: THREE.Vector3, lens: Lens) {
+    if (dur <= 0 || this.reduced) { this.shot = null; this.lens = lens; this.optics(); this.cam.position.copy(pos); this.ctl.target.copy(tgt); this.ctl.update(); this.poke(); return; }
+    this.shot = { from: [this.cam.position.clone(), this.ctl.target.clone()], to: [pos, tgt], lens: [[...this.lens], lens], t: 0 };
   }
   /** Ghosts the skin so the engine, radar and tanks show through. */
   xray(on: boolean) { this.want.xray = on; this.skin(); this.poke(3); }
@@ -126,12 +146,12 @@ export class Viewer {
     if (this.takeover) { this.takeover(dt); return; }
     if (!this.ac) return;
     const moving = dt > 0 ? this.pose(dt) : false;
-    if (this.shot) { const s = this.shot; s.t = Math.min(1, s.t + dt / 0.9); const k = smooth(0, 1, s.t); const a = new THREE.Spherical().setFromVector3(s.from[0].clone().sub(s.from[1])), b = new THREE.Spherical().setFromVector3(s.to[0].clone().sub(s.to[1])); if (b.theta - a.theta > Math.PI) b.theta -= Math.PI * 2; if (b.theta - a.theta < -Math.PI) b.theta += Math.PI * 2; this.ctl.target.lerpVectors(s.from[1], s.to[1], k); this.cam.position.setFromSpherical(new THREE.Spherical(lerp(a.radius, b.radius, k), lerp(a.phi, b.phi, k), lerp(a.theta, b.theta, k))).add(this.ctl.target); if (s.t >= 1) this.shot = null; this.poke(); }
+    if (this.shot) { const s = this.shot; s.t = Math.min(1, s.t + dt / 0.9); const k = smooth(0, 1, s.t); const a = new THREE.Spherical().setFromVector3(s.from[0].clone().sub(s.from[1])), b = new THREE.Spherical().setFromVector3(s.to[0].clone().sub(s.to[1])); if (b.theta - a.theta > Math.PI) b.theta -= Math.PI * 2; if (b.theta - a.theta < -Math.PI) b.theta += Math.PI * 2; this.ctl.target.lerpVectors(s.from[1], s.to[1], k); this.cam.position.setFromSpherical(new THREE.Spherical(lerp(a.radius, b.radius, k), lerp(a.phi, b.phi, k), lerp(a.theta, b.theta, k))).add(this.ctl.target); this.lens = s.lens[0].map((q, i) => (i ? lerp(q, s.lens[1][i], k) : (360 / Math.PI) * Math.atan(1 / lerp(1 / Math.tan((q * Math.PI) / 360), 1 / Math.tan((s.lens[1][0] * Math.PI) / 360), k)))) as Lens; this.optics(); if (s.t >= 1) this.shot = null; this.poke(); }
     if (this.hi.t > 0) { this.hi.t -= dt * 1.5; this.highlight(); this.poke(); }
     this.ctl.update();
     if (moving) this.poke();
     this.world.cutaway(this.cam.position);
-    if (this.dirty > 0) { this.dirty--; this.renderer.render(this.scene, this.cam); }
+    if (this.dirty > 0) { this.dirty--; this.renderer.render(this.scene, this.cam); this.onDraw(); }
   }
 
   /** Draws a preset into a small 2D canvas using the main renderer. */
