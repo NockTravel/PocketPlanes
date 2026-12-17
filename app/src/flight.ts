@@ -388,7 +388,7 @@ export class Flight {
     this.moteP.forEach((p, i) => { for (const [k, r] of [['x', 70], ['y', 45], ['z', 110]] as const) { const q = p[k] - c[k]; if (q > r || q < -r) p[k] = c[k] + ((((q + r) % (2 * r)) + 2 * r) % (2 * r)) - r; } a.setXYZ(i * 2, p.x, p.y, p.z); a.setXYZ(i * 2 + 1, p.x - e.x, p.y - e.y, p.z - e.z); }); a.needsUpdate = true;
   }
   draw(w: number, h: number) {
-    const a = w / h; if (Math.abs(a - this.cam.aspect) > 1e-4 || !this.framed) { this.framed = true; this.cam.aspect = a; const x = this.inside ? 0 : a < 1 ? w * 0.07 : 0; this.cam.setViewOffset(w, h, x, h * (a < 1 ? (this.inside ? 0.1 : 0.085) : 0.03), w, h); this.cab?.fit(this.cam, w, h); } // lift the plane clear of the thumbs
+    const a = w / h; if (Math.abs(a - this.cam.aspect) > 1e-4 || !this.framed) { this.framed = true; this.cam.aspect = a; const x = this.inside ? 0 : a < 1 ? w * 0.045 : 0; this.cam.setViewOffset(w, h, x, h * (a < 1 ? (this.inside ? 0.1 : 0.07) : 0.03), w, h); this.cab?.fit(this.cam, w, h); } // lift the plane clear of the thumbs
      this.r.shadowMap.needsUpdate = !this.mobile; this.r.render(this.scene, this.cam); if (this.inside && !this.lost) this.cab?.draw(this.r);
   }
   /** Screen position of a world point, or null behind the camera. */

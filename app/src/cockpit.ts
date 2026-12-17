@@ -35,7 +35,7 @@ export class Cockpit {
     // throttle: slide from wherever it is, so the thumb never makes it jump
     let t: { id: number; y: number; v: number } | null = null;
     thr.addEventListener('pointerdown', (e) => { e.preventDefault(); t = { id: e.pointerId, y: e.clientY, v: this.f.input.throttle }; try { thr.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } }, s);
-    thr.addEventListener('pointermove', (e) => { if (t && this.rebase) { t.y = e.clientY; t.v = this.f.input.throttle; this.rebase = false; } if (t && e.pointerId === t.id) this.f.input.throttle = clamp(t.v + (t.y - e.clientY) / (thr.clientHeight - 48)); }, s);
+    thr.addEventListener('pointermove', (e) => { if (t && this.rebase) { t.y = e.clientY; t.v = this.f.input.throttle; this.rebase = false; } if (t && e.pointerId === t.id) this.f.input.throttle = clamp(t.v + (t.y - e.clientY) / (thr.clientHeight - 40)); }, s);
     const tu = () => { t = null; }; thr.addEventListener('pointerup', tu, s); thr.addEventListener('pointercancel', tu, s);
     thr.addEventListener('keydown', (e) => { const d = { ArrowUp: 0.05, ArrowDown: -0.05 }[e.key]; if (d) { this.f.input.throttle = clamp(this.f.input.throttle + d); e.preventDefault(); e.stopPropagation(); } }, s);
     const gun = $('gun'), on = (v: boolean) => (e: Event) => { e.preventDefault(); this.f.gunOn = v; gun.classList.toggle('on', v); };

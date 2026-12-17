@@ -119,6 +119,10 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 | Wheels | Gear up, Gear down | G |
 | Pause, invert the stick, leave | Top right | Esc |
 
+### Phone layout
+
+The right thumb gets a slim throttle and a small stack of buttons. Turn the phone on its side and the layout switches by itself: fire buttons run along the bottom right, switches move to the top corner, and the hangar puts its options down the right side. It is all CSS in `app/index.html`, picked by orientation and height.
+
 ### Dropping bombs
 
 - **Iron bombs, on your own:** the yellow mark shows where they would land. Press the button yourself.
