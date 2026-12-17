@@ -40,9 +40,21 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Radar missiles | A radar |
 | Long-range missiles | Flat-plate radar or better |
 | Laser bombs | Second seat, flight computer, twin fuselage or a targeting pod |
-| Vertical take-off | One jet, or two side by side, inside the tail, forward seat, no dorsal intake. Not a ramjet |
+| Vertical take-off | One jet, or two side by side, inside the tail, forward seat, no dorsal or shoulder intakes. Not a ramjet |
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
+
+### Intakes
+
+Only matter with a jet inside the tail.
+
+| | Ducts | Air | Radar | Catch |
+| --- | --- | --- | --- | --- |
+| Nose | 1 | 0.98 | Worst | |
+| Chin | 1 | 1.12 | Poor | |
+| Cheeks | 2 | 1.45 | Fair | Heavier, 10% less fuel |
+| Dorsal | 1 | 0.98 | Best | Loses up to 45% of thrust in a hard pull |
+| Shoulders | 2 | 1.4 | Best | Heavier, 10% less fuel, loses up to 25% in a hard pull |
 
 ### Hardpoints (`app/src/points.ts`)
 

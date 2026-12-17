@@ -9,7 +9,7 @@ import { icon } from './icons';
 import { STORE_KG, type StoreKey } from './parts';
 import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
 import { analyse, type Report, type Tab } from './systems';
-import { BODIES, ENGINES, FINS, FLEET, INTAKES, WINGS, deliveryStats, type Klass, type Spec } from './specs';
+import { BODIES, ENGINES, FINS, FLEET, INTAKES, INTAKE_NOTE, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
 import { Sim, craftFrom, craftFromDelivery } from './sim';
@@ -68,9 +68,9 @@ function options(raw: Spec, tab: Tab): string {
   if (tab === 'engine') {
     const e = ENGINES.find((q) => q.id === s.engine)!, kn = [14, 38, 46, 70, 84, 100];
     return grp('Engine', `<div class="lad">${ENGINES.map((q, i) => { const l = q.id !== s.engine && lockText(s, 'engine', q.id); return `<button data-k="engine" data-v="&quot;${q.id}&quot;" aria-pressed="${q.id === s.engine}" ${l ? `class="lock" title="Needs ${l}"` : ''}>${q.name}<span class="bar" style="--w:${kn[i]}"></span></button>`; }).join('')}</div>`, needs(s, 'engine', [['vector', 'Vectoring']]))
-      + grp('Stage', chips('stage', s.stage, MK), e.stages[s.stage - 1]) + grp('How many', `<div class="ch"><button data-k="twin" data-v="false" aria-pressed="${!isTwin(s)}">One</button><button data-k="twin" data-v="true" aria-pressed="${isTwin(s)}">Two</button></div>`, isTwin(s) ? 'More thrust and a spare if one is hit, but heavier, thirstier and easier to see.' : '')
+      + grp('Stage', chips('stage', s.stage, MK), !jet && s.body === 3 ? ['Turboprop, five swept blades', 'Bigger turboprop, seven swept blades', 'Contra-rotating turboprop'][s.stage - 1] : e.stages[s.stage - 1]) + grp('How many', `<div class="ch"><button data-k="twin" data-v="false" aria-pressed="${!isTwin(s)}">One</button><button data-k="twin" data-v="true" aria-pressed="${isTwin(s)}">Two</button></div>`, isTwin(s) ? 'More thrust and a spare if one is hit, but heavier, thirstier and easier to see.' : '')
       + grp('Layout', chips('loc', s.loc, layouts(s)), LAYOUT[s.loc] ?? '')
-      + grp('Intake position', pick1(inside ? s : { ...s, intake: '' as never }, 'intake', INTAKES), inside ? '' : 'Intakes only matter with a jet inside the tail. Picking one fits that too.');
+      + grp('Intake position', pick1(inside ? s : { ...s, intake: '' as never }, 'intake', INTAKES), inside ? INTAKE_NOTE[s.intake] : 'Intakes only matter with a jet inside the tail. Picking one fits that too.');
   }
   if (tab === 'aero') return grp('Body', chips('body', s.body, BODIES.map(([v, n]) => [v, n])), BODIES[s.body - 1][2] + ' Every engine, wing and weapon fits every body.')
     + grp('Wings', chips('wing', s.wing, WINGS)) + (s.wing === 'swing' ? grp('Wing sweep', `<input id="sweep" type="range" min="0" max="1" step="0.01" value="${s.sweep}" aria-label="Wing sweep" style="width:100%">`, 'Forward turns tighter. Back goes faster. In flight they move by themselves: back as you speed up, forward when you pull hard.') : '')
