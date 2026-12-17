@@ -8,7 +8,7 @@ type Bucket = 'paint' | 'solid' | 'glass' | 'decal' | 'flame' | 'disc';
 
 export class Pre {
   /** cockpits only: clear air above the tallest helmet, metres */
-  room = 0;
+  room = 0; /** where the pilot looks from */ eye = V();
   items: [Bucket, Geo][] = [];
   add(b: Bucket, ...g: Geo[]) { g.forEach((x) => this.items.push([b, x])); return this; }
   s(k: PalKey, ...g: Geo[]) { g.forEach((x) => this.items.push(['solid', solid(x, k)])); return this; }
@@ -170,7 +170,28 @@ function flameCone(z: number, r: number, len: number, sx = 1, sy = 1): Pre {
 const glowDisc = (z: number, r: number, sx = 1, sy = 1) => new Pre().add('flame', grid((u, a, o) => o.set(Math.cos(a) * r * u * sx, Math.sin(a) * r * u * sy, z), [0.02, 0.5, 1], range(0, Math.PI * 2, 20), { uv: (u) => [0.15 + u * 0.35, 0] }));
 
 /** Exhaust for a jet of interface radius R, mounted at z = 0 and running aft. */
-export function nozzle(kind: JetKind, stage: 1 | 2 | 3, R: number): Nozzle {
+/** Splits a part at z: what stays with the engine, and what swings. */
+function cutZ(p: Pre, z: number): { fore: Pre; aft: Pre } {
+  const fore = new Pre(), aft = new Pre();
+  for (const [b, g] of p.items) {
+    const P = g.attributes.position, I = g.index!.array, sets: number[][] = [[], []];
+    for (let i = 0; i < I.length; i += 3) sets[(P.getZ(I[i]) + P.getZ(I[i + 1]) + P.getZ(I[i + 2])) / 3 > z ? 0 : 1].push(I[i], I[i + 1], I[i + 2]);
+    sets.forEach((idx, k) => {
+      if (!idx.length) return; const map = new Map<number, number>(), keep: number[] = [], out = new THREE.BufferGeometry(), ni = idx.map((v) => { let n = map.get(v); if (n === undefined) { n = keep.length; map.set(v, n); keep.push(v); } return n; });
+      for (const name of Object.keys(g.attributes)) { const a = g.attributes[name] as THREE.BufferAttribute, n = a.itemSize, arr = new (a.array.constructor as Float32ArrayConstructor)(keep.length * n); keep.forEach((v, i) => { for (let c = 0; c < n; c++) arr[i * n + c] = a.array[v * n + c]; }); out.setAttribute(name, new THREE.BufferAttribute(arr, n, a.normalized)); }
+      out.setIndex(ni); (k ? aft : fore).items.push([b, out as Geo]);
+    });
+  }
+  return { fore, aft };
+}
+/** Nozzle with its hot core kept still: only the part behind the hinge swings, round a ball that fills the gap. */
+export function nozzle(kind: JetKind, stage: 1 | 2 | 3, R: number): Nozzle & { core: Pre } {
+  const n = wholeNozzle(kind, stage, R), { fore, aft } = cutZ(n.pre, -0.03);
+  aft.s('burnt', revolve(range(0.25, 1.75, 9).map((a) => [HINGE + R * 0.93 * Math.cos(a), R * 0.93 * Math.sin(a)] as [number, number]), 32));
+  return { ...n, pre: aft, core: fore };
+}
+/** where nozzles swing from, behind the end of the body */ export const HINGE = -0.1;
+function wholeNozzle(kind: JetKind, stage: 1 | 2 | 3, R: number): Nozzle {
   const p = new Pre(), f = new Pre();
   const inner = (z: number, r: number, deep = 1.3, r2 = R * 0.84) => p.fade('burnt', 'black', z, deep * 0.6, revolve([[z, r], [0.15, r2], [deep, r2]], 32));
   const turbine = (z: number, r: number) => { p.place(fanFace(r, 30, 'burnt', 0.45), M(V(0, 0, z), [Math.PI, 0, 0])); };
@@ -293,7 +314,7 @@ export function pod(kind: JetKind, stage: 1 | 2 | 3): { pre: Pre; flame: Pre; R:
   p.fade('black', 'duct', z0 - 0.9, z0, revolve([[z0 - 1, R * 0.82], [z0 - 0.01, R * 0.76], [z0 + 0.015, R * 0.785], [z0, R * 0.8]], 36, 0, 6.2832, 2));
   if (kind === 'turbojet') p.place(fanFace(R * 0.8, 20, 'alu', 0.36), M(V(0, 0, z0 - 0.45)));
   else { p.s('hole', cap(range(0, 1, 24).slice(0, 24).map((t) => V(Math.cos(t * 6.2832) * R * 0.82, Math.sin(t * 6.2832) * R * 0.82, z0 - 0.95)), V(0, 0, 1))); p.s('dark', revolve([[z0 + (kind === 'ramjet' ? 0.55 : 0.28), 0], [z0 - 0.1, R * 0.4], [z0 - 0.7, R * 0.44]], 24, 0, 6.2832, 1.2)); }
-  const nz = nozzle(kind, stage, R);
+  const nz = wholeNozzle(kind, stage, R);
   p.place(nz.pre, M(V(0, 0, -z0))); f.place(nz.flame, M(V(0, 0, -z0)));
   return { pre: p, flame: f, R: R * 1.14, len };
 }
@@ -305,9 +326,9 @@ const cross = (z: number, r0: number, span: number, c0: number, c1: number, swee
 const ogive = (z0: number, r: number, l: number, n = 8, blunt = 0.12): [number, number][] => range(0, 1, n).map((t) => [z0 - t * l, r * (blunt * Math.sqrt(t) + (1 - blunt) * (1 - (1 - t) ** 2))]);
 const hang = (p: Pre, r: number) => new Pre().place(p, M(V(0, -r, 0)));
 
-export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'radarpod' | 'smoke';
-export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, radarpod: 110, smoke: 45 };
-export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, radarpod: 1.4, smoke: 0.4 };
+export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke';
+export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45 };
+export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4 };
 
 const cache = new Map<string, Pre>();
 export function store(k: StoreKey): Pre {
@@ -357,6 +378,8 @@ export function store(k: StoreKey): Pre {
     r = 0.22;
     p.add('paint', ...new Loft([{ z: 1.3, w: 0.1, t: 0.1 }, { z: 0.9, w: r, t: r }, { z: -0.8, w: r, t: r }, { z: -1.4, w: 0.06, t: 0.06 }]).skin(range(1.3, -1.4, 14), { na: 24 }));
     p.s('dark', tube(0.04, 1.75, 1.2, 10), tube(0.07, 1.34, 1.2, 12)); p.s('hole', tube(0.022, 1.755, 1.6, 8));
+  } else if (k === 'pod') { // targeting pod: a fat tube with a glass eye that looks down
+    p.s('lgrey', revolve([[1.0, 0.1], [0.95, 0.17], [-0.9, 0.17], [-1.1, 0.06]], 20).translate(0, -0.2, 0)); p.s('dark', revolve([[1.02, 0.12], [0.8, 0.178], [0.74, 0.178]], 20).translate(0, -0.2, 0)); p.s('lens', ball(0.13, V(0, -0.23, 0.98))); p.s('eye', ball(0.035, V(0.05, -0.27, 1.09), V(1, 1, 1), 10)); p.s('steel', box(0.06, 0.1, 0.5, V(0, -0.04, 0)));
   } else if (k === 'jammer') {
     r = 0.17;
     p.s('lgrey', ...new Loft([{ z: 1.25, w: 0.12, t: 0.12, n: 3 }, { z: 1.0, w: 0.16, t: 0.17, n: 3 }, { z: -1.2, w: 0.16, t: 0.17, n: 3 }, { z: -1.45, w: 0.1, t: 0.1, n: 3 }]).skin(range(1.25, -1.45, 12), { na: 24 }));
@@ -489,7 +512,7 @@ export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
   // seats drop until the helmet and headrest clear the glass, whatever the canopy
   const roof = (z: number) => { const q = V(), u = (zF - z) / L; let y = 9; for (const b of [0.37, 0.5]) { S(u, b, q); y = Math.min(y, q.y); } return y; };
   const seat = (z: number, lift: number, h: PalKey) => { const y = Math.min(deck(z) + lift, roof(z - 0.04) - 0.955, roof(z + 0.12) - 0.9, roof(z - 0.27) - 0.94); fixed.place(pilot(V(0, y, z), h), M()); return roof(z - 0.04) - y - 0.933; };
-  const room = [seat(o.zc - 0.12, 0.02, 'helmet')];
+  const room = [seat(o.zc - 0.12, 0.02, 'helmet')]; { const z = o.zc - 0.1; fixed.eye = V(0, Math.min(deck(z) + 0.02, roof(z) - 0.955) + 0.82, z); }
   if (o.seats === 2) room.push(seat(o.zc - 1.3, 0.1, 'orange'));
   fixed.room = Math.min(...room);
   const dash = (z: number, lift: number) => {
@@ -507,18 +530,19 @@ export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
 }
 
 /** Wing with ailerons and flaps cut out as separate hinged pieces. */
-export function controlWing(n: Node, w: Wing, cuts: { u0: number; u1: number; c: number; name: string }[], out: { node: Node; axis: V3; kind: string; side: number }[]) {
+export function controlWing(n: Node, w: Wing, cuts: { u0: number; u1: number; c: number; name: string }[], out: { node: Node; axis: V3; kind: string; side: number }[], /** everything past u goes on this hinged panel */ fold?: { u: number; node: Node }) {
   const cs = [...cuts].sort((a, b) => a.u0 - b.u0);
-  let u = 0;
+  let u = 0; const plain = (a: number, b: number) => { if (fold && a < fold.u && b > fold.u) { n.add('paint', w.slab(a, fold.u, 0, 1)); fold.node.add('paint', w.slab(fold.u, b, 0, 1)); } else (fold && a >= fold.u ? fold.node : root).add('paint', w.slab(a, b, 0, 1)); }, root = n;
   for (const c of cs) {
-    if (c.u0 > u + 1e-4) n.add('paint', w.slab(u, c.u0, 0, 1));
+    if (c.u0 > u + 1e-4) plain(u, c.u0);
+    n = fold && c.u0 >= fold.u ? fold.node : root;
     n.add('paint', w.slab(c.u0, c.u1, 0, c.c));
     const g = 0.004, a = w.mid(c.u0, c.c), b = w.mid(c.u1, c.c), k = n.child(c.name, a);
     k.add('paint', w.slab(c.u0 + g, c.u1 - g, c.c + 0.006, 1));
     out.push({ node: k, axis: b.sub(a).normalize().multiplyScalar(w.side), kind: c.name, side: w.side });
     u = c.u1;
   }
-  n.add('paint', w.slab(u, 1, 0, 1));
+  plain(u, 1);
 }
 
 export const tubeAlong = (pts: V3[], r: number, seg = 8): Geo => merge(pts.slice(1).map((p, i) => bar(pts[i], p, r, seg)));

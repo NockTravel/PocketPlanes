@@ -5,7 +5,7 @@ import type { Kit } from './materials';
 import type { Aircraft } from './modular';
 import type { Node } from './parts';
 
-export interface RigState { /** 0..1 each */ explode: number; gear: number; doors: number; power: number; sweep: number; droop: number; hot: number; /** afterburner plume 0..1 */ burn: number; /** control inputs -1..1 */ roll: number; pitch: number; yaw: number; flap: number }
+export interface RigState { /** 0..1 each */ explode: number; gear: number; doors: number; power: number; sweep: number; droop: number; hot: number; /** afterburner plume 0..1 */ burn: number; /** control inputs -1..1 */ roll: number; pitch: number; yaw: number; flap: number; /** nozzles down */ jet: number; fold: number; hook: number; probe: number; /** seen from the cockpit: the propeller is drawn fainter */ seat?: boolean }
 const q = new THREE.Quaternion();
 
 export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) {
@@ -19,12 +19,17 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
   }
   for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.sweep * 0.84);
   for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, s.pitch * 0.24 - s.roll * 0.08 * c.side);
+  for (const c of ac.swivel) c.node.g.quaternion.setFromAxisAngle(c.axis, -1.5 * s.jet + (c.kind === 'vector' ? s.pitch * 0.24 * (1 - s.jet) : 0));
+  const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : -c.side * 1.45 * open);
+  for (const c of ac.fold) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.fold * 1.95);
+  for (const c of ac.hook) c.node.g.quaternion.setFromAxisAngle(c.axis, lerp(0.02, -0.85, s.hook));
+  for (const c of ac.probe) { c.node.g.scale.z = lerp(0.16, 1, s.probe); c.node.g.visible = s.probe > 0.01 || true; }
   for (const c of ac.bay) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'ramp' ? -0.56 * s.doors : c.kind === 'cargo' ? 1.85 * s.doors : c.side * 1.72 * s.doors);
   const gt = smooth(0, 1, s.gear);
   for (const c of ac.gear) { if (c.kind === 'fixed') continue; c.node.g.quaternion.copy(q.setFromAxisAngle(c.axis, gt * 1.5)); c.node.g.visible = s.gear < 0.97; c.node.g.scale.setScalar(1 - 0.35 * gt); }
   const u = ac.paint.userData.u; if (u) u.uHot.value = s.hot;
-  kit.power.value = s.burn; kit.time.value = t; kit.disc.opacity = smooth(0.35, 0.9, s.power) * 0.75;
-  for (const p of ac.props) { p.spin.g.rotation.z += dt * s.power * 34 * p.dir; p.blades.g.visible = s.power < 0.72; p.disc.g.visible = s.power > 0.35; }
+  kit.power.value = s.burn; kit.time.value = t; kit.disc.opacity = smooth(0.35, 0.9, s.power) * (s.seat ? 0.3 : 0.8);
+  for (const p of ac.props) { p.spin.g.rotation.z += dt * s.power * 34 * p.dir; p.blades.g.visible = s.power < (s.seat ? 0.54 : 0.72); p.disc.g.visible = s.power > 0.35; p.disc.g.rotation.z += dt * 2.2 * p.dir; }
   for (const f of ac.flames) f.g.visible = s.burn > 0.02;
 }
 

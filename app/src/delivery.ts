@@ -201,5 +201,5 @@ export function buildDelivery(spec: Delivery, kit: Kit): Aircraft {
   }
   const paint = kit.paint(lv, zN, zT, C.w * 1.08);
   void revolve; void THREE;
-  return finishAircraft(nodes, paint, kit, false, { props, controls, gear, swing: [], nozzles: [], bay, flames, contact, fixedGear, smoke: [], dropped: 0, stores: [], wingKg: 0, rack: [], muzzles: [], headroom: 1, hard: { used: 0, max: 0 } });
+  return finishAircraft(nodes, paint, kit, false, { props, controls, gear, swing: [], nozzles: [], bay, flames, contact, fixedGear, smoke: [], dropped: 0, stores: [], wingKg: 0, rack: [], muzzles: [], headroom: 1, swivel: [], lift: [], fold: [], hook: [], probe: [], eye: V(0, body.skinY(up({ hopper: 1.2, courier: 3.4, hauler: 5.4, freighter: 6.9 }[f]), 0) - 0.3, up({ hopper: 1.2, courier: 3.4, hauler: 5.4, freighter: 6.9 }[f])), tip: null });
 }

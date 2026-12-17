@@ -294,13 +294,13 @@ export class Kit {
   }
 }
 
+/** A spinning propeller is mostly air: a little smoke near the hub, next to nothing further out, and a fine line where the painted tips go round. */
 function propDisc() {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
-  g.translate(128, 128);
-  for (let i = 0; i < 160; i++) {
-    g.rotate((Math.PI * 2) / 160);
-    g.fillStyle = `rgba(30,32,34,${0.12 + 0.12 * Math.abs(Math.sin(i * 0.12))})`; g.fillRect(0, -3, 118, 6);
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!, d = g.createImageData(N, N), o = d.data;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u), k = (y * N + x) * 4; if (r >= 1) continue;
+    const haze = (0.3 - 0.2 * Math.min(1, r / 0.9)) * (1 + 0.4 * Math.sin(a * 3)), tip = 0.42 * Math.exp(-(((r - 0.955) / 0.018) ** 2)), t = tip / (tip + haze), edge = Math.min(1, (1 - r) / 0.03);
+    o[k] = 40 + 195 * t; o[k + 1] = 44 + 136 * t; o[k + 2] = 48 - 10 * t; o[k + 3] = 255 * Math.min(1, haze * Math.min(1, Math.max(0, (0.97 - r) / 0.03)) + tip) * edge;
   }
-  g.setTransform(1, 0, 0, 1, 128, 128); g.strokeStyle = 'rgba(235,180,30,.55)'; g.lineWidth = 7; g.beginPath(); g.arc(0, 0, 119, 0, 7); g.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }

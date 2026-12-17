@@ -37,11 +37,36 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Fin-only tail | Delta, cropped delta, diamond or lambda wing |
 | Tailless | Diamond or lambda wing, and a flight computer. Shortens the body and runs the wing back to the nozzles |
 | Belly strakes | Any tail |
-| Radar-guided missiles | A radar |
+| Radar missiles | A radar |
 | Long-range missiles | Flat-plate radar or better |
-| Laser-guided bombs | Second seat, flight computer or twin fuselage |
+| Laser bombs | Second seat, flight computer, twin fuselage or a targeting pod |
+| Vertical take-off | One jet, or two side by side, inside the tail. Not a ramjet |
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
+
+### Hardpoints (`app/src/points.ts`)
+
+Each point has a weight limit in kg. That decides what fits and how many. Pairs are loaded the same both sides. A spec's `pts` says what hangs where, for example `{ belly: ['tank', 1], w1: ['iron', 3] }`.
+
+| | Under the body | Wings | Inside |
+| --- | --- | --- | --- |
+| Warbird | One heavy | Light | |
+| Twin fuselage | Heavy between the bodies, and under each | By body | |
+| Jet age, Modern | One heavy | Inner, middle, outer, tips | |
+| Stealth | | Same, but hanging anything outside gives you away | Two large bays, two small |
+
+Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
+
+`report.spot` is how far off enemies notice the plane, in km. Drones run and weave once they do.
+
+### Runway, carrier or vertical
+
+| | Adds | Limit |
+| --- | --- | --- |
+| Carrier | Hook, launch bar, folding wings, tougher wheels | What the catapult can throw, and what a wire can stop |
+| Vertical | Lift fan, nozzles that swing down | What the engine can lift |
+
+`launchMax()` in `sim.ts` works out both. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
 
 ### One engine or two
 
@@ -54,24 +79,33 @@ In the hangar a locked part fits whatever it needs when you pick it. In the game
 
 ## Flight test
 
-**Fly it** puts the plane you built on a runway with a target range past the far end. Start from a take-off, in the air, or on a landing approach.
+**Max level** in the view tools is on by default for testing: planes arrive with every upgrade at its top stage. Turn it off to see how they start out.
+
+**Fly it** puts the plane you built on a runway, a carrier or a landing pad with a target range past the far end. Start from a take-off, in the air, or on a landing approach.
 
 | | Phone | Keyboard |
 | --- | --- | --- |
 | Stick | Left thumb, centred wherever it lands | Arrows, or drag with the mouse |
 | Throttle | Slider on the right, stays where you leave it | W and S |
 | Guns | Hold Guns | Space |
+| Next target (needs a flight computer or RIO) | Next target | E |
+| Cockpit view | Cockpit | V |
+| Nozzles down or back | Hover, Fly | H |
+| Call the tanker, dump fuel | Button appears when it's useful | T |
 | Missiles, bombs, rockets, tanks | Tap the round button, Swap to change | F, Q to change |
 | Wheels | Gear up, Gear down | G |
 | Pause, invert the stick, leave | Top right | Esc |
 
-Part stick holds a bank angle and the plane keeps its height in the turn. Full stick keeps rolling. Let go and it levels, or with the wheels down it holds the approach path.
+Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. Let go and it levels, or with the wheels down it holds the approach path. Full control, on the pause card, makes the stick roll and pull directly.
+
+In a hover the throttle's middle band holds height, and the stick turns and moves forward or back.
 
 | File | Does |
 | --- | --- |
 | `sim.ts` | Flight model. Takes its numbers from the hangar report, so heat, wing overload, top speed, fuel and balance all carry over. Dropping stores calls `retune()`, so the plane gets lighter and faster |
 | `flight.ts` | Targets, weapons, effects and chase camera |
-| `land.ts` | Terrain, sea, airfield and trees. `height()` in code and in the shader must stay the same formula |
+| `cab.ts` | Cockpit view and radar scope |
+| `land.ts` | Terrain, sea, airfield, carrier and trees. `height()` in code and in the shader must stay the same formula |
 | `cockpit.ts` | Thumb controls, keyboard, head-up display, pause and crash card |
 | `rig.ts` | Moves the plane's parts, shared by the hangar and flight |
 

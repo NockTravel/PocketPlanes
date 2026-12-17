@@ -72,8 +72,11 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
     <button id="bEngine" aria-pressed="false">Engine</button>
     <button id="bGear" aria-pressed="false">Gear up</button>
     <button id="bDoors" aria-pressed="false">Doors</button>
+    <button id="bFold" aria-pressed="false" hidden>Fold wings</button>
+    <button id="bHover" aria-pressed="false" hidden>Nozzles down</button>
     <button id="bXray" aria-pressed="false">X-ray</button>
     <button id="bShuffle">Shuffle</button>
+    <button id="bMax" aria-pressed="true">Max level</button>
   </div>
 <style>
 #app.flying #panel,#app.flying #fleet,#app.flying #stage>:not(canvas):not(#fly):not(#wait){display:none!important}
@@ -82,7 +85,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #fly{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 #fly button{touch-action:none}
 #fly #hud{position:absolute;inset:0;pointer-events:none}
-#flynote{position:absolute;top:84px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:7px 14px;border-radius:8px;background:rgba(12,48,47,.8);font-weight:600;text-align:center;pointer-events:none}
+#flynote{position:absolute;top:116px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:7px 14px;border-radius:8px;background:rgba(12,48,47,.8);font-weight:600;text-align:center;pointer-events:none}
 #flynote.bad{background:#b3200e;color:#fff}
 #stick{position:absolute;left:0;top:0;width:128px;height:128px;border-radius:50%;border:2px solid rgba(245,241,228,.55);background:rgba(12,48,47,.22);pointer-events:none}
 #stick i{position:absolute;left:38px;top:38px;width:48px;height:48px;border-radius:50%;background:rgba(245,241,228,.82)}
@@ -99,7 +102,17 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #gun[hidden]~#drop{bottom:max(16px,env(safe-area-inset-bottom))}
 #swap{position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 102px);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 186px);width:52px;height:44px;border-radius:22px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
 #gun[hidden]~#swap{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 88px)}
-#wheels{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(190px,42%,320px) + 10px);padding:0 12px;border-radius:22px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
+#fly{--tb:calc(max(16px,env(safe-area-inset-bottom)) + clamp(190px,42%,320px) + 10px)}
+#next{position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 84px);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 240px);padding:0 14px;min-height:46px;border-radius:23px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px;border:2px solid rgba(255,125,51,.8)}
+#drop[hidden]~#next,#swap[hidden]~#next{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 188px)}#gun[hidden]~#next{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 142px)}#gun[hidden]~#swap[hidden]~#next{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 90px)}
+.pill{position:absolute;right:max(10px,env(safe-area-inset-right));padding:0 14px;border-radius:22px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
+#wheels{bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(190px,42%,320px) + 10px)}#hover{bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(190px,42%,320px) + 60px);background:rgba(255,125,51,.85);color:var(--hotink)}
+#act{left:50%;right:auto;transform:translateX(-50%);top:164px;background:var(--ink);color:var(--deep);min-height:46px;padding:0 18px;box-shadow:0 4px 16px rgba(8,24,24,.3)}
+#thr.hov{background:linear-gradient(rgba(12,48,47,.62) 0 calc(24px + (100% - 48px)*.42),rgba(143,240,196,.5) 0 calc(24px + (100% - 48px)*.58),rgba(12,48,47,.62) 0)}
+#nums,#numsR{position:absolute;top:8px;left:max(14px,env(safe-area-inset-left));font-weight:600;font-size:15px;line-height:1.25;pointer-events:none;text-shadow:0 0 3px rgba(8,30,30,.9),0 1px 2px rgba(8,30,30,.8)}
+#nums p,#numsR p{margin:0}#nums b,#numsR b{font-size:31px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}#nums .bad,#numsR .bad{color:#ff8a75}#gee,#fuel,#wt,#hitn,#spotd{font-size:16px}#spotd.hot{color:#ffb27f}#spotd.calm{color:#a6f2cf}#nums p:empty{display:none}
+#numsR{left:auto;right:calc(max(10px,env(safe-area-inset-right)) + 60px);text-align:right}
+#eyes{position:absolute;top:64px;right:max(10px,env(safe-area-inset-right));padding:0 12px;border-radius:10px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
 #pause{position:absolute;top:10px;right:max(10px,env(safe-area-inset-right));width:48px;height:48px;border-radius:10px;background:rgba(12,48,47,.62)}
 #pause::before{content:"";display:block;width:14px;height:18px;margin:auto;border:solid var(--ink);border-width:0 5px}
 #fly.menu>:not(#card):not(#hud){display:none}
@@ -109,7 +122,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #card .go{background:var(--hot);color:var(--hotink);font-weight:700}#card>.go{width:100%;margin-bottom:8px}
 #card .from{display:grid;gap:8px;grid-template-columns:1fr 1fr}#card .from button:first-child{grid-column:1/-1}
 #card .opt{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#card .opt button{flex:1 1 auto;background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
-@media (max-height:430px){#flynote{top:12px}#heat,#thr{height:calc(100% - 136px)}#wheels{bottom:calc(100% - 112px)}#card{width:min(620px,calc(100% - 28px))}#card .from{grid-template-columns:repeat(3,1fr)}#card .from button:first-child{grid-column:auto}}
+@media (max-height:430px){#flynote{top:12px}#heat,#thr{height:calc(100% - 136px)}#wheels{bottom:calc(100% - 112px);right:calc(max(10px,env(safe-area-inset-right)) + 84px)}#hover{bottom:calc(100% - 112px);right:calc(max(10px,env(safe-area-inset-right)) + 190px)}#eyes{top:10px;right:calc(max(10px,env(safe-area-inset-right)) + 58px)}#numsR{right:calc(max(10px,env(safe-area-inset-right)) + 150px)}#act{top:62px}#next{right:calc(max(10px,env(safe-area-inset-right)) + 190px)!important;bottom:max(16px,env(safe-area-inset-bottom))!important}#card{width:min(620px,calc(100% - 28px))}#card .from{grid-template-columns:repeat(3,1fr)}#card .from button:first-child{grid-column:auto}}
 </style>
 <div id="fly" hidden>
   <canvas id="hud" aria-hidden="true"></canvas>
@@ -120,7 +133,13 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
   <button id="gun" class="fire">Guns</button>
   <button id="drop" class="fire"></button>
   <button id="swap">Swap</button>
-  <button id="wheels">Gear up</button>
+  <button id="next" hidden>Next target</button>
+  <button id="wheels" class="pill">Gear up</button>
+  <button id="hover" class="pill" hidden>Hover</button>
+  <button id="act" class="pill" hidden></button>
+  <div id="nums" aria-hidden="true"><p><b id="spd">0</b> km/h</p><p id="gee"></p><p id="fuel"></p><p id="wt"></p><p id="spotd"></p></div>
+  <div id="numsR" aria-hidden="true"><p><b id="alt">0</b> m</p><p id="hitn"></p></div>
+  <button id="eyes">Cockpit</button>
   <button id="pause" aria-label="Pause"></button>
   <div id="card" role="dialog" aria-label="Flight test"></div>
 </div>
@@ -156,6 +175,8 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 .lad button[aria-pressed=true]{background:var(--hot);color:var(--hotink)}
 .lad .bar{width:calc(var(--w)*1.15px);height:8px;border-radius:2px;background:currentColor;opacity:.55;margin-right:8px}
 .sw{display:flex;gap:4px}.sw i{width:15px;height:24px;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.hps{display:grid;gap:6px}.hp{border-radius:6px;background:var(--raise)}.hp>button{position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:0 14px;min-height:48px;text-align:left;overflow:hidden;border-radius:6px}.hp>button b{font-weight:600}.hp>button span{color:var(--dim)}.hp>button i{position:absolute;left:0;bottom:0;height:4px;width:var(--w);background:var(--hot)}.hp.on{box-shadow:inset 0 0 0 2px var(--line)}.hp .in{display:grid;gap:8px;padding:8px 12px 12px}.hp .in .ch button:not([aria-pressed=true]){background:var(--panel)}.hp p{margin:0}.hp .row{margin:0}.hp .step{background:var(--panel)}
+.lim .t{position:relative;height:10px;border-radius:2px;background:var(--line)}.lim .t i{position:absolute;inset:0 auto 0 0;border-radius:2px;background:var(--ink)}.lim .t s{position:absolute;left:80%;top:-3px;bottom:-3px;width:2px;background:var(--ink)}.lim.warn .t i{background:#f4c542}.lim.bad .t i{background:#ff4b33}
 .paint{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .paint button{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:9px 11px;border-radius:6px;background:var(--raise);font-weight:600;text-align:left}
 .paint button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--hot)}

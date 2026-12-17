@@ -8,7 +8,7 @@ export interface Preset { id: string; klass: Klass; name: string; blurb: string;
 
 const base: Modular = {
   kind: 'modular', role: 'combat', livery: 'grey', num: 0, body: 1, engine: 'prop', stage: 1, loc: 'nose', intake: 'nose', wing: 'straight', fins: 'single', canards: false, ventral: false, seat: 'mid', sweep: 0.15,
-  gun: 'none', missile: 'none', missiles: 2, bomb: 'none', bombs: 2, tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, crew: 'solo', stealth: false, supercruise: false, smoke: false,
+  gun: 'none', missile: 'none', missiles: 2, bomb: 'none', bombs: 2, tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, crew: 'solo', stealth: false, supercruise: false, smoke: false, ops: 'runway', fuel: 1, probe: false,
 };
 const C = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset => ({ id, klass: 'combat', name, blurb, spec: { ...base, ...o } });
 const A = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset => ({ id, klass: 'aerobatic', name, blurb, spec: { ...base, role: 'aerobatic', smoke: true, ...o } });
@@ -26,9 +26,12 @@ export const FLEET: Preset[] = [
   C('taipan', 'Taipan', 'Afterburning delta interceptor', { body: 3, livery: 'splinter', num: 4, engine: 'afterburner', stage: 1, loc: 'tail1', intake: 'cheek', wing: 'delta', fins: 'tailless', seat: 'fwd', gun: 'cannon', missile: 'radar', missiles: 4, radar: 2, flares: true }),
   C('currawong', 'Currawong', 'Two-seat swing-wing hunter', { body: 3, livery: 'desert', num: 5, engine: 'afterburner', stage: 2, loc: 'tail2', intake: 'cheek', wing: 'swing', fins: 'twin', ventral: true, seat: 'fwd', sweep: 0.6, gun: 'rotary', missile: 'long', missiles: 6, radar: 2, crew: 'two', flares: true }),
   C('brumby', 'Brumby', 'Vectored-thrust all-rounder', { body: 3, livery: 'grey', num: 6, engine: 'vector', stage: 2, loc: 'tail1', intake: 'chin', wing: 'cropped', fins: 'single', canards: true, ventral: true, seat: 'fwd', gun: 'rotary', missile: 'heat', missiles: 4, bomb: 'guided', bombs: 2, tanks: true, radar: 3, flares: true, jammer: true, crew: 'computer' }),
-  C('nightjar', 'Nightjar', 'Stealth, diamond wing and V-tail', { body: 3, livery: 'ram', num: 7, engine: 'vector', stage: 3, loc: 'tail2', intake: 'cheek', wing: 'diamond', fins: 'vtail', seat: 'fwd', missile: 'radar', missiles: 4, radar: 3, crew: 'computer', stealth: true, supercruise: true, flares: true }),
-  C('frogmouth', 'Frogmouth', 'Sixth generation, no tail at all', { body: 3, livery: 'pale', num: 6, engine: 'vector', stage: 3, loc: 'tail2', intake: 'cheek', wing: 'lambda', fins: 'none', seat: 'fwd', missile: 'long', missiles: 4, radar: 3, crew: 'computer', stealth: true, supercruise: true, flares: true }),
+  C('nightjar', 'Nightjar', 'Stealth, diamond wing and V-tail', { body: 3, livery: 'ram', num: 7, engine: 'vector', stage: 3, loc: 'tail2', intake: 'cheek', wing: 'diamond', fins: 'vtail', seat: 'fwd', pts: { big: ['radar', 2], small: ['heat', 1] }, radar: 3, crew: 'computer', stealth: true, supercruise: true, flares: true }),
+  C('frogmouth', 'Frogmouth', 'Sixth generation, no tail at all', { body: 3, livery: 'pale', num: 6, engine: 'vector', stage: 3, loc: 'tail2', intake: 'cheek', wing: 'lambda', fins: 'none', seat: 'fwd', pts: { big: ['long', 2], small: ['heat', 1] }, radar: 3, crew: 'computer', stealth: true, supercruise: true, flares: true }),
   C('thylacine', 'Thylacine', 'Forward-swept ramjet prototype', { body: 3, livery: 'proto', num: 2, engine: 'ramjet', stage: 2, loc: 'tail1', intake: 'cheek', wing: 'forward', fins: 'single', canards: true, seat: 'fwd', gun: 'cannon', missile: 'long', missiles: 2, radar: 2, crew: 'computer', supercruise: true }),
+  C('shearwater', 'Shearwater', 'Carrier warbird with folding wings', { livery: 'navy', num: 6, stage: 2, seat: 'mid', gun: 'cannon', bomb: 'rockets', bombs: 2, ops: 'carrier', probe: true, fuel: 0.75 }),
+  C('seaeagle', 'Sea Eagle', 'Twin-engine carrier strike jet', { body: 3, livery: 'grey', num: 2, engine: 'afterburner', stage: 2, loc: 'tail2', intake: 'cheek', wing: 'cropped', fins: 'canted', seat: 'fwd', gun: 'rotary', missile: 'heat', missiles: 2, bomb: 'guided', bombs: 2, radar: 3, crew: 'two', flares: true, ops: 'carrier', probe: true, fuel: 0.5 }),
+  C('nankeen', 'Nankeen', 'Hovers like a kestrel', { body: 3, livery: 'drab', num: 1, engine: 'vector', stage: 2, loc: 'tail1', intake: 'cheek', wing: 'cropped', fins: 'canted', seat: 'fwd', gun: 'cannon', missile: 'heat', missiles: 2, radar: 2, crew: 'computer', flares: true, ops: 'vertical', probe: true, fuel: 0.5 }),
   A('fantail', 'Fantail', 'Radial biplane', { livery: 'sunburst', num: 0, stage: 2, wing: 'biplane', seat: 'aft' }),
   A('swiftlet', 'Swiftlet', 'Light racer, pilot well aft', { livery: 'galah', num: 4, stage: 3, wing: 'straight', seat: 'aft' }),
   A('lorikeet', 'Lorikeet', 'Display-team jet', { body: 2, livery: 'lorikeet', num: 1, engine: 'turbojet', stage: 3, loc: 'tail1', intake: 'cheek', wing: 'swept', seat: 'fwd', crew: 'two' }),
@@ -56,7 +59,6 @@ export const BODIES: [Modular['body'], string, string][] = [[1, 'Warbird', 'Ligh
 
 // ---------------------------------------------------------------- delivery performance
 export interface DeliveryStats { speed: number; climb: number; range: number; empty: number; load: number; payload: number; run: number }
-export const CLEAN: Partial<Modular> = { missile: 'none', bomb: 'none', tanks: false };
 
 export function deliveryStats(a: Delivery): DeliveryStats {
   const s = normaliseDelivery(a), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], e = s.engine - 1, h = s.hold - 1;

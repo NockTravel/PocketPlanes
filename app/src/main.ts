@@ -4,9 +4,11 @@ import './fonts.css';
 import { LIVERIES } from './materials';
 import { normalise, type Modular } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
-import { change, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
+import { EXTRAS, NAMES, WEAPONS, fits, kgOn, points, type Slot } from './points';
+import { STORE_KG, type StoreKey } from './parts';
+import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
 import { analyse, type Report, type Tab } from './systems';
-import { BODIES, CLEAN, ENGINES, FINS, FLEET, INTAKES, WINGS, deliveryStats, type Klass, type Spec } from './specs';
+import { BODIES, ENGINES, FINS, FLEET, INTAKES, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
 import { Sim, craftFrom, craftFromDelivery } from './sim';
@@ -14,17 +16,26 @@ import { ground, height } from './land';
 import type { Zone } from './parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const KEY = 'pocket-planes-1';
+const KEY = 'pocket-planes-2';
 const TABS: Record<Klass, [Tab, string][]> = {
-  combat: [['engine', 'Engine'], ['aero', 'Shape'], ['weapons', 'Weapons'], ['defence', 'Defences'], ['radar', 'Radar'], ['special', 'Special'], ['paint', 'Paint']],
-  aerobatic: [['engine', 'Engine'], ['aero', 'Shape'], ['show', 'Display kit'], ['special', 'Crew'], ['paint', 'Paint']],
+  combat: [['engine', 'Engine'], ['aero', 'Shape'], ['weapons', 'Weapons'], ['defence', 'Defences'], ['radar', 'Radar'], ['special', 'Special'], ['ops', 'Take-off'], ['paint', 'Paint']],
+  aerobatic: [['engine', 'Engine'], ['aero', 'Shape'], ['ops', 'Take-off'], ['show', 'Display kit'], ['special', 'Crew'], ['paint', 'Paint']],
   delivery: [['engine', 'Engine'], ['cargo', 'Hold'], ['gear', 'Undercarriage'], ['paint', 'Paint']],
 };
 const state = { id: 'larrikin', tab: 'engine' as Tab, specs: {} as Record<string, Spec> };
-try { const s = JSON.parse(localStorage.getItem(KEY) ?? '{}'); for (const p of FLEET) if (s.specs?.[p.id]?.kind === p.spec.kind) state.specs[p.id] = { ...p.spec, ...s.specs[p.id] } as Spec; if (FLEET.some((p) => p.id === s.id)) state.id = s.id; } catch { /* storage may be blocked */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ id: state.id, specs: state.specs })); } catch { /* fine without it */ } };
 const preset = () => FLEET.find((p) => p.id === state.id)!;
-const spec = (): Spec => state.specs[state.id] ?? preset().spec;
+/** Testing switch: planes you haven't changed arrive fully upgraded. The engine, wings and paint that make each one itself stay put. */
+let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } catch { /* on by default */ }
+function top(s: Spec): Spec {
+  if (s.kind === 'delivery') return { ...s, engine: 3, hold: 3, winglets: true };
+  if (s.role === 'aerobatic') return { ...s, stage: 3, probe: true };
+  const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true }; return m;
+}
+try { // builds saved before max level existed are brought up to it once
+  const now = localStorage.getItem(KEY), s = JSON.parse(now ?? localStorage.getItem('pocket-planes-1') ?? '{}'); for (const p of FLEET) if (s.specs?.[p.id]?.kind === p.spec.kind) { const q = { ...p.spec, ...s.specs[p.id] } as Spec; state.specs[p.id] = now || !maxed ? q : top(q); } if (FLEET.some((p) => p.id === s.id)) state.id = s.id;
+} catch { /* storage may be blocked */ }
+const spec = (): Spec => state.specs[state.id] ?? (maxed ? top(preset().spec) : preset().spec);
 
 let view: Viewer;
 const wait = (p: number, t?: string) => { $('wait').style.setProperty('--p', p + '%'); if (t) $('waitText').textContent = t; return new Promise((r) => setTimeout(r, 16)); };
@@ -61,20 +72,30 @@ function options(raw: Spec, tab: Tab): string {
       + grp('Intake position', pick1(inside ? s : { ...s, intake: '' as never }, 'intake', INTAKES), inside ? '' : 'Intakes only matter with a jet inside the tail. Picking one fits that too.');
   }
   if (tab === 'aero') return grp('Body', chips('body', s.body, BODIES.map(([v, n]) => [v, n])), BODIES[s.body - 1][2] + ' Every engine, wing and weapon fits every body.')
-    + grp('Wings', chips('wing', s.wing, WINGS)) + (s.wing === 'swing' ? grp('Wing sweep', `<input id="sweep" type="range" min="0" max="1" step="0.01" value="${s.sweep}" aria-label="Wing sweep" style="width:100%">`, 'Forward turns tighter. Back goes faster.') : '')
+    + grp('Wings', chips('wing', s.wing, WINGS)) + (s.wing === 'swing' ? grp('Wing sweep', `<input id="sweep" type="range" min="0" max="1" step="0.01" value="${s.sweep}" aria-label="Wing sweep" style="width:100%">`, 'Forward turns tighter. Back goes faster. In flight they move by themselves: back as you speed up, forward when you pull hard.') : '')
     + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, needs(s, 'fins', FINS))
     + grp('Pilot seat', chips('seat', s.seat, [['fwd', 'Forward'], ['mid', 'Middle'], ['aft', 'Aft']]), 'Moves the balance forward or back.');
   if (tab === 'weapons') {
-    const ac = view.ac!, full = ac.dropped > 0, where = s.stealth ? 'in the internal bay' : 'on hardpoints', ms: [unknown, string][] = [['none', 'None'], ['heat', 'Heat seeker'], ['radar', 'Radar guided'], ['long', 'Long range']], bs: [unknown, string][] = [['none', 'None'], ['iron', 'Iron'], ['guided', 'Laser guided'], ['glide', 'Glide'], ['rockets', 'Rocket pods']];
-    return grp('Guns', chips('gun', s.gun, [['none', 'None'], ['mg', 'Twin machine guns'], ['cannon', 'Cannons'], ['rotary', 'Rotary cannon']]))
-      + grp('Missiles', pick1(s, 'missile', ms) + (s.missile === 'none' ? '' : `<div class="row">${count('missiles', s.missiles, 2, 12)}</div>`), needs(s, 'missile', ms))
-      + grp('Bombs', pick1(s, 'bomb', bs) + (s.bomb === 'none' ? '' : `<div class="row">${count('bombs', s.bombs, 2, 12)}</div>`), needs(s, 'bomb', bs))
-      + grp('Fuel', flag(s, [['tanks', 'Drop tanks']]), `${ac.hard.used} of ${ac.hard.max} stations used ${where}.${full ? ` No room for ${ac.dropped} more.` : ''}`);
+    const P = points(s), rows = P.map((p) => {
+      const l = s.pts![p.id], on = openPt === p.id, kg = kgOn(p, l), most = l ? fits(p, l[0]) : 0, btn = (k: StoreKey) => { const n = storeNeeds(s, k), now = l?.[0] === k; return `<button data-pt="${p.id}" data-store="${k}" aria-pressed="${now}" ${n.length && !now ? `class="lock" title="Needs ${esc(n.map((q) => q.say).join(' and '))}"` : ''}>${NAMES[k]}</button>`; }, can = (list: StoreKey[]) => list.filter((k) => fits(p, k) > 0);
+      return `<div class="hp${on ? ' on' : ''}"><button data-open="${p.id}" aria-expanded="${on}"><b>${p.name}${p.n > 1 && !/each|s$/.test(p.name) ? ' ×2' : ''}</b><span>${l ? `${l[1] > 1 ? l[1] + ' × ' : ''}${NAMES[l[0]]}` : 'Empty'}</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></button>`
+        + (on ? `<div class="in"><div class="ch"><button data-pt="${p.id}" data-store="" aria-pressed="${!l}">Empty</button>${can(WEAPONS).map(btn).join('')}</div>${can(EXTRAS).length ? `<div class="ch">${can(EXTRAS).map(btn).join('')}</div>` : ''}${most > 1 ? `<div class="row"><div class="step"><button data-pt="${p.id}" data-n="${Math.max(1, l![1] - 1)}" aria-label="Fewer">&minus;</button><output>${l![1]}</output><button data-pt="${p.id}" data-n="${Math.min(most, l![1] + 1)}" aria-label="More">+</button></div></div>` : ''}<p>${kg ? `${fmt(kg)} of ` : 'Holds up to '}${fmt(p.limit)} kg${p.n > 1 ? ' each side' : ''}.${WEAPONS.concat(EXTRAS).map((k) => (fits(p, k) && l?.[0] !== k && storeNeeds(s, k).length ? ` ${NAMES[k]}s need ${storeNeeds(s, k)[0].say}.` : '')).join('')}</p></div>` : '') + '</div>';
+    }).join('');
+    const hung = P.some((p) => p.out && s.pts![p.id]);
+    return grp('Hardpoints', `<div class="hps">${rows}</div>`, s.stealth ? (hung ? 'Anything hung outside makes you much easier to spot.' : 'Everything is inside, so enemies only spot you up close.') : s.loc === 'boom' ? 'Heavy points sit between and under the two bodies.' : s.body === 1 ? 'One heavy point under the body. The wings only take light loads.' : '')
+      + grp('Guns', chips('gun', s.gun, [['none', 'None'], ['mg', 'Twin machine guns'], ['cannon', 'Cannons'], ['rotary', 'Rotary cannon']]));
   }
-  if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['jammer', 'Radar jammer'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The jammer takes a station and, like the turret, needs electricity.');
-  if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' Bigger radars need more electricity.');
+  if (tab === 'defence') return grp('Defences', flag(s, [['armour', 'Armour plate'], ['flares', 'Flares and chaff'], ['turret', 'Laser turret']]), 'Armour is heavy and traps heat. The laser turret needs electricity. Jammer pods go on a hardpoint, under Weapons.');
+  if (tab === 'radar') return grp('Radar', chips('radar', s.radar, [[0, 'None'], [1, 'Ranging dish'], [2, 'Flat plate'], [3, 'Electronic array']]), (s.loc === 'nose' ? 'With a prop in the nose, the radar rides in a wing pod.' : s.intake === 'nose' && (s.loc === 'tail1' || s.loc === 'tail2') ? 'With a nose intake, the radar sits in the centre cone.' : 'Better radar needs a bigger nose. Take the plane apart to see the antenna.') + ' It sets how far you can see targets: 7, 12 or 20 km. Bigger radars need more electricity.');
+  if (tab === 'ops') {
+    const os: [unknown, string][] = [['runway', 'Runway'], ['carrier', 'Carrier'], ['vertical', 'Vertical']], r = report, up = r?.launchMax ?? 0, over = r ? r.mass / Math.max(up, 0.1) : 0;
+    return grp('Flies from', pick1(s, 'ops', os), [needs(s, 'ops', os), s.ops === 'carrier' ? 'Adds a hook, a launch bar, tougher wheels and folding wings. The catapult throws you off the bow and wires stop you.' : s.ops === 'vertical' ? 'Adds a lift fan and a nozzle that swings down. They are heavy and take up fuel space.' : 'Plenty of room to take off heavy.'].filter(Boolean).join(' '))
+      + (up && r ? `<div class="grp lim ${over > 1 ? 'bad' : over > 0.93 ? 'warn' : ''}"><h2>Launch weight</h2><div class="t"><i style="width:${Math.min(100, over * 80)}%"></i><s></s></div><p>${fmt(r.mass, 1)} t of ${fmt(up, 1)} t. ${s.ops === 'carrier' ? 'Landing' : 'Setting down'} needs ${fmt(r.landMax, 1)} t or less.</p></div>` : '')
+      + grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), s.ops === 'runway' ? 'Less fuel is lighter, but you run dry sooner.' : 'Leave light, then top up in the air, where the weight matters less.')
+      + grp('Air refuelling', flag(s, [['probe', 'Refuelling probe']]), 'Lets you call a tanker while flying.');
+  }
   if (tab === 'show') return grp('Display kit', flag(s, [['smoke', 'Smoke pods']]), 'Press Engine to see the smoke.');
-  return grp('Second seat', chips('crew', s.crew, [['solo', 'Pilot only'], ['two', aero ? 'Passenger' : 'RIO / WSO'], ['computer', 'Flight computer']]), s.crew === 'computer' ? 'Tames a tail-heavy or forward-swept plane and aims laser-guided bombs.' : s.crew === 'two' ? 'Aims laser-guided bombs. Heavier than the computer.' : 'On your own you can only drop unguided bombs.')
+  return grp('Second seat', chips('crew', s.crew, [['solo', 'Pilot only'], ['two', aero ? 'Passenger' : 'RIO / WSO'], ['computer', 'Flight computer']]), s.crew === 'computer' ? 'Tames a tail-heavy or forward-swept plane, aims laser-guided bombs and follows 4 targets at once.' : s.crew === 'two' ? (aero ? 'Along for the ride.' : 'Follows 6 targets at once, watches behind you, calls them out and aims laser-guided bombs. Heavier than the computer.') : 'On your own you can follow one target at a time and only drop unguided bombs.')
     + (aero ? '' : grp('Airframe', flag(s, [['stealth', 'Stealth'], ['supercruise', 'Supercruise']]), [needs(s, 'stealth', [[true, 'Stealth']]), needs(s, 'supercruise', [[true, 'Supercruise']])].filter(Boolean).join(' ') || 'Stealth moves weapons inside. Supercruise burns less fuel at speed.'));
 }
 
@@ -89,17 +110,18 @@ function stats() {
     $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
     return;
   }
-  const a = (report = analyse(s, ac.stores, ac.wingKg)), c = analyse({ ...s, ...CLEAN } as Modular, ac.stores.filter((k) => k === 'radarpod' || k === 'jammer'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
+  const a = (report = analyse(s, ac.stores, ac.wingKg)), c = analyse({ ...normalise(s), pts: {} } as Modular, ac.stores.filter((k) => k === 'radarpod'), 0), loaded = a.load > c.load + 0.01, aero = s.role === 'aerobatic';
   view.strain = { droop: Math.min(1, Math.max(0, (a.wing - 0.7) * 1.5)), hot: isJet(s) && inTail(s) ? Math.min(1, Math.max(0, (a.heat - 0.95) * 1.6)) : 0 }; view.poke();
   const lv = (x: number) => (x > 1.02 ? 'bad' : x > 0.85 ? 'warn' : 'ok'), g = (n: string, x: number, t: string) => `<div class="g ${lv(x)}"><span>${n}</span><em>${t}</em><div class="t"><i style="width:${Math.min(100, x * 80)}%"></i><s></s></div></div>`, off = Math.abs(a.balance);
   $('stats').innerHTML = `<div class="w"><b>${fmt(a.mass, 1)} t</b><span>${a.load > 0.05 ? fmt(a.load * 1000) + ' kg carried' : 'nothing carried'}</span></div>${more()}`
     + `<div class="gs">${g('Heat', a.heat, Math.round(a.heat * 100) + '%')}${g(small() ? 'Wings' : 'Wing load', a.wing, Math.round(a.wing * 100) + '%')}<div class="g ${off > 0.6 ? 'bad' : off > 0.25 ? 'warn' : 'ok'}"><span>Balance</span><em>${off <= 0.25 ? 'good' : a.balance > 0 ? 'tail' : 'nose'}</em><div class="t mid"><b style="left:${50 + a.balance * 48}%"></b></div></div></div>`
-    + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s') + `<div class="s"><span>Take-off</span><div class="t"><u style="width:${Math.min(100, a.run / 18)}%"></u><i style="width:${Math.min(100, Math.min(a.run, c.run) / 18)}%"></i></div><em>${a.run < 5000 ? fmt(Math.round(a.run / 10) * 10) + ' m' : 'too far'}</em></div>`
-    + (aero ? '' : row('Radar return', a.seen, Math.min(a.seen, c.seen), 100, '%')) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
+    + row('Top speed', a.speed, c.speed, 3800, 'km/h') + row('Climb', a.climb, c.climb, 360, 'm/s') + row('Turn', a.turn, c.turn, 34, '°/s', 1) + row('Roll', a.roll, c.roll, 400, '°/s') + (s.ops === 'runway' ? `<div class="s"><span>Take-off</span><div class="t"><u style="width:${Math.min(100, a.run / 18)}%"></u><i style="width:${Math.min(100, Math.min(a.run, c.run) / 18)}%"></i></div><em>${a.run < 5000 ? fmt(Math.round(a.run / 10) * 10) + ' m' : 'too far'}</em></div>` : row('Launch', a.mass, a.mass, a.launchMax * 1.25, 't', 1))
+    + (aero ? '' : row('Spotted from', a.spot, Math.min(a.spot, c.spot), 20, 'km', 1)) + (loaded ? '<small>Orange is what the load is costing you.</small>' : '');
 }
 const small = () => matchMedia('(max-width:979px)').matches;
 /** Phone only: the strip of view tools. Closes when something else needs the space. */
 function tools(on: boolean) { $('stage').classList.toggle('tools', on); $('bView').setAttribute('aria-expanded', String(on)); }
+let openPt: Slot | '' = '';
 let openRisk = '', risksOpen = false;
 function risks() {
   const W = report?.warns ?? [], box = $('risks'), phone = small();
@@ -116,18 +138,17 @@ function panel() {
   const p = preset(), tabs = TABS[p.klass];
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
-  $('opts').innerHTML = options(spec(), state.tab);
-  stats(); risks();
+  stats(); $('opts').innerHTML = options(spec(), state.tab); risks();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
   for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'delivery'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', delivery: 'Delivery' }[k]}</button>`).join('');
-  const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear;
+  const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
 }
 let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
 function fleet() {
   const kl = preset().klass, box = $('planes'), list = FLEET.filter((p) => p.klass === kl); box.textContent = '';
   for (const p of list) { const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); box.append(b); }
   box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden) { const c = thumbs.get(p.id)!; view.snap(p.spec, c); c.dataset.ok = '1'; } setTimeout(next, 60); };
+  const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden) { const c = thumbs.get(p.id)!; view.snap(maxed ? top(p.spec) : p.spec, c); c.dataset.ok = '1'; } setTimeout(next, 60); };
   setTimeout(next, 350);
 }
 function load(reframe: boolean) { view.show(spec(), reframe); panel(); }
@@ -143,17 +164,19 @@ function apply(patch: Record<string, unknown>) {
   save();
 }
 function set(k: string, v: unknown) { apply({ [k]: v }); const z = TABZ[state.tab]; if (z && k !== 'livery') view.flash(z); }
-const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapons: 'weapons', defence: 'defence', radar: 'radar', special: 'special', show: 'show', cargo: 'cargo', gear: 'gear' };
+const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapons: 'weapons', defence: 'defence', radar: 'radar', special: 'special', show: 'show', ops: 'special', cargo: 'cargo', gear: 'gear' };
 
 /** A random but buildable set of upgrades. */
 function shuffle(a: Spec): Spec {
   const r = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], yes = (p: number) => Math.random() < p, st = () => r([1, 2, 3] as const);
   if (a.kind === 'delivery') return { ...a, engine: st(), hold: st(), gear: r(a.frame === 'hopper' || a.frame === 'courier' ? ['wheels', 'tundra', 'floats', 'skis'] as const : a.frame === 'hauler' ? ['wheels', 'tundra'] as const : ['wheels'] as const), winglets: yes(0.5), livery: r(['post', 'bush', 'freight', 'metal', 'galah', 'navy']) };
   const jet = yes(0.7), combat = a.role === 'combat', stealth = combat && jet && yes(0.2);
-  return normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
+  const out = normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
     wing: jet ? r(WINGS.filter((w) => w[0] !== 'biplane'))[0] : r(['straight', 'biplane', 'straight', 'swept'] as const), fins: stealth ? r(['canted', 'vtail', 'none'] as const) : r(FINS)[0], canards: !stealth && yes(0.35), ventral: yes(0.3), seat: r(['fwd', 'mid', 'aft'] as const), sweep: Math.random(),
-    gun: r(['none', 'mg', 'cannon', 'rotary'] as const), missile: r(['none', 'heat', 'radar', 'long'] as const), missiles: r([2, 4, 6]), bomb: r(['none', 'iron', 'guided', 'glide', 'rockets'] as const), bombs: r([2, 4]), tanks: yes(0.4), armour: yes(0.25), flares: yes(0.5), jammer: yes(0.3), turret: yes(0.25),
-    radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), stealth, supercruise: jet && yes(0.3), smoke: !combat, livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
+    gun: r(['none', 'mg', 'cannon', 'rotary'] as const), pts: undefined, missile: r(['none', 'heat', 'radar', 'long'] as const), missiles: r([2, 4, 6]), bomb: r(['none', 'iron', 'guided', 'glide', 'rockets'] as const), bombs: r([2, 4]), tanks: yes(0.4), armour: yes(0.25), flares: yes(0.5), jammer: yes(0.3), turret: yes(0.25),
+    radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), stealth, supercruise: jet && yes(0.3), smoke: !combat, ops: jet && yes(0.2) ? 'vertical' : yes(0.25) ? 'carrier' : 'runway', fuel: r([0.5, 0.75, 1, 1]), probe: yes(0.4), livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
+  if (combat) { const pts: Modular['pts'] = {}; for (const p of points(out)) { if (!yes(stealth && p.out ? 0.15 : 0.6)) continue; const k = r(WEAPONS.concat(EXTRAS).filter((q) => fits(p, q) > 0)); pts[p.id] = [k, 1 + Math.floor(Math.random() * fits(p, k))]; } return normalise({ ...out, pts }); }
+  return out;
 }
 
 let cockpit: Cockpit | null = null;
@@ -185,6 +208,8 @@ async function boot() {
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.id === 'reset') { delete state.specs[state.id]; load(true); save(); return; }
+    if (b.dataset.open) { openPt = openPt === b.dataset.open ? '' : (b.dataset.open as Slot); const at = $('opts').scrollTop; panel(); $('opts').scrollTop = at; document.querySelector<HTMLElement>(`[data-open="${b.dataset.open}"]`)?.focus({ preventScroll: true }); document.querySelector('.hp.on')?.scrollIntoView({ block: 'nearest' }); return; }
+    if (b.dataset.pt) { const id = b.dataset.pt as Slot, m = normalise(spec() as Modular), pts = { ...m.pts }, at = $('opts').scrollTop, had = pts[id], p = points(m).find((q) => q.id === id)!; if (b.dataset.n) pts[id] = [had![0], +b.dataset.n]; else if (b.dataset.store) pts[id] = [b.dataset.store as StoreKey, Math.min(fits(p, b.dataset.store as StoreKey), Math.max(1, had?.[1] ?? 1))]; else delete pts[id]; const q = b.dataset.n ? `[data-pt="${id}"][data-n]` : `[data-pt="${id}"][data-store="${b.dataset.store}"]`; set('pts', pts); $('opts').scrollTop = at; document.querySelector<HTMLElement>(q)?.focus({ preventScroll: true }); return; }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
   $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };
@@ -204,8 +229,10 @@ async function boot() {
   $('bView').onclick = () => { const on = !$('stage').classList.contains('tools'); if (on) { note([]); openRisk = ''; risksOpen = false; risks(); } tools(on); };
   $('bFly').onclick = () => fly(mobile);
   $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
-  const tog = (id: string, k: 'engine' | 'gearUp' | 'doors') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
-  tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors');
+  const tog = (id: string, k: 'engine' | 'gearUp' | 'doors' | 'fold' | 'hover') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
+  const showMax = () => $('bMax').setAttribute('aria-pressed', String(maxed)); showMax();
+  $('bMax').onclick = () => { maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } undo = { id: state.id, spec: state.specs[state.id] }; delete state.specs[state.id]; showMax(); thumbs.forEach((c) => delete c.dataset.ok); load(false); note([maxed ? `${preset().name} is fully upgraded.` : `${preset().name} is back to how it starts out.`]); fleet(); save(); };
+  tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors'); tog('bFold', 'fold'); tog('bHover', 'hover');
   $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
   $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
 }

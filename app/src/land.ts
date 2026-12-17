@@ -1,7 +1,7 @@
 // The test range: airfield, hills, sea, trees, sky. Height comes from one formula kept identical in JS and GLSL,
 // so what you see is what the wheels touch.
 import * as THREE from 'three';
-import { V, M, ball, bar, box, merge, revolve, tube, type Geo } from './geo';
+import { V, M, Loft, ball, bar, box, merge, range, revolve, tube, type Geo } from './geo';
 import { solid, type Kit, type PalKey } from './materials';
 import { SKY } from './scene';
 import type { Ground } from './sim';
@@ -23,16 +23,32 @@ const H_GLSL = /* glsl */ `
   h+=ss(2400.,9000.,x)*420.*(.5+.5*sin(u*.0009+v*.0007)); float sea=ss(2500.,3700.,-x+420.*sin(z*.0009)); h=h*(1.-sea)-40.*sea;
   float fl=(1.-ss(420.,1300.,abs(x)))*(1.-ss(6300.,7600.,abs(z))); return h*(1.-fl)+12.*fl; }`;
 
-export const onPaved = (x: number, z: number) => (Math.abs(x) < 24 && Math.abs(z) < 905) || (x > 24 && x < 96 && (Math.abs(Math.abs(z) - 780) < 13 || Math.abs(z) < 13)) || (x > 70 && x < 96 && Math.abs(z) < 793) || (x > 90 && x < 260 && z > -190 && z < 150);
-export const ground: Ground = (x, z) => { const h = height(x, z); return { y: Math.max(h, 0), kind: h < 0 ? 'water' : onPaved(x, z) ? 'runway' : 'grass' }; };
+/** The carrier: anchored west of the field, bow to +z. Deck outline is half-width to port and starboard at a few stations. */
+export const SHIP = { x: -7200, z: 0, y: 19.5, strip: 7, cat: -11, catZ: 46, wires: [-108, -96, -84, -72] };
+export const PAD = { x: -84, z: -300 };
+const EDGE: [z: number, port: number, starboard: number][] = [[146, 15, 15], [118, 19, 24], [62, 30, 33], [-40, 34, 33], [-146, 30, 25]];
+const edge = (z: number) => { for (let i = 1; i < EDGE.length; i++) if (z >= EDGE[i][0]) { const a = EDGE[i], b = EDGE[i - 1], t = (z - a[0]) / (b[0] - a[0]); return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; } return [0, 0]; };
+/** Height of the ship under this point, or 0 when it isn't there. */
+export function shipAt(x: number, z: number) { const lx = x - SHIP.x, lz = z - SHIP.z; if (lz > 146 || lz < -146 || Math.abs(lx) > 35) return 0; const [p, s] = edge(lz); if (lx > p || lx < -s) return 0; return lx < -21 && lz > 14 && lz < 62 ? SHIP.y + 20 : SHIP.y; }
+export const wire = (x: number, z: number) => { const lz = z - SHIP.z; if (!shipAt(x, z)) return 0; if (lz > SHIP.wires[3] + 8) return -1; if (Math.abs(x - SHIP.x - SHIP.strip) > 20) return 0; const i = SHIP.wires.findIndex((w) => lz >= w && lz < w + 5); return i + 1; };
+export const onPaved = (x: number, z: number) => (Math.hypot(x - PAD.x, z - PAD.z) < 19) || (Math.abs(x) < 24 && Math.abs(z) < 905) || (x > 24 && x < 96 && (Math.abs(Math.abs(z) - 780) < 13 || Math.abs(z) < 13)) || (x > 70 && x < 96 && Math.abs(z) < 793) || (x > 90 && x < 260 && z > -190 && z < 150);
+export const ground: Ground = (x, z) => { const d = shipAt(x, z); if (d) return { y: d, kind: 'deck' }; const h = height(x, z); return { y: Math.max(h, 0), kind: h < 0 ? 'water' : onPaved(x, z) ? 'runway' : 'grass' }; };
 
+const NOISE = SKY.replace(/float n2\(vec2 p\)\{[\s\S]*$/, 'uniform sampler2D uN; float n2(vec2 p){return texture2D(uN,p/32.).g;} float f2(vec2 p){return texture2D(uN,p/32.).r;}');
+function noiseMap() {
+  const N = 512, P = 32, g = new Float32Array(P * 8 * P * 8), px = new Uint8Array(N * N * 4), cell = (x: number, y: number, n: number) => g[((y % n) + n) % n * 256 + (((x % n) + n) % n)]; let s = 7; for (let i = 0; i < g.length; i++) { s = (s * 48271) % 2147483647; g[i] = s / 2147483647; }
+  const val = (x: number, y: number, n: number) => { const i = Math.floor(x), j = Math.floor(y); let f = x - i, h = y - j; f = f * f * (3 - 2 * f); h = h * h * (3 - 2 * h); const a = cell(i, j, n), b = cell(i + 1, j, n), c = cell(i, j + 1, n), d = cell(i + 1, j + 1, n); return a + (b - a) * f + (c - a) * h + (a - b - c + d) * f * h; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = (x / N) * P, v = (y / N) * P, a = val(u, v, P), f = a * 0.5 + val(u * 2, v * 2, 64) * 0.27 + val(u * 4, v * 4, 128) * 0.14 + val(u * 8, v * 8, 256) * 0.09, k = (y * N + x) * 4; px[k] = f * 255; px[k + 1] = a * 255; px[k + 3] = 255; }
+  const t = new THREE.DataTexture(px, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
 const hash = (a: number, b: number) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); };
 
+const tm = new THREE.Matrix4(), tq = new THREE.Quaternion(), tp = new THREE.Vector3(), ts = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 export class Land {
   group = new THREE.Group(); sunDir = V(0.42, 0.62, 0.66).normalize(); sky: THREE.Mesh;
-  private u: Record<string, THREE.IUniform>; private ter: THREE.Mesh; private trees: THREE.InstancedMesh; private tc = V(1e9, 0, 1e9); private clouds: THREE.Sprite[] = []; private papi: { m: THREE.MeshBasicMaterial; dir: number; a: number }[] = []; private sock: THREE.Object3D;
+  private u: Record<string, THREE.IUniform>; private ter: THREE.Mesh; private trees: THREE.InstancedMesh; private tc = V(1e9, 0, 1e9); private clouds: THREE.Sprite[] = []; private papi: { m: THREE.MeshBasicMaterial; dir: number; a: number; z: number; y: number; x: number }[] = []; private sock: THREE.Object3D;
   constructor(kit: Kit, mobile: boolean) {
-    this.u = { uO: { value: new THREE.Vector2() }, uSun: { value: this.sunDir }, uT: { value: 0 }, uPl: { value: new THREE.Vector4(0, 0, 0, 1e4) }, uPs: { value: new THREE.Vector2(10, 10) } };
+    const uN = { value: noiseMap() }; this.u = { uN, uO: { value: new THREE.Vector2() }, uSun: { value: this.sunDir }, uT: { value: 0 }, uPl: { value: new THREE.Vector4(0, 0, 0, 1e4) }, uPs: { value: new THREE.Vector2(10, 10) } };
     // ---- ground: one grid, fine underneath and coarse far away
     const n = mobile ? 52 : 68, line: number[] = []; for (let i = -n; i <= n; i++) line.push(Math.sign(i) * 24 * Math.abs(i) * (1 + Math.pow(Math.abs(i) / (n * 0.34), 2.15)));
     const W = line.length, pos = new Float32Array(W * W * 3), idx: number[] = [];
@@ -42,13 +58,13 @@ export class Land {
       uniforms: this.u,
       vertexShader: `uniform vec2 uO; varying vec3 vW; varying vec3 vN; varying float vH; ${H_GLSL}
         void main(){ vec2 p=position.xz+uO; float h=H(p); float e=10.+length(position.xz)*.03; vN=normalize(vec3(H(p-vec2(e,0.))-H(p+vec2(e,0.)),2.*e,H(p-vec2(0.,e))-H(p+vec2(0.,e)))); vH=h; vec3 w=vec3(p.x,max(h,0.),p.y); vW=w; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
-      fragmentShader: SKY + /* glsl */ `
+      fragmentShader: NOISE + /* glsl */ `
         varying vec3 vW; varying vec3 vN; varying float vH; uniform float uT; uniform vec4 uPl; uniform vec2 uPs;
         float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; float w=max(fwidth(p.x)+fwidth(p.y),.02); return 1.-smoothstep(-w,w,max(d.x,d.y)); }
         void main(){ vec2 p=vW.xz; vec3 V=vW-cameraPosition; float D=length(V); V/=D; vec3 n=normalize(vN); vec3 c; float spec=0.;
          vec2 m=p;
-         if(vH<.0){ float dp=clamp(-vH/34.,0.,1.); vec2 w=m*.03; float a=n2(w*1.7+uT*.35)-n2(w*1.7+3.-uT*.3), b=n2(w.yx*1.9-uT*.33)-n2(w.yx*1.9+5.+uT*.28); float nr=smoothstep(260.,20.,D); a+=nr*.55*(n2(w*9.+uT*.9)-n2(w*9.+7.-uT*.8)); b+=nr*.55*(n2(w.yx*10.-uT*.85)-n2(w.yx*10.+3.+uT*.8)); float fl=1./(1.+D*.0012); n=normalize(vec3(a*.28*fl,1.,b*.28*fl));
-           c=mix(vec3(.10,.36,.36),vec3(.018,.10,.16),dp); float fr=pow(1.-max(dot(-V,n),0.),4.); vec3 r=reflect(V,n); r.y=abs(r.y); c=mix(c,sky(r),.08+.6*fr); spec=pow(max(dot(r,uSun),0.),180.)*1.4; c=mix(vec3(.72,.74,.70),c,smoothstep(.0,.06,dp+ (n2(m*.06+uT*.12)-.5)*.05)); 
+         if(vH<.0){ float dp=clamp(-vH/34.,0.,1.); vec2 w=m*.03; float a=n2(w*1.7+uT*.35)-n2(w*1.7+3.-uT*.3), b=n2(w.yx*1.9-uT*.33)-n2(w.yx*1.9+5.+uT*.28); float nr=smoothstep(260.,20.,D); a+=nr*.3*(n2(w*9.+uT*.9)-n2(w*9.+7.-uT*.8)); b+=nr*.3*(n2(w.yx*10.-uT*.85)-n2(w.yx*10.+3.+uT*.8)); float fl=1./(1.+D*.0012); n=normalize(vec3(a*.28*fl,1.,b*.28*fl));
+           c=mix(vec3(.10,.36,.36),vec3(.018,.10,.16),dp); float fr=pow(1.-max(dot(-V,n),0.),4.); vec3 r=reflect(V,n); r.y=abs(r.y); c=mix(c,sky(r),.08+.6*fr); spec=pow(max(dot(r,uSun),0.),240.)*.9; c=mix(vec3(.72,.74,.70),c,smoothstep(.0,.06,dp+ (n2(m*.06+uT*.12)-.5)*.05)); 
          } else {
            float a=f2(m*.0042), b=f2(m*.021+9.), d=n2(m*.31); c=mix(vec3(.115,.135,.050),vec3(.235,.205,.095),smoothstep(.34,.66,a)); c*=.78+.44*b; c*=.9+.2*d*smoothstep(900.,60.,D); float gr=D<220.?(n2(m*2.3)-.5)*smoothstep(220.,15.,D):0.; c*=1.+gr*.5;
            vec2 fc=floor((p+vec2(60.*sin(p.y*.002),0.))/vec2(330.,250.)); float fh=h2(fc+3.); vec2 fe=abs(fract((p+vec2(60.*sin(p.y*.002),0.))/vec2(330.,250.))-.5); float farm=smoothstep(.52,.60,f2(m*.0011+20.))*smoothstep(.80,.93,n.y)*step(120.,abs(p.x)); // paddocks
@@ -58,6 +74,7 @@ export class Land {
            // airfield paint
            float ax=abs(p.x), az=abs(p.y); float tar=bx(p,vec2(0.),vec2(22.5,900.)); float tw=max(max(bx(p,vec2(83.,0.),vec2(10.,790.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(32.,10.))),bx(p,vec2(52.,0.),vec2(32.,10.)));
            float ap=bx(p,vec2(176.,-20.),vec2(84.,168.)); c=mix(c,vec3(.085,.088,.092)*(.86+.28*f2(m*.09)+gr*.16),max(tar,tw)); c*=1.-.28*tar*smoothstep(.12,.02,abs(fract(p.x/7.5+.5)-.5)*7.5)*smoothstep(160.,20.,D); c=mix(c,vec3(.30,.295,.275)*(.9+.2*f2(m*.05)),ap*(1.-tar)); c=mix(c,vec3(.2),ap*step(.97,max(fract(p.x/14.),fract(p.y/14.)))*.6*smoothstep(700.,100.,D));
+           float pr=length(p-vec2(-84.,-300.)), pw=max(fwidth(pr),.05); c=mix(c,vec3(.25,.25,.24)*(.9+.2*f2(m*.2)),1.-smoothstep(19.-pw,19.+pw,pr)); c=mix(c,vec3(.75,.74,.7),(1.-smoothstep(.4,.4+pw,abs(pr-15.)))+max(bx(p,vec2(-84.,-300.),vec2(.5,5.)),bx(p,vec2(-84.,-300.),vec2(5.,.5))));
            float tyre=tar*smoothstep(9.,0.,ax)*smoothstep(520.,700.,az)*smoothstep(880.,760.,az); c=mix(c,vec3(.03),tyre*.55);
            vec3 wh=vec3(.72,.72,.69); float mk=tar*max(max(bx(vec2(ax,az),vec2(0.,0.),vec2(.45,1e4))*step(.5,fract(p.y/60.))*step(az,740.), bx(vec2(ax,az),vec2(20.8,0.),vec2(.5,890.))), max(bx(vec2(ax,az),vec2(11.,868.),vec2(8.6,16.))*step(.45,fract(ax/3.6)), bx(vec2(ax,az),vec2(8.,600.),vec2(3.,26.))));
            c=mix(c,wh,mk); c=mix(c,vec3(.62,.44,.06),max(bx(p,vec2(83.,0.),vec2(.25,788.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(34.,.25)))*tw);
@@ -72,7 +89,7 @@ export class Land {
         }`,
     }));
     this.ter.frustumCulled = false;
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uSun: { value: this.sunDir } }, vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: SKY + `void main(){ vec3 d=normalize(vD); vec3 c=sky(d); if(d.y>.01){ vec2 q=d.xz/(d.y+.10)*1.3; float k=smoothstep(.50,.78,f2(q))*smoothstep(.01,.22,d.y); c=mix(c,vec3(.97),k*.6); } gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uN, uSun: { value: this.sunDir } }, vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: NOISE + `void main(){ vec3 d=normalize(vD); vec3 c=sky(d); if(d.y>.01){ vec2 q=d.xz/(d.y+.10)*1.3; float k=smoothstep(.50,.78,f2(q))*smoothstep(.01,.22,d.y); c=mix(c,vec3(.97),k*.6); } gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
     this.sky.frustumCulled = false; this.sky.renderOrder = -10;
     this.group.add(this.sky, this.ter);
 
@@ -92,7 +109,8 @@ export class Land {
     s('lgrey', bar(V(-60, y, -520), V(-60, y + 7, -520), 0.12, 6));
     this.group.add(new THREE.Mesh(merge(S), kit.solidMat));
     this.sock = new THREE.Mesh(solid(revolve([[0, 0.7], [-5, 0.3]], 12), 'orange'), kit.solidMat); this.sock.position.set(-60, y + 7, -520); this.group.add(this.sock);
-    for (const dir of [1, -1]) for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), m); b.position.set(dir * (36 + i * 7), y + 1.2, -dir * 600); this.group.add(b); this.papi.push({ m, dir, a: [3.5, 3.17, 2.83, 2.5][i] }); }
+    for (const dir of [1, -1]) for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), m); b.position.set(dir * (36 + i * 7), y + 1.2, -dir * 600); this.group.add(b); this.papi.push({ m, dir, a: [3.5, 3.17, 2.83, 2.5][i], z: -dir * 600, y: FIELD + 1, x: 0 }); }
+    this.ship(kit);
 
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!;
     for (let i = 0; i < 26; i++) { const a = 64 + (hash(i, 1) - 0.5) * 66, b = 70 + (hash(i, 2) - 0.5) * 34, r = 14 + hash(i, 3) * 22, q = x.createRadialGradient(a, b, 0, a, b, r); q.addColorStop(0, 'rgba(255,255,255,.3)'); q.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = q; x.fillRect(0, 0, 128, 128); }
@@ -105,17 +123,52 @@ export class Land {
     (this.u.uPl.value as THREE.Vector4).set(p.x, p.z, heading, Math.max(0, agl)); (this.u.uPs.value as THREE.Vector2).set(size.len, size.span);
     this.sky.position.copy(cam);
     for (const c of this.clouds) { for (const k of ['x', 'z'] as const) { const d = c.position[k] - cam[k]; if (d > 6000) c.position[k] -= 12000; else if (d < -6000) c.position[k] += 12000; } }
-    for (const q of this.papi) { const d = (-q.dir * 600 - p.z) * q.dir, a = (Math.atan2(p.y - FIELD - 1, Math.max(d, 1)) * 180) / Math.PI; q.m.color.set(d > 0 && a > q.a ? 0xffffff : 0xff2a14); }
+    for (const q of this.papi) { const d = (q.z - p.z) * q.dir, a = (Math.atan2(p.y - q.y, Math.max(d, 1)) * 180) / Math.PI; q.m.color.set(d > 0 && a > q.a ? 0xffffff : 0xff2a14); }
     this.sock.rotation.y = 0.5 + Math.sin(t * 0.7) * 0.15;
-    if (Math.hypot(p.x - this.tc.x, p.z - this.tc.z) > 160) { this.tc.copy(p); this.plant(p.x, p.z); }
+    const far = Math.hypot(p.x - this.tc.x, p.z - this.tc.z) > 900; this.tc.copy(p); if (far) for (let k = 0; k < 12; k++) this.plant(p.x, p.z); else this.plant(p.x, p.z);
   }
+  private cells = new Map<number, number>(); private who: Float64Array | null = null; private spare: number[] = []; private row = 0; private scan = 0;
+  /** Trees come and go at the edge of sight, a few rows of the map each frame so there is never a hitch. */
   private plant(cx: number, cz: number) {
-    const C = 64, R = this.trees.instanceMatrix.count > 500 ? 1500 : 1100, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V(), p = V(); let k = 0; const cells: [number, number, number][] = [];
-    for (let i = Math.floor((cx - R) / C); i <= (cx + R) / C; i++) for (let j = Math.floor((cz - R) / C); j <= (cz + R) / C; j++) { const h = hash(i, j), d = Math.hypot(i * C - cx, j * C - cz); if (d < R && h < 0.36 + 0.4 * Math.max(0, Math.sin(i * 0.21) * Math.sin(j * 0.17))) cells.push([i, j, d]); }
-    cells.sort((a, b) => a[2] - b[2]);
-    for (const [i, j] of cells) { if (k >= this.trees.instanceMatrix.count) break; const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C; if ((Math.abs(x) < 70 && Math.abs(z) < 2600) || (x > 20 && x < 290 && Math.abs(z) < 860)) continue; const h = height(x, z); if (h < 7) continue; const f = 0.9 + hash(i + 3, j + 5) * 1.1; m.compose(p.set(x, h, z), q.setFromAxisAngle(V(0, 1, 0), hash(i, j + 3) * 6.28), s.set(f, f * (0.85 + hash(j, i) * 0.4), f)); this.trees.setMatrixAt(k++, m); }
-    this.trees.count = k; this.trees.instanceMatrix.needsUpdate = true;
+    const T = this.trees, C = 64, N = T.instanceMatrix.count, R = N > 500 ? 1500 : 1100, R2 = R * R, m = tm; let dirty = false;
+    if (!this.who) { this.who = new Float64Array(N).fill(-1); for (let i = N; i--;) { this.spare.push(i); T.setMatrixAt(i, m.makeScale(0, 0, 0)); } T.count = N; dirty = true; }
+    for (let k = 0; k < Math.ceil(N / 10); k++) { const at = (this.scan = (this.scan + 1) % N), key = this.who[at]; if (key < 0) continue; const i = Math.floor(key / 8192) - 4096, j = (key % 8192) - 4096, dx = i * C - cx, dz = j * C - cz; if (dx * dx + dz * dz > R2 * 1.1) { this.cells.delete(key); this.who[at] = -1; this.spare.push(at); T.setMatrixAt(at, m.makeScale(0, 0, 0)); dirty = true; } }
+    if (this.cells.size > 5000) for (const [key, at] of this.cells) if (at < 0) this.cells.delete(key);
+    const i0 = Math.floor((cx - R) / C), rows = Math.ceil((2 * R) / C) + 1;
+    for (let k = 0; k < 4; k++) {
+      const i = i0 + (this.row = (this.row + 1) % rows), dx = i * C - cx, half = Math.sqrt(Math.max(0, R2 - dx * dx));
+      for (let j = Math.ceil((cz - half) / C); j <= (cz + half) / C; j++) {
+        const key = (i + 4096) * 8192 + j + 4096; if (this.cells.has(key)) continue; let at = -1;
+        if (hash(i, j) < 0.36 + 0.4 * Math.max(0, Math.sin(i * 0.21) * Math.sin(j * 0.17))) {
+          const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C, clear = (Math.abs(x) < 70 && Math.abs(z) < 2600) || (x > 20 && x < 290 && Math.abs(z) < 860) || Math.hypot(x - PAD.x, z - PAD.z) < 90, h = clear ? 0 : height(x, z);
+          if (h >= 7) { if (!this.spare.length) continue; at = this.spare.pop()!; const f = 0.9 + hash(i + 3, j + 5) * 1.1; T.setMatrixAt(at, m.compose(tp.set(x, h, z), tq.setFromAxisAngle(UP, hash(i, j + 3) * 6.28), ts.set(f, f * (0.85 + hash(j, i) * 0.4), f))); this.who[at] = key; dirty = true; }
+        }
+        this.cells.set(key, at);
+      }
+    }
+    if (dirty) T.instanceMatrix.needsUpdate = true;
   }
-  dispose() { this.group.traverse((m: any) => { m.geometry?.dispose(); if (m.material && m.material !== (this.trees.material as any)) { m.material.map?.dispose(); m.material.dispose(); } }); this.trees.dispose(); }
+  private ship(kit: Kit) {
+    const S: Geo[] = [], s = (k: PalKey, ...q: Geo[]) => q.forEach((g) => S.push(solid(g, k))), g = new THREE.Group(), Y = SHIP.y; g.position.set(SHIP.x, 0, SHIP.z);
+    const hull = new Loft([{ z: 138, y: 8, w: 1.5, t: 9.5, b: 8, n: 2.4 }, { z: 112, y: 8, w: 11, t: 9.8, b: 11, n: 3 }, { z: 60, y: 8, w: 18, t: 10, b: 13, n: 4 }, { z: -110, y: 8, w: 19, t: 10, b: 13, n: 4 }, { z: -141, y: 8, w: 16, t: 10, b: 9, n: 4 }]);
+    s('grey', ...hull.skin(range(138, -141, 22), { na: 28 })); s('grey', box(34, 16, 1, V(0, 10, -141)));
+    const pts = [...EDGE.map(([z, p]) => [p, z]), ...EDGE.slice().reverse().map(([z, , q]) => [-q, z])], skirt = new THREE.BufferGeometry(), sp: number[] = [], sn: number[] = [], su: number[] = []; // deck edge
+    pts.forEach(([x, z], i) => { const [x2, z2] = pts[(i + 1) % pts.length], l = Math.hypot(x2 - x, z2 - z), nx = -(z2 - z) / l, nz = (x2 - x) / l, sg = nx * x + nz * z > 0 ? 1 : -1, q = [[x, Y], [x2, Y], [x2 * 0.93, Y - 5], [x * 0.93, Y - 5]], zz = [z, z2, z2, z]; for (const k of sg > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { sp.push(q[k][0], q[k][1], zz[k]); sn.push(nx * sg, 0, nz * sg); su.push(0, 0); } });
+    skirt.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); skirt.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3)); skirt.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); skirt.setIndex([...Array(sp.length / 3).keys()]); s('grey', skirt);
+    // island, masts, dishes
+    s('grey', box(9, 9, 40, V(-27, Y + 4.5, 38)), box(8, 5, 26, V(-27, Y + 11.5, 36)), box(7, 4, 13, V(-27, Y + 16, 42)), box(5, 8, 8, V(-27, Y + 17, 26))); s('visor', box(8.3, 1.5, 11, V(-26.7, Y + 12.2, 46)), box(7.3, 1.4, 10, V(-26.8, Y + 16.4, 43.6))); s('dark', bar(V(-27, Y + 18, 38), V(-27, Y + 33, 37), 0.5, 8), bar(V(-27, Y + 27, 34), V(-27, Y + 27, 42), 0.2, 6), box(3.6, 2.4, 0.6, V(-27, Y + 24, 40)), tube(1.7, 0.5, -0.5, 16).applyMatrix4(M(V(-27, Y + 21.5, 26), [Math.PI / 2, 0, 0])));
+    for (const [x, z] of [[-24, 76], [-17, 78], [-25, 0], [-18, -4]]) s('yellow', box(2, 1.3, 3.6, V(x, Y + 0.9, z))); for (const z of SHIP.wires) s('dark', bar(V(SHIP.strip - 17, Y + 0.12, z), V(SHIP.strip + 17, Y + 0.12, z), 0.09, 5)); s('lgrey', box(5, 1.2, 2.4, V(36, Y - 0.6, -52)));
+    g.add(new THREE.Mesh(merge(S), kit.solidMat));
+    // painted deck: one picture, so the lines never flicker from far away
+    const c = document.createElement('canvas'); c.width = 512; c.height = 2048; const x = c.getContext('2d')!, U = (v: number) => 256 - v * 6.8, W = (v: number) => 1024 - v * 6.8; x.fillStyle = '#4b4f50'; x.fillRect(0, 0, 512, 2048); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${i % 2 ? '20,22,24' : '120,122,120'},${0.03 + hash(i, 4) * 0.05})`; const r = 6 + hash(i, 5) * 40; x.fillRect(hash(i, 1) * 512, hash(i, 2) * 2048, r * 0.5, r * 2); }
+    const line = (x0: number, z0: number, x1: number, z1: number, w: number, col: string, dash: number[] = []) => { x.strokeStyle = col; x.lineWidth = w * 6.8; x.setLineDash(dash.map((d) => d * 6.8)); x.beginPath(); x.moveTo(U(x0), W(z0)); x.lineTo(U(x1), W(z1)); x.stroke(); }, st = SHIP.strip;
+    x.fillStyle = 'rgba(15,16,17,.4)'; x.fillRect(U(st + 5), W(-40), 68, 560); line(st - 13, -144, st - 13, 138, 0.8, '#e9e6da'); line(st + 13, -144, st + 13, 124, 0.8, '#e9e6da'); line(st, -144, st, 140, 0.7, '#e9e6da', [6, 4]); line(st - 13, -134, st + 13, -134, 1.1, '#e9e6da');
+    for (const q of [SHIP.cat, SHIP.cat - 11]) { line(q, SHIP.catZ - 4, q, 143, 0.5, '#1c1e1f'); line(q - 2.4, SHIP.catZ - 4, q + 2.4, SHIP.catZ - 4, 0.7, '#d9a21b'); line(q, SHIP.catZ - 30, q, SHIP.catZ - 6, 0.35, '#d9a21b', [3, 2]); } line(SHIP.cat + 6, 20, SHIP.cat + 6, 140, 0.5, '#c23a22', [5, 3]);
+    x.strokeStyle = '#e9e6da'; x.setLineDash([]); x.lineWidth = 5; x.beginPath(); x.arc(U(st), W(-18), 62, 0, 7); x.stroke(); x.fillStyle = '#e9e6da'; x.textAlign = 'center'; x.font = '110px "Saira Stencil One",Impact,sans-serif'; x.save(); x.translate(U(st), W(116)); x.fillText('07', 0, 0); x.restore();
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const top = new THREE.BufferGeometry(), tp: number[] = [], tu: number[] = [], ti: number[] = []; EDGE.forEach(([z, p, q], i) => { tp.push(p, Y, z, -q, Y, z); for (const v of [p, -q]) tu.push(U(v) / 512, 1 - W(z) / 2048); if (i) { const k = i * 2; ti.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
+    top.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); top.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2)); top.setIndex(ti); top.computeVertexNormals(); const deck = new THREE.Mesh(top, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide })); deck.receiveShadow = true; g.add(deck); this.group.add(g);
+    for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), m); b.position.set(SHIP.x + 34 + i * 2.6, Y + 1.4, SHIP.z - 52); this.group.add(b); this.papi.push({ m, dir: 1, a: [4.05, 3.6, 3.2, 2.8][i], z: SHIP.z - 92, y: Y, x: SHIP.x }); }
+  }
+  dispose() { this.group.traverse((m: any) => { m.geometry?.dispose(); if (m.material && m.material !== (this.trees.material as any)) { m.material.map?.dispose(); m.material.dispose(); } }); this.trees.dispose(); (this.u.uN.value as THREE.Texture).dispose(); }
 }
 void tube;

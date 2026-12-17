@@ -17,8 +17,8 @@ export class Viewer {
   ac: Aircraft | null = null; spec: Spec | null = null;
   /** set from the systems report: 0..1 wing droop, 0..1 tail glow at full throttle */
   strain = { droop: 0, hot: 0 };
-  want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false };
-  private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0 };
+  want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false, fold: false, hover: false };
+  private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0 };
   /** the person has turned the view themselves, so leave it alone */ private moved = false; private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
   private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
   private smoke: THREE.Points | null = null; private smokeU = { uT: { value: 0 }, uA: { value: 0 }, uS: { value: 1 } };
@@ -100,18 +100,18 @@ export class Viewer {
   private pose(dt: number) {
     const ac = this.ac!; const n = this.now, w = this.want, T = this.t;
     const to = (a: number, b: number, r: number) => ease(a, b, r, dt);
-    const before = n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4, snap = dt === 0;
-    if (!snap) { n.explode = to(n.explode, w.explode, 9); n.gear = to(n.gear, w.gearUp ? 1 : 0, 3.2); n.doors = to(n.doors, w.doors ? 1 : 0, 4); n.power = to(n.power, w.engine ? 1 : 0, 1.7); n.droop = to(n.droop, this.strain.droop, 5); n.hot = to(n.hot, w.engine ? this.strain.hot : 0, 0.55); if (this.spec?.kind === 'modular') n.sweep = to(n.sweep, this.spec.sweep, 5); }
+    const before = n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4 + n.fold * 7e5 + n.jet * 9e6 + n.hook * 1e8, snap = dt === 0;
+    if (!snap) { n.explode = to(n.explode, w.explode, 9); n.gear = to(n.gear, w.gearUp ? 1 : 0, 3.2); n.doors = to(n.doors, w.doors ? 1 : 0, 4); n.power = to(n.power, w.engine ? 1 : 0, 1.7); n.droop = to(n.droop, this.strain.droop, 5); n.fold = to(n.fold, w.fold && ac.fold.length ? 1 : 0, 2.2); n.jet = to(n.jet, w.hover && ac.swivel.length ? 1 : 0, 2.2); n.hook = to(n.hook, w.hover || w.fold ? 1 : 0, 3); n.hot = to(n.hot, w.engine ? this.strain.hot : 0, 0.55); if (this.spec?.kind === 'modular') n.sweep += clamp((this.spec.sweep - n.sweep) * 2.2, -0.3, 0.3) * dt; if (this.spec?.kind === 'modular' && Math.abs(this.spec.sweep - n.sweep) < 0.002) n.sweep = this.spec.sweep; }
     const e = n.explode;
     if (e !== this.wasE) { const k = (1 + 0.34 * e) / (1 + 0.34 * this.wasE); this.cam.position.sub(this.ctl.target).multiplyScalar(k).add(this.ctl.target); this.wasE = e; } // step back as it comes apart
     const chk = this.reduced ? 0 : n.power, roll = Math.sin(T * 1.3) * chk, pitch = -Math.sin(T * 0.9 + 1) * chk; // control check while the engine runs
-    rig(ac, this.kit, { ...n, burn: n.power, roll, pitch, yaw: roll, flap: 0 }, T, dt);
+    rig(ac, this.kit, { ...n, burn: n.power, roll, pitch, yaw: roll, flap: 0, jet: n.jet, fold: n.fold, hook: n.hook, probe: 1 }, T, dt);
     if (this.smoke) { this.smoke.visible = n.power > 0.02; this.smokeU.uT.value = T; this.smokeU.uA.value = n.power; this.smokeU.uS.value = (this.renderer.domElement.height / 2) / Math.tan((this.cam.fov * Math.PI) / 360); }
     // stance: sit on the wheels, or bank in flight
     const cz = ac.body.userData.cz, st = stance(ac, cz);
     ac.body.position.set(0, 0, -cz);
     ac.group.rotation.set(st.up, 0, 0); ac.group.position.set(0, st.height + e * 1.1, 0);
-    const moved = before !== n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4;
+    const moved = before !== n.explode + n.gear * 10 + n.doors * 100 + n.sweep * 1000 + n.droop * 5e4 + n.fold * 7e5 + n.jet * 9e6 + n.hook * 1e8;
     if (snap || moved || (n.power > 0.02 && n.power < 0.98)) this.renderer.shadowMap.needsUpdate = true;
     return moved || n.power > 0.003 || n.hot > 0.003;
   }
@@ -139,7 +139,7 @@ export class Viewer {
     const r = this.renderer, pr = r.getPixelRatio(), el = r.domElement, w = Math.min(out.width, el.width), h = Math.min(out.height, el.height), keep = { ac: this.ac, spec: this.spec, want: { ...this.want }, now: { ...this.now }, smoke: this.smoke, hi: this.hiMats };
     if (keep.ac) keep.ac.group.visible = false;
     const ac = build(spec, this.kit); this.ac = ac; this.spec = spec; this.smoke = null; this.scene.add(ac.group);
-    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: spec.kind === 'modular' }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0, droop: 0, hot: 0 });
+    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: spec.kind === 'modular', fold: false, hover: false }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0 });
     const bb = bounds(ac.body); ac.body.userData.cz = (bb.min.z + bb.max.z) / 2;
     this.pose(0);
     const hang = this.world.hangar.visible, sky = this.world.sky.visible, bg = this.scene.background, env = this.scene.environment, fog = this.scene.fog;
