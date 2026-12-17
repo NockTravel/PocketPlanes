@@ -11,10 +11,10 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (
 export interface Craft { /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
   thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
-  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical';
+  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean;
 }
 type Lean = Omit<Report, 'run' | 'warns' | 'launchMax' | 'landMax' | 'dashMax'>;
-export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops });
+export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough' });
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
   return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
@@ -34,13 +34,13 @@ export function launchMax(c: Craft): { up: number; down: number; /** with a shor
 }
 
 /** Metres of runway needed at full throttle. Infinity when it never gets there. */
-export function takeoffRun(c: Craft) {
-  const s = new Sim(c, () => ({ y: 0, kind: 'runway' }), 1, 0), i: Input = { pitch: 0, roll: 0, throttle: 1, gearDown: true, brake: false, free: true, easy: true, hover: false, dump: false }; s.place(0, 0, null, 0, 0); s.power = 1; s.flap = 1;
+export function takeoffRun(c: Craft, kind: 'runway' | 'dirt' = 'runway') {
+  const s = new Sim(c, () => ({ y: 0, kind }), 1, 0), i: Input = { pitch: 0, roll: 0, throttle: 1, gearDown: true, brake: false, free: true, easy: true, hover: false, dump: false }; s.place(0, 0, null, 0, 0); s.power = 1; s.flap = 1;
   for (let t = 0; t < 120; t += 0.1) { s.step(0.1, i); if (s.speed > s.stall(1) * 1.06) return Math.max(40, s.pos.z * 1.08); if (s.end) break; } return Infinity;
 }
 
 export interface Input { /** -1..1, positive pulls the nose up */ pitch: number; /** -1..1, positive rolls right */ roll: number; throttle: number; gearDown: boolean; brake: boolean; /** nobody is holding the stick: fly level */ free: boolean; /** smooth steering: the stick picks a turn and a climb, and the plane works out the rest. Otherwise the stick is roll and pull. */ easy: boolean; /** nozzles down */ hover: boolean; dump: boolean }
-export type Ground = (x: number, z: number) => { y: number; kind: 'runway' | 'grass' | 'water' | 'deck' };
+export type Ground = (x: number, z: number) => { y: number; kind: 'runway' | 'dirt' | 'grass' | 'water' | 'deck' };
 export type End = { title: string; text: string } | null;
 
 export class Sim {
@@ -54,7 +54,7 @@ export class Sim {
   /** Call again when the load changes: bombs gone means lighter, cleaner and faster. Dropped tanks take their fuel with them. */
   retune(c: Craft) { if (c !== this.c) this.fuel = Math.min(1, (this.fuel * this.c.fuelKg) / c.fuelKg); this.c = c; this.cd = this.thrustAt(1, c.vMax) / (c.vMax * c.vMax); this.weigh(); }
   private weigh() { const c = this.c; this.mass = c.dry + c.fuelKg * this.fuel; this.gLimit = Math.max(1.5, c.gMax * Math.min(1, 0.85 / ((0.00013 * this.mass + c.hung) / c.strength))); }
-  stall(flap = this.flap) { return Math.sqrt((2 * this.mass * G) / (RHO * this.c.area * (1.5 + 0.5 * flap))); }
+  stall(flap = this.flap) { return Math.sqrt((2 * this.mass * G) / (RHO * this.c.area * (1.5 + (this.c.short ? 0.85 : 0.5) * flap))); }
   get speed() { return this.vel.length(); }
   get kmh() { return this.speed * KMH; }
   get hovering() { return !this.onGround && this.jet > 0.02; }
@@ -75,6 +75,7 @@ export class Sim {
     Object.assign(this, { keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
   /** climb angle to hold once the stick is let go */ private keep = 0; private loop = false; private slip = 0;
+  /** slowing on reverse thrust, m/s2 */ reverse = 0;
   crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
 
   /** Heat and fuel for a share of full thrust. Returns how much of it the engine still gives. */
@@ -158,7 +159,7 @@ export class Sim {
     if (sink > 22 || (g.kind === 'grass' && V > Vs0 * 1.9)) return this.crash('Into the ground', sink > 22 ? `It was dropping at ${Math.round(sink)} metres a second. Start pulling out higher up.` : 'That was terrain, not runway.');
     if (!c.floats && !c.fixed && this.gear > 0.25) return this.crash('Wheels up', 'It slid in on its belly. Put the gear down before you land.');
     if (tilt > 0.42) return this.crash('Wingtip strike', 'Level the wings before you touch down.');
-    const most = c.ops === 'carrier' ? 10 : slow ? 6 : 7.5;
+    const most = c.ops === 'carrier' ? 10 : c.short ? 9 : slow ? 6 : 7.5;
     if (sink > most) return this.crash('Hit too hard', `You came down at ${sink.toFixed(1)} metres a second. ${slow ? 'Keep the throttle just below halfway near the ground.' : 'Ease back just before the ground to slow the drop.'}`);
     if (this.airborneOnce) this.touch = sink;
     this.onGround = true; this.pos.y = g.y + this.h0; this.nose = slow ? this.sit : Math.max(this.sit, this.alpha); this.vel.y = 0; if (V > 3 && !slow) this.heading = Math.atan2(this.vel.x, this.vel.z); this.n = 1; this.down = this.airborneOnce; this.missed = false;
@@ -184,7 +185,7 @@ export class Sim {
 
   /** On the wheels (or floats). */
   private roll(dt: number, i: Input, V0: number) {
-    const c = this.c, m = this.mass, g = this.ground(this.pos.x, this.pos.z), Vs = this.stall(), rough = g.kind === 'grass' ? 0.07 : g.kind === 'water' ? 0.05 : 0.018;
+    const c = this.c, m = this.mass, g = this.ground(this.pos.x, this.pos.z), Vs = this.stall(), rough = g.kind === 'grass' ? 0.07 : g.kind === 'dirt' ? 0.035 : g.kind === 'water' ? 0.05 : 0.018;
     if (g.y < this.pos.y - this.h0 - 1.2) { this.onGround = false; this.n = 0.4; this.trap = 0; return; } // off the edge
     if (g.kind === 'water' && !c.floats) return this.crash('Into the water', 'The wheels ran out of land.');
     const dash = c.ops === 'vertical' && !i.hover && !this.down && i.throttle > 0.6; // a short run: nozzles come halfway down as it picks up speed
@@ -204,13 +205,13 @@ export class Sim {
     if (i.brake || (i.throttle < 0.03 && this.airborneOnce)) this.down = true; // weight goes onto the wheels, so they can grip
     const lift = clamp((V0 / Vs) ** 2 * (this.down ? 0.18 : 0.7), 0, 1);
     if (g.kind === 'deck' && c.ops === 'carrier' && this.down && !this.trap && !this.missed && V0 > 12) { const w = this.wire?.(this.pos.x, this.pos.z) ?? 0; if (w > 0) { if (0.5 * m * V0 * V0 > WIRE * 1.12) { this.missed = true; this.event = 'snap'; } else { this.trap = (V0 * V0) / 150; this.event = 'trap' + w; } } else if (w < 0) { this.missed = true; this.event = 'bolter'; } }
-    const stop = this.trap ? 0 : i.brake ? 0.62 : i.throttle < 0.03 ? 0.25 : 0, res = this.trap + (rough + stop) * G * (1 - lift) + (this.cd * 1.5 * V0 * V0) / m, push = this.trap ? 0 : (T * Math.cos((this.jet * Math.PI) / 2)) / m;
+    const stop = this.trap ? 0 : i.brake ? 0.62 : i.throttle < 0.03 ? 0.25 : 0, res = this.trap + (rough + stop) * G * (1 - lift) + (this.cd * 1.5 * V0 * V0) / m + (this.reverse = i.brake && c.short && V0 > 8 && this.fuel > 0 ? Math.min(5, (0.42 * c.thrust) / m) : 0), push = this.trap ? 0 : (T * Math.cos((this.jet * Math.PI) / 2)) / m;
     const V = Math.max(0, V0 + push * dt - Math.min(res * dt, V0 + push * dt)); if (this.trap && V < 0.5) { this.trap = 0; this.missed = true; }
     this.heading -= this.sx * 0.75 * clamp(V / 6) * (1 / (1 + V / 22)) * dt;
     // the tail comes up with speed on a taildragger; pulling back raises the nose once there is air over the wing
     const bite = clamp((V / Vs - 0.72) / 0.3), rest = lerp(this.sit, Math.min(this.sit, 0.02), clamp((V / Vs - 0.35) / 0.35)), heavy = Math.max(0, -c.balance - 0.2);
     this.nose = lerp(this.nose, rest + bite * Math.max(0, i.pitch) * 0.2 * (1 - heavy * 0.5), 1 - Math.exp(-dt * 3));
-    this.alpha = this.nose; this.n = 1; this.rr = 0; this.stalled = false; this.heavy = false; this.stress = Math.max(0, this.stress - dt * 0.3); this.shake = g.kind === 'grass' ? clamp(V / 60) * 0.5 : this.trap ? 0.8 : i.brake ? clamp(V / 50) * 0.22 : 0;
+    this.alpha = this.nose; this.n = 1; this.rr = 0; this.stalled = false; this.heavy = false; this.stress = Math.max(0, this.stress - dt * 0.3); this.shake = g.kind === 'grass' ? clamp(V / 60) * 0.5 : g.kind === 'dirt' ? clamp(V / 60) * 0.28 : this.trap ? 0.8 : i.brake ? clamp(V / 50) * 0.22 : 0;
     this.q.setFromAxisAngle(Y, this.heading); this.vel.set(Math.sin(this.heading) * V, 0, Math.cos(this.heading) * V);
     this.pos.addScaledVector(this.vel, dt); const g2 = this.ground(this.pos.x, this.pos.z); if (g2.y > this.pos.y - this.h0 - 1.2) this.pos.y = g2.y + this.h0;
     if (this.down && ((i.pitch < 0.05 && this.nose < this.sit + 0.03 && i.throttle > 0.3) || i.throttle > 0.6)) this.down = false;

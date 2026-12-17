@@ -21,7 +21,7 @@ export interface Modular {
   gun: 'none' | 'mg' | 'cannon' | 'rotary'; missile: 'none' | 'heat' | 'radar' | 'long'; missiles: number; bomb: 'none' | 'iron' | 'guided' | 'glide' | 'rockets'; bombs: number; tanks: boolean;
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
-  radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
+  radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
   crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: 'none' | 'wingman' | 'ai'; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
@@ -43,7 +43,7 @@ export const blended = (s: Modular) => s.wing === 'diamond' || s.wing === 'lambd
 export function normalise(a: Modular): Modular {
   const s = { ...a };
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
-  if (!['carrier', 'vertical'].includes(s.ops)) s.ops = 'runway';
+  if (!['carrier', 'vertical', 'rough'].includes(s.ops)) s.ops = 'runway';
   s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || (s.crew === 'solo' && s.loc !== 'boom') ? 'wingman' : 'ai');
   s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
@@ -161,7 +161,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   const nodes: Node[] = [], mk = (name: string, zone: Zone, ex: V3, pivot = V()) => { const n = new Node(name, zone, pivot, ex); nodes.push(n); return n; };
   const controls: Moving[] = [], gear: Moving[] = [], swing: Moving[] = [], nozzles: Moving[] = [], bay: Moving[] = [], flames: Node[] = [], props: Prop[] = [], smoke: V3[] = [];
   const swivel: Moving[] = [], lift: Moving[] = [], fold: Moving[] = [], hookM: Moving[] = [], probeM: Moving[] = []; let tip0: V3 | null = null;
-  const naval = s.ops === 'carrier', vert = s.ops === 'vertical';
+  const naval = s.ops === 'carrier', vert = s.ops === 'vertical', bush = s.ops === 'rough' ? 1.3 : 1; // fat tyres for soft ground
   const aero = s.role === 'aerobatic', two = s.crew === 'two', tailJet = s.loc === 'tail1' || s.loc === 'tail2' || s.loc === 'stack', push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull');
   const noseIn = tailJet && s.intake === 'nose', R = rect;
 
@@ -575,16 +575,17 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   const gn = (name: string, pivot: V3, axis: V3, p: Pre, sd = 1) => { const n = mk(name, 'body', V(0, -0.9, 0), pivot); n.place(p, M()); gear.push({ node: n, axis, kind: fixed ? 'fixed' : 'gear', side: sd }); };
   if (dragger) {
     const zM = (s.wing === 'straight' || s.wing === 'biplane' ? 1.15 : 0.9) * F.k + 0.1 - (F.T.back ?? 0), need = Math.max(1.32 - 0.12 * (propR < 1.3 ? 1 : 0), propR * 0.93 - 0.02, -low + 0.35 - 0.1), yA = -need + 0.02, x = s.wing === 'biplane' || fixed ? 0.95 : Math.min(1.35, wings[0].x1 * 0.4), topY = fixed ? F.belly(zM) + 0.12 : wings[0].at(clamp(wings[0].u(x)), 0.3).y;
-    for (const sd of [1, -1]) gn('Main gear', V(sd * x, topY, zM), V(0, 0, -sd), leg({ top: V(sd * (fixed ? 0.26 : x), topY + 0.05, zM - 0.05), axle: V(sd * x, yA + 0.3, zM), r: 0.3, w: 0.17, spat: fixed, door: fixed ? 0 : (sd as 1 | -1) }), sd);
+    for (const sd of [1, -1]) gn('Main gear', V(sd * x, topY, zM), V(0, 0, -sd), leg({ top: V(sd * (fixed ? 0.26 : x), topY + 0.05, zM - 0.05), axle: V(sd * x, yA + 0.3 * bush, zM), r: 0.3 * bush, w: 0.17 * bush * bush, heavy: bush, spat: fixed, door: fixed ? 0 : (sd as 1 | -1) }), sd);
     const zW = F.zT + 0.95, yW = F.belly(zW); gn('Tail wheel', V(0, yW, zW), V(1, 0, 0), leg({ top: V(0, yW + 0.12, zW + 0.15), axle: V(0, yW - 0.2, zW - 0.05), r: 0.12, w: 0.08, door: 0, heavy: 0.6 }));
     contact = [V(0, yA, zM), V(0, yW - 0.32, zW - 0.05)];
   } else {
     const gy = Math.min(low - 0.4 - bayOpen, minB - 0.72, push ? -propR - 0.3 : 0, F.ne ? -propR - 0.22 : 0, s.loc === 'wing' && s.engine === 'prop' ? -1.5 : 0);
     const zM = F.T.zM, zNs = Math.min(s.body === 3 && !F.ne ? zc + 0.15 : 99, F.T.zG, F.ne ? F.fw - 0.25 : 99, front - 0.25), chin = duct.find((d) => Math.abs(d.at(0).x) < 0.1 && d.at(0).y < 0), yN = chin && zNs < chin.z0 ? chin.at(zNs).y - chin.at(zNs).b : F.belly(zNs), zNg = chin ? Math.min(zNs, chin.z0 - 0.7) : zNs;
     const yTopN = chin ? chin.at(zNg).y - chin.at(zNg).b : yN, xm = Math.max(F.bw * 0.9, (F.wb ? 1.2 : 1.15) * k), topM = Math.min(wings[0].at(clamp(wings[0].u(xm)), 0.6).y, -0.05);
-    gn('Nose gear', V(0, yTopN, zNg), V(-1, 0, 0), leg({ top: V(0, yTopN + 0.15, zNg), axle: V(0, gy + 0.23, zNg - 0.08), r: 0.23, w: 0.13, twin: naval || (s.body === 3 && !aero), door: 1, light: true, steer: true, heavy: naval ? 1.15 : 0.85 }));
+    gn('Nose gear', V(0, yTopN, zNg), V(-1, 0, 0), leg({ top: V(0, yTopN + 0.15, zNg), axle: V(0, gy + 0.23 * bush, zNg - 0.08), r: 0.23 * bush, w: 0.13 * bush, twin: naval || (s.body === 3 && !aero), door: 1, light: true, steer: true, heavy: naval ? 1.15 : 0.85 * bush }));
+    if (bush > 1) { const n = nodes[nodes.length - 1], r = 0.23 * bush; n.s('dark', grid((u, v, o) => { const a = lerp(0.15, 2.3, u); o.set((v - 0.5) * 0.62, gy + r + Math.sin(a) * r * 1.22, zNg - 0.08 - Math.cos(a) * r * 1.22); }, range(0, 1, 10), [0, 1]), grid((u, v, o) => { const a = lerp(0.15, 2.3, u); o.set((v - 0.5) * 0.62, gy + r + Math.sin(a) * r * 1.21, zNg - 0.08 - Math.cos(a) * r * 1.21); }, range(0, 1, 10), [0, 1], { flip: true })); } // mudguard keeps stones out of the intakes
     if (naval) { const n = nodes[nodes.length - 1]; n.s('lampW', bar(V(0, gy + 0.34, zNg + 0.02), V(0, gy + 0.16, zNg + 0.62), 0.03, 8)); n.s('red', bar(V(0, gy + 0.2, zNg + 0.5), V(0, gy + 0.15, zNg + 0.64), 0.04, 8)); } // launch bar
-    for (const sd of [1, -1]) gn('Main gear', V(sd * xm, topM, zM), V(1, 0, 0), leg({ top: V(sd * xm, topM + 0.1, zM), axle: V(sd * (xm + 0.22), gy + 0.34, zM), r: 0.34, w: 0.21, door: sd as 1 | -1, heavy: naval ? 1.5 : 1.15 }), sd);
+    for (const sd of [1, -1]) gn('Main gear', V(sd * xm, topM, zM), V(1, 0, 0), leg({ top: V(sd * xm, topM + 0.1, zM), axle: V(sd * (xm + 0.22), gy + 0.34 * bush, zM), r: 0.34 * bush, w: 0.21 * bush * bush, door: sd as 1 | -1, heavy: naval ? 1.5 : 1.15 * bush }), sd);
     contact = [V(0, gy, zNg), V(0, gy, zM)];
   }
 

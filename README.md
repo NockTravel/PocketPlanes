@@ -78,14 +78,25 @@ Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bom
 
 `report.spot` is how far off enemies notice the plane, in km. Drones run and weave once they do.
 
-### Runway, carrier or vertical
+### Runway, short strips, carrier or vertical
 
 | | Adds | Limit |
 | --- | --- | --- |
+| Short strips | Fat tyres, stronger legs, mudguard, bigger flaps, reverse thrust | Road 1,200 m, dirt strip 800 m |
 | Carrier | Hook, launch bar, folding wings (they spread before the catapult arms), tougher wheels | What the catapult can throw, and what a wire can stop |
 | Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run |
 
-Vertical planes can use the pad, the runway or the ship. The choice is on the pause card, and it also sets where home is.
+Where each can go:
+
+| | Runway | Road | Dirt strip | Forward base mat | Pad | Ship |
+| --- | --- | --- | --- | --- | --- | --- |
+| Any plane on wheels | Yes | | | | | |
+| Warbirds, and cargo planes up to the hauler | Yes | Yes | Yes | | | |
+| Short strips | Yes | Yes | Yes, unless it has a chin intake | | | |
+| Carrier | Yes | Yes | | | | Yes |
+| Vertical | Yes | Short run | | Yes | Yes | Yes |
+
+The Take-off tab shows how much room the plane needs today. The choice is on the pause card, and it also sets where home is. `bases.ts` decides. Stop at any base after landing and the ground crew rearm, refuel and patch the plane up.
 
 The brake is an airbrake in the air and wheel brakes on the ground, where it shuts the throttle too.
 
@@ -170,7 +181,9 @@ In a hover the throttle's middle band holds height, and the stick turns and move
 | `sim.ts` | Flight model. Takes its numbers from the hangar report, so heat, wing overload, top speed, fuel and balance all carry over. Dropping stores calls `retune()`, so the plane gets lighter and faster |
 | `flight.ts` | Targets, weapons, effects and chase camera |
 | `cab.ts` | Cockpit view and radar scope |
-| `land.ts` | Terrain, sea, airfield, carrier and trees. `height()` in code and in the shader must stay the same formula |
+| `bases.ts` | Where each plane can fly from |
+| `wing.ts`, `mirrors.ts` | Wingmen, and the cockpit mirrors |
+| `land.ts` | Terrain, sea, airfield, road, forward base, carrier and trees. `height()` in code and in the shader must stay the same formula |
 | `cockpit.ts` | Thumb controls, keyboard, head-up display, pause and crash card |
 | `rig.ts` | Moves the plane's parts, shared by the hangar and flight |
 

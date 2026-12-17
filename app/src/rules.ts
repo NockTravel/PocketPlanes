@@ -77,7 +77,7 @@ export function change(s: Modular, patch: Partial<Modular>): { spec: Modular; no
     if (to !== s.loc) { t.loc = to; notes.push(isTwin(s) ? (to === 'wing' ? 'Both engines moved to the wings.' : 'Both engines moved to the tail.') : isJet(t) ? 'The jet sits in the tail.' : 'The prop sits in the nose.'); }
   }
   if ('intake' in patch && !inside.ok(t)) { t = { ...t, ...inside.fit(t) }; notes.push(`Also fitted ${inside.got} for the intake to feed.`); }
-  if (patch.ops && patch.ops !== 'runway' && !t.probe) { t = { ...t, probe: true }; notes.push('Also fitted a refuelling probe, so you can launch light and top up.'); }
+  if (patch.ops && patch.ops !== 'runway' && patch.ops !== 'rough' && !t.probe) { t = { ...t, probe: true }; notes.push('Also fitted a refuelling probe, so you can launch light and top up.'); }
   const keep = new Set<string>();
   for (const l of asked) for (const n of l.needs) if (!n.ok(t)) { t = { ...t, ...n.fit(t) }; notes.push(`Also fitted ${n.got}, which ${l.name.toLowerCase()} ${/s$/.test(l.name) ? 'need' : 'needs'}.`); keep.add(l.name); }
   if (patch.pts) for (const q of STORES) if (has(t.pts, q.key) && !has(s.pts, q.key)) for (const n of q.needs) if (!n.ok(t)) { t = { ...t, ...n.fit(t) }; notes.push(`Also fitted ${n.got}, which ${q.name.toLowerCase()} need.`); }
