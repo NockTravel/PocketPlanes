@@ -74,7 +74,7 @@ export class Sim {
     this.vel.set(Math.sin(heading) * v, 0, Math.cos(heading) * v); this.q.setFromAxisAngle(Y, heading); this.nose = this.onGround ? this.sit : 0; this.alpha = this.nose; this.airborneOnce = !this.onGround;
     Object.assign(this, { n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
-  private crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
+  crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
 
   /** Heat and fuel for a share of full thrust. Returns how much of it the engine still gives. */
   private engine(dt: number, s: number) {

@@ -123,6 +123,17 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 
 The right thumb gets a slim throttle and a small stack of buttons. Turn the phone on its side and the layout switches by itself: fire buttons run along the bottom right, switches move to the top corner, and the hangar puts its options down the right side. It is all CSS in `app/index.html`, picked by orientation and height.
 
+### Enemies
+
+- Once something on their side sees you, up to three drones come after you. They chase your tail, fire bursts and sometimes a missile.
+- How soon they see you is the **Spotted from** figure in the hangar. The label under your speed says Unseen, Spotted or Hunted.
+- **Their AWACS** circles behind the range. It sees you from further off and lets three come at once. Shoot it down and for 100 seconds they only notice you from half as far, and everyone chasing you loses you.
+- **Your AWACS**, Overwatch, calls out who is coming and from where, whatever radar you carry.
+- Turn hard to spoil their aim and dodge missiles. Flares go by themselves, armour halves the damage, and the laser turret burns a missile now and then.
+- Planes with no weapons are left alone. So is anyone landing at home or on the tanker. The pause card can switch hunting off.
+
+`hunt()`, `shootAt()` and `guard()` in `flight.ts` do this.
+
 ### Dropping bombs
 
 - **Iron bombs, on your own:** the yellow mark shows where they would land. Press the button yourself.
