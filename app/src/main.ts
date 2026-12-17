@@ -31,7 +31,7 @@ let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } c
 function top(s: Spec): Spec {
   if (s.kind === 'delivery') return { ...s, engine: 3, hold: 3, winglets: true };
   if (s.role === 'aerobatic') return { ...s, stage: 3, probe: true };
-  const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true }; return m;
+  const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true, mates: s.mates }; return m;
 }
 try { // builds saved before max level existed are brought up to it once
   const now = localStorage.getItem(KEY), s = JSON.parse(now ?? localStorage.getItem('pocket-planes-1') ?? '{}'); for (const p of FLEET) if (s.specs?.[p.id]?.kind === p.spec.kind) { const q = { ...p.spec, ...s.specs[p.id] } as Spec; state.specs[p.id] = now || !maxed ? q : top(q); } if (FLEET.some((p) => p.id === s.id)) state.id = s.id;
@@ -100,6 +100,7 @@ function options(raw: Spec, tab: Tab): string {
   }
   if (tab === 'show') return grp('Display kit', flag(s, [['smoke', 'Smoke pods']]), 'Press Engine to see the smoke.');
   return grp('Second seat', chips('crew', s.crew, [['solo', 'Pilot only'], ['two', aero ? 'Passenger' : 'RIO / WSO'], ['computer', 'Flight computer']]), s.crew === 'computer' ? 'Tames a tail-heavy or forward-swept plane, drops iron bombs for you and follows 4 targets at once.' : s.crew === 'two' ? (aero ? 'Along for the ride.' : 'Follows 6 targets at once, watches behind you, calls them out and drops iron bombs for you. Heavier than the computer.') : 'On your own you follow one target at a time and time your own bomb drops.')
+    + (aero ? '' : grp('Flies with you', pick1(s, 'mates', [['none', 'Nobody'], ['wingman', 'Wingman'], ['ai', 'AI wingmen']]), [needs(s, 'mates', [['ai', 'AI wingmen']]), s.mates === 'ai' ? 'Three drones you call in with their own button. They miss more and stay 75 seconds, then need 60 before they come back. But they split up and hit three targets at once.' : s.mates === 'wingman' ? 'One good pilot in a plane like yours, beside you the whole flight. Rarely misses, but goes after one target at a time.' : 'On your own.'].filter(Boolean).join(' ')))
     + (aero ? '' : grp('Airframe', flag(s, [['stealth', 'Stealth'], ['supercruise', 'Supercruise']]), [needs(s, 'stealth', [[true, 'Stealth']]), needs(s, 'supercruise', [[true, 'Supercruise']])].filter(Boolean).join(' ') || 'Stealth moves weapons inside. Supercruise burns less fuel at speed.'));
 }
 
@@ -195,7 +196,7 @@ function shuffle(a: Spec): Spec {
   const out = normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
     wing: jet ? r(WINGS.filter((w) => w[0] !== 'biplane'))[0] : r(['straight', 'biplane', 'straight', 'swept'] as const), fins: stealth ? r(['canted', 'vtail', 'none'] as const) : r(FINS)[0], canards: !stealth && yes(0.35), ventral: yes(0.3), seat: r(['fwd', 'mid', 'aft'] as const), sweep: Math.random(),
     gun: r(['none', 'mg', 'cannon', 'rotary'] as const), pts: undefined, missile: r(['none', 'heat', 'radar', 'long'] as const), missiles: r([2, 4, 6]), bomb: r(['none', 'iron', 'guided', 'glide', 'rockets'] as const), bombs: r([2, 4]), tanks: yes(0.4), armour: yes(0.25), flares: yes(0.5), jammer: yes(0.3), turret: yes(0.25),
-    radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), stealth, supercruise: jet && yes(0.3), smoke: !combat, ops: jet && yes(0.2) ? 'vertical' : yes(0.25) ? 'carrier' : 'runway', fuel: r([0.5, 0.75, 1, 1]), probe: yes(0.4), livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
+    radar: r([0, 1, 2, 3] as const), crew: r(['solo', 'solo', 'two', 'computer'] as const), mates: undefined, stealth, supercruise: jet && yes(0.3), smoke: !combat, ops: jet && yes(0.2) ? 'vertical' : yes(0.25) ? 'carrier' : 'runway', fuel: r([0.5, 0.75, 1, 1]), probe: yes(0.4), livery: stealth ? r(['ram', 'pale'] as const) : r(Object.keys(LIVERIES).filter((k) => !['post', 'freight', 'ram', 'pale'].includes(k))) });
   if (combat) { const pts: Modular['pts'] = {}; for (const p of points(out)) { if (!yes(stealth && p.out ? 0.15 : 0.6)) continue; const k = r(WEAPONS.concat(EXTRAS).filter((q) => fits(p, q) > 0)); pts[p.id] = [k, 1 + Math.floor(Math.random() * fits(p, k))]; } return normalise({ ...out, pts }); }
   return out;
 }

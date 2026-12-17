@@ -40,6 +40,7 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Radar missiles | A radar |
 | Long-range missiles | Flat-plate radar or better |
 | Laser bombs | A targeting pod. One goes on a free pylon when you fit them |
+| AI wingmen | A flight computer or second seat |
 | Vertical take-off | One jet, or two side by side, inside the tail, forward seat, no dorsal or shoulder intakes. Not a ramjet |
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
@@ -111,6 +112,7 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 | Throttle | Slider on the right, stays where you leave it | W and S |
 | Guns | Hold Guns | Space |
 | Pick a target, next target (needs a flight computer or RIO) | Pick target, Next target | E |
+| Wingmen: call or attack, change weapon | Round blue button, the pill beside it | R, C |
 | Cockpit view | Cockpit | V |
 | Nozzles down or back | Hover, Fly | H |
 | Call the tanker, dump fuel | Button appears when it's useful | T |
@@ -133,6 +135,20 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 - Planes with no weapons are left alone. So is anyone landing at home or on the tanker. The pause card can switch hunting off.
 
 `hunt()`, `shootAt()` and `guard()` in `flight.ts` do this.
+
+### Wingmen
+
+Pick who flies with you on the Special tab.
+
+| | Wingman | AI wingmen |
+| --- | --- | --- |
+| How many | 1, in a copy of your plane | 3 small drones |
+| When | Beside you the whole flight | Called in, 75 seconds on station, then 60 before they can come back |
+| Carries | 6 missiles, 4 bombs | 2 missiles and 2 bombs each |
+| Aim | Rarely misses | Misses about four in ten |
+| Attack | One target | Up to three targets at once |
+
+They have their own button: it calls them in, then sends them at your target or the nearest one. The small button beside it picks missiles or bombs. AI wingmen need a flight computer or a second seat. Anyone they go after breaks off from chasing you. Code: `wing.ts`.
 
 ### Dropping bombs
 

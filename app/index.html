@@ -109,11 +109,11 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #gun,#brake{width:66px;height:66px;margin-right:0;font-size:16px}
 #gun{background:rgba(255,125,51,.8);color:var(--hotink);border-color:#ffd9c0}#gun.on{background:#fff}#gun:disabled{opacity:.4}
 #brake{background:rgba(245,241,228,.85);color:var(--deep);border-color:#fff}#brake.on{background:#f4c542;border-color:#ffe9a8}
-#drop:active{background:var(--ink);color:var(--deep)}
+#wing{border-color:#8fd8ff}#wing:disabled{opacity:.6}#warm{border:2px solid rgba(143,216,255,.6)}#drop:active,#wing:active{background:var(--ink);color:var(--deep)}
 .mini{min-width:0;height:44px;padding:0 11px;border-radius:22px;background:var(--glass);font-weight:600;font-size:14px;line-height:1.05}
 #next{border:2px solid rgba(255,125,51,.8)}
 .pill{position:absolute;right:var(--e);padding:0 12px;border-radius:22px;background:var(--glass);font-weight:600;font-size:14px}
-#wheels{bottom:calc(var(--b) + var(--th) + 10px)}#hover{bottom:calc(var(--b) + var(--th) + 60px);background:rgba(255,125,51,.85);color:var(--hotink)}
+#wheels{bottom:calc(var(--b) + max(var(--th),200px) + 8px)}#hover{bottom:calc(var(--b) + max(var(--th),200px) + 58px);background:rgba(255,125,51,.85);color:var(--hotink)}
 #act{left:50%;right:auto;transform:translateX(-50%);top:164px;background:var(--ink);color:var(--deep);min-height:46px;padding:0 18px;box-shadow:0 4px 16px rgba(8,24,24,.3)}
 #nums,#numsR{position:absolute;top:8px;left:max(14px,env(safe-area-inset-left));font-weight:600;font-size:15px;line-height:1.25;pointer-events:none;text-shadow:0 0 3px rgba(8,30,30,.9),0 1px 2px rgba(8,30,30,.8)}
 #nums p,#numsR p{margin:0}#nums b,#numsR b{font-size:31px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}#nums .bad,#numsR .bad{color:#ff8a75}#gee,#fuel,#wt,#hitn,#spotd,#hull{font-size:16px}#spotd.hot{color:#ffb27f}#spotd.calm{color:#a6f2cf}#nums p:empty{display:none}
@@ -143,6 +143,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
   <div id="fire">
     <div class="pair"><button id="brake" class="fire" hidden>Brake</button><button id="gun" class="fire">Guns</button><button id="next" class="mini" hidden>Next target</button></div>
     <div class="pair"><button id="drop" class="fire"></button><button id="swap" class="mini">Swap</button></div>
+    <div class="pair"><button id="wing" class="fire" hidden></button><button id="warm" class="mini" hidden></button></div>
   </div>
   <button id="wheels" class="pill">Gear up</button>
   <button id="hover" class="pill" hidden>Hover</button>

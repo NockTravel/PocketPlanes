@@ -43,7 +43,7 @@ export class Cockpit {
     const brk = $('brake'), hold = (v: boolean) => (e: Event) => { e.preventDefault(); this.brk = v; brk.classList.toggle('on', v); };
     brk.addEventListener('pointerdown', (e) => { try { brk.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } hold(true)(e); }, s); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) brk.addEventListener(k, hold(false), s);
     $('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.fire(); }, s);
-    $('swap').addEventListener('click', () => this.f.swap(), s); $('next').addEventListener('click', () => this.f.pickTarget(), s);
+    $('swap').addEventListener('click', () => this.f.swap(), s); $('wing').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.friends.press(); }, s); $('warm').addEventListener('click', () => this.f.friends.swap(), s); $('next').addEventListener('click', () => this.f.pickTarget(), s);
     $('wheels').addEventListener('click', () => this.gear(), s);
     $('pause').addEventListener('click', () => this.card(true), s); $('eyes').addEventListener('click', () => this.look(), s); $('hover').addEventListener('click', () => { this.f.toggleHover(); this.rebase = true; }, s); $('act').addEventListener('click', () => this.act(), s);
     $('card').addEventListener('click', (e) => this.choose((e.target as HTMLElement).closest('button')), s);
@@ -52,7 +52,7 @@ export class Cockpit {
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' || e.key === 'p') { if (this.menu && !this.f.sim.end && this.frames) this.resume(); else this.card(true); return; }
       if (this.menu) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (['ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault(); if (e.repeat) return; this.keys.add(k);
-      if (k === ' ' && !this.f.input.gearDown) this.f.gunOn = true; if (k === 'f' && !this.f.input.gearDown) this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.pickTarget(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
+      if (k === ' ' && !this.f.input.gearDown) this.f.gunOn = true; if (k === 'f' && !this.f.input.gearDown) this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.pickTarget(); if (k === 'r') this.f.friends.press(); if (k === 'c') this.f.friends.swap(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
     }, s);
     addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; this.keys.delete(k); if (k === ' ') this.f.gunOn = false; }, s);
     addEventListener('blur', () => { this.keys.clear(); this.f.gunOn = false; }, s);
@@ -77,7 +77,7 @@ export class Cockpit {
   private card(open: boolean) {
     this.menu = open; this.f.paused = open; this.f.gunOn = false; this.stick = null; this.brk = false; $('brake').classList.remove('on'); this.drawStick(); this.keys.clear(); $('card').hidden = !open; $('fly').classList.toggle('menu', open); if (!open) { this.f.say(this.f.note.text); return; }
     const end = this.f.sim.end, fresh = !this.frames, touch = matchMedia('(pointer:coarse)').matches;
-    const how = touch ? 'Left thumb: touch anywhere for the stick. Right thumb: throttle and fire. With the wheels down, the fire button becomes the brake. The thin bar beside the throttle is engine heat.' : 'Arrows fly, W and S set the throttle, Space fires guns or brakes with the wheels down, F fires stores, Q swaps, E picks the next target, G moves the wheels, V looks from the cockpit, H hovers, T calls the tanker. Or drag anywhere for the stick.';
+    const how = touch ? 'Left thumb: touch anywhere for the stick. Right thumb: throttle and fire. With the wheels down, the fire button becomes the brake. The thin bar beside the throttle is engine heat.' : 'Arrows fly, W and S set the throttle, Space fires guns or brakes with the wheels down, F fires stores, Q swaps, E picks the next target, R calls or sends your wing, C changes their weapon, G moves the wheels, V looks from the cockpit, H hovers, T calls the tanker. Or drag anywhere for the stick.';
     $('card').innerHTML = `<h2>${end ? end.title : fresh ? this.name : 'Paused'}</h2><p>${end ? end.text : how}</p>`
       + (!end && !fresh ? '<button class="go" data-a="resume">Keep flying</button>' : '')
       + (this.f.ops !== 'runway' ? this.seg('Fly from', 'site', this.f.ops === 'vertical' ? [['pad', 'Pad'], ['field', 'Runway'], ['ship', 'Ship']] : [['field', 'Runway'], ['ship', 'Ship']], this.f.site) : '') + (this.f.ops === 'vertical' ? this.seg('Take off', 'dash', [['up', 'Straight up'], ['run', 'Short run']], this.f.dash ? 'run' : 'up') : '')
@@ -96,8 +96,8 @@ export class Cockpit {
   }
   /** Buttons only show when there is something for them to do. */
   private buttons() {
-    const f = this.f, l = f.label(), sig = [f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.sim.onGround, f.sim.onGround && f.sim.speed > 4, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.picker].join(); if (sig === this.shown) return; this.shown = sig;
-    const land = f.input.gearDown; $('brake').hidden = !land; $('gun').hidden = !f.hasGun || land; $<HTMLButtonElement>('gun').disabled = f.ammo <= 0; $('drop').hidden = !l || land; if (l) $('drop').innerHTML = `<b>${l.left}</b>${l.name}`;
+    const f = this.f, l = f.label(), wb = f.friends.button, sig = [wb?.big, wb?.text, wb?.off, f.friends.arm,f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.sim.onGround, f.sim.onGround && f.sim.speed > 4, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.picker].join(); if (sig === this.shown) return; this.shown = sig;
+    const land = f.input.gearDown; $('wing').hidden = !wb; if (wb) { $<HTMLButtonElement>('wing').disabled = wb.off; $('wing').innerHTML = (wb.big ? `<b>${wb.big}</b>` : '') + wb.text; } $('warm').hidden = !wb || !f.friends.here; $('warm').textContent = f.friends.arm === 'air' ? 'Missiles' : 'Bombs'; $('brake').hidden = !land; $('gun').hidden = !f.hasGun || land; $<HTMLButtonElement>('gun').disabled = f.ammo <= 0; $('drop').hidden = !l || land; if (l) $('drop').innerHTML = `<b>${l.left}</b>${l.name}`;
     $('swap').hidden = f.types.length < 2 || land; $('wheels').hidden = f.sim.onGround; $('wheels').textContent = `${f.ac.fixedGear ? 'Flaps' : 'Gear'} ${land ? 'up' : 'down'}`; $('thr').classList.toggle('ab', f.sim.c.burner); $('next').hidden = !f.picker; $('next').textContent = { pick: 'Pick target', next: 'Next target', cancel: 'Cancel drop', '': '' }[f.picker]; $('hover').hidden = f.ops !== 'vertical' || (f.sim.onGround && f.sim.speed > 4); $('hover').textContent = f.sim.onGround ? (f.input.hover ? 'Short run' : 'Straight up') : f.input.hover ? 'Fly' : 'Hover'; $('thr').classList.toggle('hov', f.input.hover); const j = this.job(); $('act').hidden = !j; $('act').textContent = j === 'dump' ? (f.input.dump ? 'Stop dumping' : 'Dump fuel') : 'Call tanker';
   }
 
@@ -159,6 +159,8 @@ export class Cockpit {
         } else this.edge(near.pos, w, h, lab, near.job ? RED : HOT, P, T);
       }
     }
+    // friends, so you don't shoot at them
+    if (air) for (const m of f.friends.list) { const a = at(m.pos), d = m.pos.distanceTo(s.pos); if (d > 90 && a && a.x > 10 && a.x < w - 10 && a.y > 60 && a.y < Math.min(h - 10, sill)) P(() => { c.moveTo(a.x - 7, a.y - 15); c.lineTo(a.x, a.y - 9); c.lineTo(a.x + 7, a.y - 15); }, '#8fd8ff', 2.4); }
     if (air && f.tanker && !f.tanker.leaving && !f.tanker.link) { const p = f.tanker.tip, d = p.distanceTo(s.pos), a = at(p); if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.arc(a.x, a.y, clamp(900 / d, 9, 40), 0, 7); }, '#8fd8ff', 2.5); T(`Tanker ${dist(d)}`, a.x, a.y - clamp(900 / d, 9, 40) - 8, 15, INK, 'center'); } else this.edge(p, w, h, 'Tanker', '#8fd8ff', P, T); }
     if (f.inside && air && !s.hovering && f.spec.kind === 'modular' && f.spec.body > 1) this.ladder(w, h, P, T);
     // a drop worked out by the crew: put your flight path on the line and the mark slides down it to the release

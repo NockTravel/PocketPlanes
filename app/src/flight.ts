@@ -10,14 +10,15 @@ import { analyse } from './systems';
 import { FIELD, Land, PAD, SHIP, ground, height, shipAt, wire } from './land';
 import { Cab } from './cab';
 import { Mirrors } from './mirrors';
+import { Friends } from './wing';
 import { Sim, craftFrom, craftFromDelivery, launchMax, type Input } from './sim';
 import type { Spec } from './specs';
 
 export type Start = 'takeoff' | 'air' | 'approach'; /** field is the runway. Only vertical planes use the pad. */ export type Site = 'field' | 'ship' | 'pad';
 export interface Tanker { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; heading: number; speed: number; t: number; /** taking fuel */ link: boolean; /** flying itself to the hose */ join: boolean; leaving: boolean; tug: number; hose: THREE.Line; cone: THREE.Object3D; tip: THREE.Vector3 }
 type Kind = 'air' | 'ground';
-interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number; /** coming after you */ job: boolean; /** seconds to its next burst, below zero while firing */ gun: number }
-interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number; /** dropped by the crew on this */ goal?: Target; /** fired at you */ foe?: boolean }
+export interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number; /** coming after you */ job: boolean; /** seconds to its next burst, below zero while firing */ gun: number }
+interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number; /** dropped by the crew on this */ goal?: Target; /** fired at you */ foe?: boolean; /** fired by a friend, and how hard it can turn, g */ by?: unknown; pull?: number }
 const STORE: Partial<Record<StoreKey, { label: string; mode: 'air' | 'lock' | 'fall' | 'rocket' | 'drop'; range?: number; cone?: number; time?: number; blast?: number }>> = {
   heat: { label: 'Heat', mode: 'air', range: 3800, cone: 0.42, time: 0.7, blast: 16 }, radar: { label: 'Radar', mode: 'air', range: 9000, cone: 0.5, time: 1.1, blast: 18 }, long: { label: 'Long', mode: 'air', range: 16000, cone: 0.55, time: 1.5, blast: 22 },
   iron: { label: 'Bombs', mode: 'fall', blast: 62 }, guided: { label: 'Laser', mode: 'lock', range: 7000, cone: 0.65, time: 0.7, blast: 55 }, glide: { label: 'Glide', mode: 'lock', range: 14000, cone: 0.7, time: 0.8, blast: 40 }, rockets: { label: 'Rockets', mode: 'rocket', blast: 20 }, tank: { label: 'Tanks', mode: 'drop', blast: 14 },
@@ -52,8 +53,9 @@ export class Flight {
   // ---- enemies
   /** they only fly about, and never come for you */ calm = false; /** what is left of the plane, percent */ hp = 100; /** seconds left of the hole in their radar cover */ gap = 0; /** flares left */ flares = 0; /** red flash after a hit */ ouch = 0; private grace = 8; private lostT = 0; private nextT = 0; private foeT = 14; private flareT = 0; private laserT = 0; private zap: [THREE.Vector3, THREE.Vector3, number] | null = null; private flak: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer2!: THREE.LineSegments; private awacs!: Target; private ours!: THREE.Object3D; private hint = 22;
   private me: Target = { o: new THREE.Object3D(), pos: V(), vel: V(), r: 5, hp: 1, max: 1, kind: 'air', name: 'You', dead: 0, seed: 0, alert: 0, bank: 0, job: false, gun: 0 };
-  private targets: Target[] = []; private shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private side = 1; private boomed = false; private env: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
-  constructor(private r: THREE.WebGLRenderer, private kit: Kit, private make: (s: Spec) => Aircraft, public spec: Spec, private mobile: boolean) {
+  /** whoever flies with you */ friends!: Friends;
+  targets: Target[] = []; shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private side = 1; private boomed = false; private env: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
+  constructor(private r: THREE.WebGLRenderer, public kit: Kit, private make: (s: Spec) => Aircraft, public spec: Spec, private mobile: boolean) {
     this.land = new Land(kit, mobile); this.scene.add(this.land.group);
     this.sun.position.copy(this.land.sunDir).multiplyScalar(60); this.scene.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe3f2, 0x6a6a4c, 0.55));
     if (!mobile) { this.sun.castShadow = true; this.sun.shadow.mapSize.set(1536, 1536); const c = this.sun.shadow.camera; c.left = c.bottom = -13; c.right = c.top = 13; c.near = 20; c.far = 110; this.sun.shadow.bias = -0.0009; this.sun.shadow.normalBias = 0.04; }
@@ -65,7 +67,7 @@ export class Flight {
     const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(62 * 6), 3).setUsage(THREE.DynamicDrawUsage)); this.tracer2 = new THREE.LineSegments(g2, new THREE.LineBasicMaterial({ color: new THREE.Color(3, 0.5, 0.35), transparent: true, opacity: 0.95, fog: false })); this.tracer2.frustumCulled = false; this.scene.add(this.tracer2);
     this.rocketG = merge([solid(tube(0.06, 0.8, -0.8, 8), 'lgrey'), solid(revolve([[1.15, 0], [0.8, 0.06]], 8), 'yellow')]);
     { const g = new THREE.BufferGeometry(), n = mobile ? 34 : 60; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < n; i++) this.moteP.push(V(rnd(70), rnd(45), rnd(110))); this.motes = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, fog: false, depthWrite: false })); this.motes.frustumCulled = false; this.scene.add(this.motes); }
-    this.build(); this.populate(); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : 'field'; this.start('takeoff');
+    this.build(); this.populate(); this.friends = new Friends(this, spec.kind === 'modular' ? normalise(spec).mates! : 'none', () => { DETAIL.lite = true; try { const a = this.make(this.spec); a.body.position.copy(this.ac.body.position); return a; } finally { DETAIL.lite = false; } }); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : 'field'; this.start('takeoff');
   }
 
   // ---------------------------------------------------------------- the plane
@@ -124,7 +126,7 @@ export class Flight {
       s.gear = 0; s.flap = 1; s.power = i.throttle;
     }
     this.st.gear = s.gear; this.st.hook = 0; this.camQ.copy(s.q); this.camR.copy(s.q); this.vLast = s.speed; this.pull = 0; this.shots.forEach((q) => this.scene.remove(q.o)); this.shots = []; this.bullets = []; this.lock = { t: null, k: 0 }; this.salvo = 0; this.hits = 0; for (const t of this.targets) { t.dead = 0; t.hp = t.max; t.o.visible = true; }
-    this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind === 'modular' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.lost = false; this.refresh(); this.scan();
+    this.friends.reset(m === 'air'); this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind === 'modular' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.lost = false; this.refresh(); this.scan();
   }
   /** Wings stowed for the crowded deck: above 1 they wait a moment, then 1 to 0 as they spread. */ private spread = 0;
   private ready() { this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
@@ -168,7 +170,7 @@ export class Flight {
         const a = this.t * 0.062 + 1, R = 2000; t.pos.set(700 + Math.cos(a) * R, 2150, 8600 + Math.sin(a) * R); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * 0.062); t.o.lookAt(t.pos.clone().add(t.vel)); t.o.rotateZ(0.22); t.o.getObjectByName('dish')!.rotation.y = this.t * 1.1;
       } else if (t.kind === 'air') { // circles on patrol, comes for you when told where you are, and breaks away when you get the drop on it
         const me = this.sim, w = 0.028 + i * 0.004, a = this.t * w + t.seed * 2, R = 1500 + i * 260, at = V(Math.cos(a) * R, 420 + i * 130 + Math.sin(this.t * 0.2 + t.seed) * 50, 3600 + Math.sin(a) * R); i++;
-        const to = me.pos.clone().sub(t.pos), d = to.length(), mine = this.fwd().dot(to) < -d * 0.9, threat = !me.end && !me.onGround && t.dead <= 0 && ((this.lock.t === t && this.lock.k >= 1 && d < 3500) || (mine && d < 900) || this.shots.some((q) => q.target === t)); t.alert = threat ? (t.job ? 2.2 : 5) : Math.max(0, t.alert - dt); if (!dt || t.pos.distanceTo(at) > 14000) { t.pos.copy(at); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * w); }
+        const to = me.pos.clone().sub(t.pos), d = to.length(), mine = this.fwd().dot(to) < -d * 0.9, threat = !me.end && !me.onGround && t.dead <= 0 && ((this.lock.t === t && this.lock.k >= 1 && d < 3500) || (mine && d < 900) || this.shots.some((q) => q.target === t) || this.friends.list.some((m) => m.goal === t && m.pos.distanceTo(t.pos) < 1500)); t.alert = threat ? (t.job ? 2.2 : 5) : Math.max(0, t.alert - dt); if (!dt || t.pos.distanceTo(at) > 14000) { t.pos.copy(at); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * w); }
         else {
           const run = t.alert > 0 && d < 3500, hunt = t.job && !run, top = clamp(me.c.vMax * 0.96, 95, 300), my = me.vel.clone(), tail = my.clone().normalize();
           const aim = hunt ? (d > 1300 ? me.pos.clone().addScaledVector(my, clamp(d / (top + my.length()), 0, 7)) : me.pos.clone().addScaledVector(tail, d > 420 ? 0 : -230).addScaledVector(my, clamp(d / 900))).sub(t.pos) : null;
@@ -203,6 +205,8 @@ export class Flight {
     this.guard();
   }
   /** The nearest missile coming at you. */ get incoming() { const p = this.sim.pos; let b: { d: number; pos: THREE.Vector3 } | null = null; for (const q of this.shots) if (q.foe && q.target && !this.sim.end) { const d = q.pos.distanceTo(p); if (!b || d < b.d) b = { d, pos: q.pos }; } return b; }
+  /** A friend lets one go. */
+  launch(from: THREE.Vector3, vel: THREE.Vector3, t: Target, key: 'heat' | 'glide', guides: boolean, pull: number, by: unknown) { const o = new THREE.Mesh(this.rocketG, this.kit.solidMat), f = vel.clone().normalize(); o.scale.setScalar(1.6); o.position.copy(from).addScaledVector(f, 5).add(V(0, -1, 0)); this.scene.add(o); if (!guides) f.add(V(rnd(0.08), rnd(0.05), rnd(0.08))).normalize(); this.shots.push({ key, o, pos: o.position, vel: f.multiplyScalar(vel.length() + 10), t: 0, target: guides ? t : null, life: key === 'heat' ? 14 : 40, by, pull: key === 'heat' ? pull : pull * 0.3 }); }
   private shootAt(t: Target, dt: number, d: number) {
     const s = this.sim, f = t.vel.clone().normalize(), to = s.pos.clone().sub(t.pos), k = d / 760, at = to.clone().addScaledVector(s.vel.clone().sub(t.vel), k), off = at.angleTo(f); t.gun -= dt;
     if (t.gun < -0.8) t.gun = 3.5 + Math.random() * 2.5;
@@ -324,7 +328,7 @@ export class Flight {
       if (s.target && s.target.dead > 0) s.target = null;
       if (s.target && s.t > 0.35 && (s.key !== 'guided' || this.beam?.ok)) { // steer at where it will be
         const to = s.target.pos.clone().sub(s.pos), L = to.length(), lead = to.addScaledVector(s.target.vel, L / Math.max(sp, 120)); if (w.mode === 'lock') lead.y += (s.key === 'glide' ? 0.055 : 0.02) * L * clamp(L / 900);
-        lead.normalize(); const turn = ((s.foe ? 17 : w.mode === 'air' ? 42 : s.key === 'glide' ? 4.5 : 6) * G * dt) / sp, a = dir.angleTo(lead); if (a > 1e-4) { const k = Math.min(1, turn / a); const v = s.vel.length(); s.vel.copy(dir.lerp(lead, k).normalize().multiplyScalar(v)); }
+        lead.normalize(); const turn = ((s.pull ? s.pull : s.foe ? 17 : w.mode === 'air' ? 42 : s.key === 'glide' ? 4.5 : 6) * G * dt) / sp, a = dir.angleTo(lead); if (a > 1e-4) { const k = Math.min(1, turn / a); const v = s.vel.length(); s.vel.copy(dir.lerp(lead, k).normalize().multiplyScalar(v)); }
         if (s.target.pos.distanceTo(s.pos) < s.target.r + (w.mode === 'air' ? 9 : 4)) { this.boom(s.pos, w.blast! * 0.9); this.hurt(s.target, 60); this.blast(s.pos, w.blast!, 12); this.scene.remove(s.o); return false; }
       }
       s.vel.y -= (w.mode === 'air' && s.t > 0.35 ? 0.6 : s.key === 'glide' ? 2.2 : s.key === 'rocket' ? 3 : G) * dt; if (w.mode === 'fall' || w.mode === 'drop') s.vel.multiplyScalar(1 - 0.02 * dt);
@@ -421,7 +425,7 @@ export class Flight {
   }
   private fight(dt: number) {
     const s = this.sim;
-    this.hunt(dt); this.moveTargets(dt); this.flyFlak(dt); this.seek(dt); this.bombRun(); this.lase(); this.guns(dt); this.rockets(dt); this.flyBullets(dt); this.flyShots(dt);
+    this.hunt(dt); this.moveTargets(dt); this.flyFlak(dt); this.friends.update(dt); this.seek(dt); this.bombRun(); this.lase(); this.guns(dt); this.rockets(dt); this.flyBullets(dt); this.flyShots(dt);
     this.stream();
     if (!s.end && s.speed > 60 && s.n > 4.2 && !s.onGround) for (const e of [1, -1]) for (let j = 0; j < 3; j++) this.puffs.add(this.ac.group.localToWorld(V(e * this.ac.size.span * 0.485, 0, -1.2)).addScaledVector(s.vel, -dt * (j / 3)), s.vel.clone().multiplyScalar(0.03), 0.55, 0.22, 0.75, [0.96, 0.98, 1], [0.9, 0.94, 0.97]);
     if (s.onGround && this.input.brake && s.speed > 14 && s.agl() < 1 && !s.c.floats && !s.trap && Math.random() < dt * 40) for (const e of [1, -1]) this.puffs.add(this.ac.group.localToWorld(V(e * Math.min(1.6, this.ac.size.span * 0.12) + rnd(0.3), 0, 0)).setY(s.pos.y - s.h0 + 0.25), s.vel.clone().multiplyScalar(0.3).setY(1.2), 0.9, 0.5, 2.6, [0.8, 0.82, 0.84], [0.62, 0.64, 0.66]);
@@ -464,7 +468,7 @@ export class Flight {
   /** Where to point the guns so the rounds arrive with the target. */
   lead(t: Target) { const g = GUN[this.gunKind()]!, d = this.range(t), k = d / g.v; return t.pos.clone().addScaledVector(t.vel.clone().sub(this.sim.vel), k).add(V(0, 0.5 * G * k * k - 0.004 * d, 0)); }
   range(t: Target) { return t.pos.distanceTo(this.sim.pos); }
-  dispose() { this.dismiss(true); this.cab?.dispose(); this.mirrors?.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
+  dispose() { this.dismiss(true); this.cab?.dispose(); this.mirrors?.dispose(); this.friends.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
 }
 const FLIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, 0, 0)));
 const SEAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));

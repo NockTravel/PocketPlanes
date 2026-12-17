@@ -22,7 +22,7 @@ export interface Modular {
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
-  crew: 'solo' | 'two' | 'computer'; stealth: boolean; supercruise: boolean; smoke: boolean;
+  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: 'none' | 'wingman' | 'ai'; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
@@ -44,6 +44,7 @@ export function normalise(a: Modular): Modular {
   const s = { ...a };
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
   if (!['carrier', 'vertical'].includes(s.ops)) s.ops = 'runway';
+  s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || (s.crew === 'solo' && s.loc !== 'boom') ? 'wingman' : 'ai');
   s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
   const t = settle({ ...s, pts: clip(s, s.pts) }); t.pts = clip(t, t.pts); t.tanks = has(t.pts, 'tank'); t.jammer = has(t.pts, 'jammer');
