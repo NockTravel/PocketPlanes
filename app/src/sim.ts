@@ -72,8 +72,9 @@ export class Sim {
   place(x: number, z: number, y: number | null, heading: number, v: number, fuel = this.c.fuel0) {
     const g = this.ground(x, z); this.onGround = y === null; this.pos.set(x, y === null ? g.y + this.h0 : y, z); this.heading = heading; this.fuel = fuel; this.weigh();
     this.vel.set(Math.sin(heading) * v, 0, Math.cos(heading) * v); this.q.setFromAxisAngle(Y, heading); this.nose = this.onGround ? this.sit : 0; this.alpha = this.nose; this.airborneOnce = !this.onGround;
-    Object.assign(this, { n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
+    Object.assign(this, { keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
+  /** climb angle to hold once the stick is let go */ private keep = 0; private loop = false; private slip = 0;
   crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
 
   /** Heat and fuel for a share of full thrust. Returns how much of it the engine still gives. */
@@ -89,7 +90,7 @@ export class Sim {
   step(dt: number, i: Input) {
     if (this.end) return;
     const c = this.c; this.time += dt; this.weigh();
-    const V = this.speed, Vs0 = this.stall(0), ease = 1 - Math.exp(-dt * 15);
+    const V = this.speed, Vs0 = this.stall(0), ease = 1 - Math.exp(-dt * 26);
     this.sx = lerp(this.sx, i.free ? 0 : i.roll, ease); this.sy = lerp(this.sy, i.free ? 0 : i.pitch, ease); // takes the steps out of touch input
     this.gear = clamp(this.gear + (i.gearDown ? -dt : dt) / 1.3); // 0 down, 1 up
     this.flap = clamp(this.flap + (i.gearDown && (this.onGround || V < Vs0 * 1.9) ? dt : -dt) / 2);
@@ -105,17 +106,19 @@ export class Sim {
     // ---- lift. The stick asks for a push in some direction, the plane banks to point its wings that way, and the air decides how much there is
     const Vs = this.stall(), avail = (V / Vs) ** 2, F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
     const cosG = Math.sqrt(Math.max(0, 1 - F.y * F.y)), rate = ((Math.min(c.roll, 220) * Math.PI) / 180) * clamp(V / (Vs * 2), 0.3, 1);
-    let want: number, ask: number;
+    let want: number, ask: number, slip = 0;
+    if (!i.free) this.keep = F.y;
     if (i.easy || i.free) {
-      const top = Math.max(0.4, Math.min(avail * 0.97, this.gLimit * 0.97)), over = !i.free && y > 0.5 && (Math.abs(F.y) > 0.86 || U.y < 0); // going over the top
+      const top = Math.max(0.4, Math.min(avail * 0.97, this.gLimit * 0.97)), over = (this.loop = !i.free && y > (this.loop ? 0.3 : 0.5) && (Math.abs(F.y) > (this.loop ? 0.7 : 0.86) || U.y < (this.loop ? 0.25 : 0))); // going over the top
       if (over) { want = cosG * U.y + pow(y, 1.25) * (top - 0.5); ask = x * rate * 0.6; }
       else {
-        const path = i.gearDown ? clamp(F.y, -0.06, 0.05) : this.agl() < 160 && V > Vs * 1.3 ? 0.07 : 0; let up = cosG, side = 0;
+        if (i.free && (this.keep < 0.05 || V < Vs * 1.6)) this.keep *= Math.exp(-dt * 1.4); // let go: a climb carries on while there is speed for it, a dive levels out
+        const path = i.gearDown ? clamp(F.y, -0.06, 0.05) : Math.max(clamp(this.keep, -0.3, 0.42), this.agl() < 160 && V > Vs * 1.3 ? 0.07 : -1); let up = cosG, side = 0;
         if (i.free) up += clamp((path - F.y) * 2, F.y > 0 && this.agl() < 80 ? 0 : -1.2, 2.2);
         else { up += y >= 0 ? pow(y, 1.25) * Math.max(0, top - cosG) : -pow(-y, 1.25) * Math.min(2.2, 0.55 * top + 0.5); side = pow(x, 1.3) * 0.88 * Math.sqrt(Math.max(0.12, top * top - 1)); }
         const l = Math.hypot(up, side); if (l > top) { up *= top / l; side *= top / l; }
         const tilt = Math.atan2(side, Math.max(up, 0.3)); let gap = tilt - bank; if (gap > Math.PI) gap -= 2 * Math.PI; if (gap < -Math.PI) gap += 2 * Math.PI;
-        ask = clamp(gap * (i.free ? 2.6 : 5.2), -rate, rate); want = up * Math.cos(bank) + side * Math.sin(bank);
+        ask = clamp(gap * (i.free ? 3.6 : 4.8), -rate, rate); want = up * Math.cos(bank) + side * Math.sin(bank); if (V > Vs * 1.25) slip = clamp(side - this.n * Math.sin(bank), -1.6, 1.6) * 0.6; // rudder: the nose starts round while the wings are still rolling
       }
     } else {
       const level = Math.abs(bank) < 1.3 && U.y > 0, hold = level ? clamp(cosG / Math.max(Math.cos(bank), 0.4), 0, 2.5) : cosG * U.y, top = Math.max(hold, Math.min(avail * 0.98, c.gMax));
@@ -124,14 +127,14 @@ export class Sim {
     ask = clamp(ask, -rate * (1 + 0.45 * Math.min(0, c.lean)), rate * (1 - 0.45 * Math.max(0, c.lean)));
     this.stalled = V < Vs * 1.22 && (want > avail * 0.96 || avail < 1); want = clamp(want, -avail * 0.7, avail);
     const heavy = Math.max(0, -c.balance - 0.2), twitch = Math.max(0, c.balance - 0.2);
-    this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.11 * (1 + heavy * 2.5)) / (1 + twitch))));
+    this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.085 * (1 + heavy * 2.5)) / (1 + twitch))));
 
     // ---- drag: tuned so full throttle settles at the speed shown in the hangar. Throttle shut opens the airbrakes a little, the brake all the way, easing off before it can stall
     const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2);
-    this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, (T - D) / this.mass);
+    this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, (T - D) / this.mass); this.slip = lerp(this.slip, slip, 1 - Math.exp(-dt * 14)); if (Math.abs(this.slip) > 0.01) { const l = Math.hypot(F.x, F.z) || 1; this.a.x -= (F.z / l) * this.slip * G; this.a.z += (F.x / l) * this.slip * G; }
     this.vel.addScaledVector(this.a, dt);
     const nF = this.a.copy(this.vel).normalize(); this.q.premultiply(tmpQ.setFromUnitVectors(F.set(0, 0, 1).applyQuaternion(this.q), nF)); // keep the frame lined up with the path
-    this.rr = lerp(this.rr, ask, 1 - Math.exp(-dt / 0.085));
+    this.rr = lerp(this.rr, ask, 1 - Math.exp(-dt / 0.1));
     this.q.premultiply(tmpQ.setFromAxisAngle(nF, this.rr * dt)).normalize();
     this.alpha = lerp(this.alpha, clamp((this.n / Math.max(avail, 0.2)) * 0.23, -0.14, 0.32) + (this.stalled ? 0.04 : 0), 1 - Math.exp(-dt * 9));
     this.heading = Math.atan2(nF.x, nF.z); this.jet = 0;

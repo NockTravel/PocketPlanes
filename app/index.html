@@ -90,7 +90,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #fly button{touch-action:none}
 #fly #hud{position:absolute;inset:0;pointer-events:none}
 #flynote{position:absolute;top:116px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:7px 14px;border-radius:8px;background:rgba(12,48,47,.8);font-weight:600;text-align:center;pointer-events:none}
-#flynote.bad{background:#b3200e;color:#fff}
+#fly.inside #flynote{top:199px;padding:4px 12px;max-width:calc(100% - 16px);font-size:14px}#fly.inside #act{top:290px}#flynote.bad{background:#b3200e;color:#fff}
 #stick{position:absolute;left:0;top:0;width:128px;height:128px;border-radius:50%;border:2px solid rgba(245,241,228,.55);background:rgba(12,48,47,.22);pointer-events:none}
 #stick i{position:absolute;left:38px;top:38px;width:48px;height:48px;border-radius:50%;background:rgba(245,241,228,.82)}
 #fly{--e:max(10px,env(safe-area-inset-right));--b:max(14px,env(safe-area-inset-bottom));--th:clamp(140px,27%,210px);--glass:rgba(12,48,47,.5)}
@@ -131,7 +131,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #card .opt{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#card .opt button{flex:1 1 auto;background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
 /* a phone on its side: fire buttons run along the bottom, the switches sit in the top corner and the middle stays clear */
 @media (orientation:landscape) and (max-height:520px){#fly{--th:min(190px,calc(100% - 132px))}#fire{flex-direction:row-reverse;align-items:flex-end;gap:10px}.pair{flex-direction:column-reverse}.fire{margin-right:0}
- #wheels{top:64px;bottom:auto}#hover{top:64px;bottom:auto;right:calc(var(--e) + 112px)}#eyes{top:10px;right:calc(var(--e) + 56px)}#numsR{right:calc(var(--e) + 146px)}#flynote{top:12px;max-width:min(340px,calc(100% - 420px))}#act{left:max(14px,env(safe-area-inset-left));transform:none;top:110px}
+ #wheels{top:64px;bottom:auto}#hover{top:64px;bottom:auto;right:calc(var(--e) + 112px)}#eyes{top:10px;right:calc(var(--e) + 56px)}#numsR{right:calc(var(--e) + 146px)}#flynote,#fly.inside #flynote{top:12px;max-width:min(340px,calc(100% - 420px))}#fly.inside #flynote{top:86px}#fly.inside #act{top:110px}#act{left:max(14px,env(safe-area-inset-left));transform:none;top:110px}
  #card{width:min(660px,calc(100% - 28px));padding:14px 16px}#card p{margin:4px 0 10px}#card .from{grid-template-columns:repeat(3,1fr)}#card .from button:first-child{grid-column:auto}#card button{min-height:44px}}
 </style>
 <div id="fly" hidden>

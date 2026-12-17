@@ -132,6 +132,8 @@ export class Cockpit {
     const dist = (d: number) => (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`), air = !s.onGround, sill = f.floor * h, at = (p: THREE.Vector3) => f.project(p, w, h);
     if (f.ouch > 0) { const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.62); g.addColorStop(0, 'rgba(255,50,20,0)'); g.addColorStop(1, `rgba(255,50,20,${0.55 * clamp(f.ouch / 0.35)})`); c.fillStyle = g; c.fillRect(0, 0, w, h); }
     if (f.incoming) { const q = f.incoming, a = at(q.pos); if (a && a.x > 20 && a.x < w - 20 && a.y > 60 && a.y < h - 20) P(() => { c.moveTo(a.x, a.y - 12); c.lineTo(a.x + 12, a.y + 9); c.lineTo(a.x - 12, a.y + 9); c.closePath(); }, RED, 3); else this.edge(q.pos, w, h, 'Missile', RED, P, T); }
+    // mirrors: ring anyone who shows up behind
+    if (f.inside && f.mirrors && !s.onGround) { for (const q of f.seen) if (q.t.kind === 'air' && q.d < 9000) for (const m of f.mirrors.find(q.t.pos)) { const z = clamp(2400 / q.d, 3.5, 12); c.beginPath(); c.arc(m.x, m.y, z, 0, 7); c.strokeStyle = q.t.job ? RED : HOT; c.lineWidth = q.t.job ? 2 : 1.4; c.stroke(); } if (f.incoming) for (const m of f.mirrors.find(f.incoming.pos)) { c.beginPath(); c.moveTo(m.x, m.y - 6); c.lineTo(m.x + 6, m.y + 5); c.lineTo(m.x - 6, m.y + 5); c.fillStyle = RED; c.fill(); } }
     // sight
     if (air && !f.input.gearDown && (f.hasGun || f.types.length)) { const a = at(f.aim()); if (a) { P(() => { c.arc(a.x, a.y, 15, 0, 7); c.moveTo(a.x - 25, a.y); c.lineTo(a.x - 15, a.y); c.moveTo(a.x + 15, a.y); c.lineTo(a.x + 25, a.y); }); c.fillStyle = INK; c.fillRect(a.x - 1.5, a.y - 1.5, 3, 3); } }
     // where it's really going: shown for landing
@@ -180,7 +182,7 @@ export class Cockpit {
     const hd = Math.round((((-s.heading * 180) / Math.PI) % 360 + 360) % 360); T(String(hd).padStart(3, '0'), w / 2, 66, 16, col, 'center');
   }
   private edge(p: THREE.Vector3, w: number, h: number, lab: string, col: string, P: (d: () => void, c?: string, l?: number) => void, T: (t: string, x: number, y: number, s: number, c?: string, a?: CanvasTextAlign) => void, k = 1) {
-    const v = p.clone().applyMatrix4(this.f.cam.matrixWorldInverse), a = Math.atan2(-v.y, v.x), cx = w / 2, cy = h * (w < h ? 0.31 : 0.4), rx = Math.min(w / 2 - 34, 250) * k, ry = Math.min(h * (w < h ? 0.14 : 0.24), 190) * k, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry, c = this.g;
+    const v = p.clone().applyMatrix4(this.f.cam.matrixWorldInverse), a = Math.atan2(-v.y, v.x), cx = w / 2, cy = h * (w < h ? (this.f.inside ? 0.4 : 0.31) : 0.4), rx = Math.min(w / 2 - 34, 250) * k, ry = Math.min(h * (w < h ? 0.14 : 0.24), 190) * k, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry, c = this.g;
     P(() => { const q = (r: number, o: number) => [x + Math.cos(a + o) * r, y + Math.sin(a + o) * r] as const; c.moveTo(...q(10, 2.5)); c.lineTo(...q(10, 0)); c.lineTo(...q(10, -2.5)); }, col, 3); T(lab, x - Math.cos(a) * 16, y - Math.sin(a) * 18 + 5, 15, INK, Math.cos(a) > 0.4 ? 'right' : Math.cos(a) < -0.4 ? 'left' : 'center');
   }
   close() { this.off.abort(); this.view.takeover = null; this.view.renderer.setPixelRatio(this.pr0); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); this.f.dispose(); }

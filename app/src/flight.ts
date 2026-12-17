@@ -9,6 +9,7 @@ import { ease, rig, stance } from './rig';
 import { analyse } from './systems';
 import { FIELD, Land, PAD, SHIP, ground, height, shipAt, wire } from './land';
 import { Cab } from './cab';
+import { Mirrors } from './mirrors';
 import { Sim, craftFrom, craftFromDelivery, launchMax, type Input } from './sim';
 import type { Spec } from './specs';
 
@@ -46,7 +47,7 @@ export class Flight {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 0.8, 42000); sim!: Sim; ac!: Aircraft; input: Input = { pitch: 0, roll: 0, throttle: 0, gearDown: true, brake: false, free: true, easy: true, hover: false, dump: false };
   paused = false; mode: Start = 'takeoff'; hits = 0; note = { text: '', t: 0 }; gunOn = false; ammo = 0;
   /** weapon types still on the racks, and which one the button fires */ types: { key: StoreKey; left: number }[] = []; pick = 0; lock: { t: Target | null; k: number } = { t: null, k: 0 };
-  site: Site = 'field'; /** vertical planes: take a short run instead of going straight up */ dash = false; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
+  site: Site = 'field'; /** vertical planes: take a short run instead of going straight up */ dash = false; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; /** two small mirrors at the top corners of the cockpit view */ mirrors: Mirrors | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
   private land: Land; private sun = new THREE.DirectionalLight(0xfff1dc, 3.3); private puffs: Puffs; private t = 0; private camQ = new THREE.Quaternion(); private cz = 0; private st = { hook: 0, probe: 0, gear: 0, doors: 0, droop: 0, flap: 0, burn: 0, r: 0, p: 0 };
   // ---- enemies
   /** they only fly about, and never come for you */ calm = false; /** what is left of the plane, percent */ hp = 100; /** seconds left of the hole in their radar cover */ gap = 0; /** flares left */ flares = 0; /** red flash after a hit */ ouch = 0; private grace = 8; private lostT = 0; private nextT = 0; private foeT = 14; private flareT = 0; private laserT = 0; private zap: [THREE.Vector3, THREE.Vector3, number] | null = null; private flak: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer2!: THREE.LineSegments; private awacs!: Target; private ours!: THREE.Object3D; private hint = 22;
@@ -94,7 +95,7 @@ export class Flight {
     return { radar: r, range: [4000, 7000, 12000, 20000][r], cone: [0.6, 0.6, 0.85, 1.1][r], tracks: two ? 6 : cpu ? 4 : 1, round: r > 0 && (r === 3 || cpu || two), crew: two ? ('two' as const) : cpu ? ('computer' as const) : ('solo' as const) };
   }
   /** Cockpit or chase view. */
-  look(inside: boolean) { this.inside = inside; this.hide.forEach((g) => (g.visible = !inside)); if (inside && !this.cab) this.cab = new Cab(this.env.texture, this.spec.kind === 'delivery' ? 4 : normalise(this.spec).body); this.cam.near = inside ? 0.45 : 0.8; this.framed = false; }
+  look(inside: boolean) { this.inside = inside; this.hide.forEach((g) => (g.visible = !inside)); if (inside && !this.mirrors) this.mirrors = new Mirrors(); if (inside && !this.cab) this.cab = new Cab(this.env.texture, this.spec.kind === 'delivery' ? 4 : normalise(this.spec).body); this.cam.near = inside ? 0.45 : 0.8; this.framed = false; }
   /** false when the picture has to be laid out again */ private framed = false;
   private gunKind() { const s = this.spec; if (s.kind !== 'modular') return 'none'; const m = normalise(s); return m.gun === 'none' && has(m.pts, 'gunpod') ? 'rotary' : m.gun; }
   get armed() { return this.hasGun || this.types.length > 0; }
@@ -196,7 +197,7 @@ export class Flight {
     if (H.length && (safe || this.lostT > 5)) { for (const t of H) t.job = false; if (!safe) this.say('Overwatch: they lost you', 3.5); }
     else if (!safe && this.lostT === 0 && H.length < (A.dead > 0 ? 2 : 3) && this.nextT <= 0) {
       const q = this.targets.filter((t) => t.kind === 'air' && t !== A && t.dead <= 0 && !t.job && t.alert <= 0).sort((x, y) => x.pos.distanceTo(s.pos) - y.pos.distanceTo(s.pos))[0];
-      if (q && q.pos.distanceTo(s.pos) < 11000) { q.job = true; q.gun = 2; this.nextT = 5; if (this.note.t <= 0.5) this.say(`Overwatch: drone coming for you, ${this.clock(q)}`, 3.5); }
+      if (q && q.pos.distanceTo(s.pos) < 11000) { q.job = true; q.gun = 2; this.nextT = 5; if (this.note.t <= 0.5) this.say(`Overwatch: drone on you, ${this.clock(q)}`, 3.5); }
     }
     if (!safe && this.gap <= 0 && (this.hint -= dt) < 0 && this.note.t <= 0) { this.hint = 1e9; this.say(`Overwatch: their radar plane is at your ${this.clock(A)}. Without it they see half as far`, 6); }
     this.guard();
@@ -436,12 +437,14 @@ export class Flight {
     const wobble = (k: number) => Math.sin(this.t * 31 * k) * 0.6 + Math.sin(this.t * 53 * k + 1) * 0.4, j = s.shake + this.ouch * 1.6;
     if (this.inside) { const att = this.ac.group.quaternion; this.cam.position.copy(this.eye).applyQuaternion(att).add(s.pos); this.cam.quaternion.copy(att).multiply(SEAT); if (j > 0.01) { this.cam.position.y += wobble(1) * j * 0.02; this.cam.rotateX(wobble(1.2) * j * 0.004); } this.cab?.update(dt, this); return; }
     // chase: follow the path, lean only part of the way with the wings, and ease in and out of every move
-    const low = s.onGround || s.hovering, want = new THREE.Quaternion(); if (low) want.setFromAxisAngle(V(0, 1, 0), s.heading); else { const b = s.bank(), w = clamp((1.75 - Math.abs(b)) / 0.5) * clamp((0.95 - Math.abs(s.vel.y) / Math.max(s.speed, 1)) / 0.15); want.copy(s.q).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -b * 0.5 * w)); }
-    const k = 1 - Math.exp(-dt * (low ? 7 : 11)); this.camR.slerp(want, k); this.camQ.slerp(this.camR, k);
+    const low = s.onGround || s.hovering, want = new THREE.Quaternion(); if (low) want.setFromAxisAngle(V(0, 1, 0), s.heading); else { const b = s.bank(), w = clamp((1.75 - Math.abs(b)) / 0.5) * clamp((0.95 - Math.abs(s.vel.y) / Math.max(s.speed, 1)) / 0.15); want.copy(s.q).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -b * 0.6 * w)); }
+    const k = 1 - Math.exp(-dt * (low ? 9 : 17)); this.camR.slerp(want, k); this.camQ.slerp(this.camR, k);
+    // tilt the picture about the line of sight. Tilting it with the plane would swing the view the wrong way as a turn begins
+    const cq = this.camQ, rx = V(1, 0, 0).applyQuaternion(cq), uy = V(0, 1, 0).applyQuaternion(cq), fy = V(0, 0, 1).applyQuaternion(cq).y, tilt = low ? 0 : Math.atan2(rx.y, uy.y) * clamp((0.95 - Math.abs(fy)) / 0.15) * clamp((1.2 - Math.abs(Math.atan2(rx.y, uy.y))) / 0.3), flat = cq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -tilt));
     const acc = dt > 0 && dt < 0.5 ? (s.speed - this.vLast) / dt : 0; this.vLast = s.speed; this.pull += (clamp(acc / 30, -0.5, 1) - this.pull) * (1 - Math.exp(-Math.min(dt, 0.1) * 3));
     const th = Math.tan((this.cam.fov * Math.PI) / 360), d = (Math.max(sz.len * 1.5, (sz.span * (asp < 1 ? 0.68 : 0.56)) / (th * asp)) + 2) * (1 + this.pull * 0.13), m = j * 0.13;
-    this.cam.position.copy(s.pos).add(V(wobble(1.3) * m, sz.height * 0.62 + d * 0.13 + wobble(1) * m, -d).applyQuaternion(this.camQ)); const gy = Math.max(0, height(this.cam.position.x, this.cam.position.z), shipAt(this.cam.position.x, this.cam.position.z)) + 1.2; if (this.cam.position.y < gy) this.cam.position.y = gy;
-    this.cam.quaternion.copy(this.camQ).multiply(FLIP);
+    this.cam.position.copy(s.pos).add(V(wobble(1.3) * m, sz.height * 0.62 + d * 0.13 + wobble(1) * m, -d).applyQuaternion(flat)); const gy = Math.max(0, height(this.cam.position.x, this.cam.position.z), shipAt(this.cam.position.x, this.cam.position.z)) + 1.2; if (this.cam.position.y < gy) this.cam.position.y = gy;
+    this.cam.quaternion.copy(flat).multiply(FLIP).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -tilt));
   }
   /** Specks in the air streaming past: without them high and fast looks like standing still. */
   private stream() {
@@ -450,7 +453,7 @@ export class Flight {
   }
   draw(w: number, h: number) {
     const a = w / h; if (Math.abs(a - this.cam.aspect) > 1e-4 || !this.framed) { this.framed = true; this.cam.aspect = a; const x = this.inside ? 0 : a < 1 ? w * 0.045 : 0; this.cam.setViewOffset(w, h, x, h * (a < 1 ? (this.inside ? 0.1 : 0.07) : 0.03), w, h); this.cab?.fit(this.cam, w, h); } // lift the plane clear of the thumbs
-     this.r.shadowMap.needsUpdate = !this.mobile; this.r.render(this.scene, this.cam); if (this.inside && !this.lost) this.cab?.draw(this.r);
+     this.r.shadowMap.needsUpdate = !this.mobile; this.r.render(this.scene, this.cam); if (this.inside && !this.lost) { this.cab?.draw(this.r); this.mirrors?.draw(this, this.r, this.scene, w, h, this.mobile); }
   }
   /** Screen position of a world point, or null behind the camera. */
   project(p: THREE.Vector3, w: number, h: number) { const q = p.clone().project(this.cam); return q.z > 1 || q.z < -1 ? null : { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h }; }
@@ -461,7 +464,7 @@ export class Flight {
   /** Where to point the guns so the rounds arrive with the target. */
   lead(t: Target) { const g = GUN[this.gunKind()]!, d = this.range(t), k = d / g.v; return t.pos.clone().addScaledVector(t.vel.clone().sub(this.sim.vel), k).add(V(0, 0.5 * G * k * k - 0.004 * d, 0)); }
   range(t: Target) { return t.pos.distanceTo(this.sim.pos); }
-  dispose() { this.dismiss(true); this.cab?.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
+  dispose() { this.dismiss(true); this.cab?.dispose(); this.mirrors?.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
 }
 const FLIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, 0, 0)));
 const SEAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));

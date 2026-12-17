@@ -143,7 +143,9 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 
 `bombRun()` and `lase()` in `flight.ts` do this.
 
-Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. Let go and it levels, or with the wheels down it holds the approach path. Full control, on the pause card, makes the stick roll and pull directly.
+Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. A touch of rudder starts the turn while the wings are still rolling. Let go and the wings level: a climb carries on while there is speed for it, a dive pulls out, and with the wheels down it holds the approach path.
+
+The cockpit view has two small mirrors (`mirrors.ts`). Anyone behind you is ringed in them. Full control, on the pause card, makes the stick roll and pull directly.
 
 In a hover the throttle's middle band holds height, and the stick turns and moves forward or back.
 
