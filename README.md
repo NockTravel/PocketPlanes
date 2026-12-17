@@ -39,7 +39,7 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Belly strakes | Any tail |
 | Radar missiles | A radar |
 | Long-range missiles | Flat-plate radar or better |
-| Laser bombs | Second seat, flight computer, twin fuselage or a targeting pod |
+| Laser bombs | A targeting pod. One goes on a free pylon when you fit them |
 | Vertical take-off | One jet, or two side by side, inside the tail, forward seat, no dorsal or shoulder intakes. Not a ramjet |
 
 In the hangar a locked part fits whatever it needs when you pick it. In the game, call `missing(spec, key, value)` to see what is still needed and block it.
@@ -110,7 +110,7 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 | Stick | Left thumb, centred wherever it lands | Arrows, or drag with the mouse |
 | Throttle | Slider on the right, stays where you leave it | W and S |
 | Guns | Hold Guns | Space |
-| Next target (needs a flight computer or RIO) | Next target | E |
+| Pick a target, next target (needs a flight computer or RIO) | Pick target, Next target | E |
 | Cockpit view | Cockpit | V |
 | Nozzles down or back | Hover, Fly | H |
 | Call the tanker, dump fuel | Button appears when it's useful | T |
@@ -118,6 +118,15 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 | Brake | Hold Brake, in the guns' place while the wheels are down | Space or B |
 | Wheels | Gear up, Gear down | G |
 | Pause, invert the stick, leave | Top right | Esc |
+
+### Dropping bombs
+
+- **Iron bombs, on your own:** the yellow mark shows where they would land. Press the button yourself.
+- **Iron bombs with a RIO or flight computer:** tap Pick target, then fly so the ring sits on the line. The bar slides down the line, and the bomb goes when it reaches the ring. Too far off the line and they hold it. You can still drop by hand.
+- **Laser bombs:** lock on, drop, and keep the target within 9 km and in view until it hits. A hill in the way or your own plane's back breaks the laser, and the bomb falls wide unless you get it back in time.
+- **Glide bombs:** lock on and leave. They find their own way.
+
+`bombRun()` and `lase()` in `flight.ts` do this.
 
 Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. Let go and it levels, or with the wheels down it holds the approach path. Full control, on the pause card, makes the stick roll and pull directly.
 

@@ -45,7 +45,7 @@ export function normalise(a: Modular): Modular {
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
   if (!['carrier', 'vertical'].includes(s.ops)) s.ops = 'runway';
   s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
-  if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
+  if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
   const t = settle({ ...s, pts: clip(s, s.pts) }); t.pts = clip(t, t.pts); t.tanks = has(t.pts, 'tank'); t.jammer = has(t.pts, 'jammer');
   return t;
 }

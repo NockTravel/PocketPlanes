@@ -59,6 +59,8 @@ export function heaviest(s: Modular, wing = false): { ids: Slot[]; name: string;
   }
   return best;
 }
+/** A free spot for one more of these, light points first. */
+export const spare = (s: Modular, k: StoreKey): Slot | undefined => { const at = (id: Slot) => ['w3', 'w2', 'belly', 'mid', 'w1'].indexOf(kind(id)); return points(s).filter((p) => !s.pts?.[p.id] && fits(p, k) > 0).sort((a, b) => at(a.id) - at(b.id))[0]?.id; };
 /** How much more the left side carries than the right, kg. */
 export const uneven = (s: Modular) => points(s).reduce((n, p) => n + (p.id.endsWith('L') ? 1 : p.id.endsWith('R') ? -1 : 0) * kgOn(s.pts?.[p.id]), 0);
 /** Copies the heavier side across. */

@@ -16,7 +16,7 @@ export type Start = 'takeoff' | 'air' | 'approach'; /** field is the runway. Onl
 export interface Tanker { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; heading: number; speed: number; t: number; /** taking fuel */ link: boolean; /** flying itself to the hose */ join: boolean; leaving: boolean; tug: number; hose: THREE.Line; cone: THREE.Object3D; tip: THREE.Vector3 }
 type Kind = 'air' | 'ground';
 interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number }
-interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number }
+interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number; /** dropped by the crew on this */ goal?: Target }
 const STORE: Partial<Record<StoreKey, { label: string; mode: 'air' | 'lock' | 'fall' | 'rocket' | 'drop'; range?: number; cone?: number; time?: number; blast?: number }>> = {
   heat: { label: 'Heat', mode: 'air', range: 3800, cone: 0.42, time: 0.7, blast: 16 }, radar: { label: 'Radar', mode: 'air', range: 9000, cone: 0.5, time: 1.1, blast: 18 }, long: { label: 'Long', mode: 'air', range: 16000, cone: 0.55, time: 1.5, blast: 22 },
   iron: { label: 'Bombs', mode: 'fall', blast: 62 }, guided: { label: 'Laser', mode: 'lock', range: 7000, cone: 0.65, time: 0.7, blast: 55 }, glide: { label: 'Glide', mode: 'lock', range: 14000, cone: 0.7, time: 0.8, blast: 40 }, rockets: { label: 'Rockets', mode: 'rocket', blast: 20 }, tank: { label: 'Tanks', mode: 'drop', blast: 14 },
@@ -103,7 +103,7 @@ export class Flight {
 
   start(m: Start) {
     if (this.ac.rack.some((r) => r.node.g.userData.gone)) this.build();
-    this.spread = 0; const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
+    this.spread = 0; const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; this.run = null; this.beam = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
     s.place(0, 0, 900, 0, 100); const spot = ship ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - 18) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : V(0, FIELD, -600), settle = vert && this.site !== 'field';
     if (m === 'takeoff') {
       i.throttle = 0; i.gearDown = true; s.gear = 0; s.power = 0;
@@ -204,7 +204,7 @@ export class Flight {
   nextTarget() { const L = this.choices(); if (this.aware.tracks < 2 || !L.length) return; const at = L.findIndex((q) => q.t === (this.chosen ?? this.lock.t ?? this.seen[0]?.t)); this.chosen = L[(at + 1) % L.length].t; if (this.lock.t !== this.chosen) this.lock = { t: null, k: 0 }; this.chose = 12; }
   /** the target picked by hand; let go of once it's gone or after a while out of sight */ chosen: Target | null = null; private chose = 0;
   private seek(dt: number) {
-    const c = this.chosen; if (c) { if (c.dead > 0 || (this.want !== 'any' && c.kind !== this.want)) this.chosen = null; else if (c.pos.clone().sub(this.sim.pos).angleTo(this.fwd()) > 1.1) { if ((this.chose -= dt) < 0) this.chosen = null; } else this.chose = 12; }
+    const c = this.chosen; if (c) { if (c.dead > 0 || (this.want !== 'any' && c.kind !== this.want)) this.chosen = null; else if (c.pos.clone().sub(this.sim.pos).angleTo(this.fwd()) > 1.1) { if ((this.chose -= dt) < 0) this.chosen = null; } else this.chose = this.bomber ? 45 : 12; }
     const t = this.types[this.pick], w = t && STORE[t.key]; if (!w || (w.mode !== 'air' && w.mode !== 'lock')) { this.lock = { t: null, k: 0 }; return; }
     const f = this.fwd(), A = this.aware, busy = (q: Target) => A.tracks > 1 && this.shots.some((h) => h.target === q), ok = (q: Target) => { if (q.dead > 0 || busy(q) || q.kind !== (w.mode === 'air' ? 'air' : 'ground')) return 9; const d = q.pos.clone().sub(this.sim.pos), L = d.length(); if (L > w.range!) return 9; const a = d.angleTo(f); return a < w.cone! ? a + L / 40000 : 9; };
     if (this.lock.t && ok(this.lock.t) === 9) this.lock = { t: null, k: 0 };
@@ -212,14 +212,37 @@ export class Flight {
     else if (!this.lock.t) { let best = 9; for (const q of this.targets) { const a = ok(q); if (a < best) { best = a; this.lock = { t: q, k: 0 }; } } }
     if (this.lock.t) this.lock.k = Math.min(1, this.lock.k + dt / (w.time! * Math.max(1, t.key === 'radar' || t.key === 'long' ? this.power : 1)));
   }
-  fire() {
+  /** The back-seater or the computer can work out an iron bomb drop. */
+  get bomber() { const t = this.types[this.pick]; return !!t && STORE[t.key]!.mode === 'fall' && this.aware.crew !== 'solo'; }
+  /** What the target button does right now. */
+  get picker(): 'pick' | 'next' | 'cancel' | '' { if (!this.armed || this.sim.onGround || this.input.gearDown) return ''; if (this.canSwitch) return this.bomber && !this.chosen ? 'pick' : 'next'; return this.bomber ? (this.chosen ? 'cancel' : this.choices().length ? 'pick' : '') : ''; }
+  pickTarget() { const k = this.picker; if (k === 'cancel') { this.chosen = null; this.say('Drop cancelled', 2); } else if (k === 'pick') { this.chosen = this.choices()[0].t; this.chose = 45; } else if (k) this.nextTarget(); if (this.bomber && this.chosen && k !== 'cancel') this.say(`${this.voice}Fly down the line. I'll drop on the ${this.chosen.name.toLowerCase()}`.replace("I'll drop", this.voice ? "I'll drop" : 'It drops'), 4); }
+  private get voice() { return this.aware.crew === 'two' ? 'RIO: ' : ''; }
+  /** The bomb run: metres still to go, metres the target sits right of the line, seconds to the drop. */ run: { t: Target; go: number; off: number; s: number; ok: boolean } | null = null; private lastGo = -1;
+  private bombRun() {
+    const s = this.sim, t = this.chosen; this.run = null; if (!this.bomber || !t || t.kind !== 'ground' || s.onGround || s.end || this.input.gearDown || this.shots.some((q) => q.goal === t)) { this.lastGo = -1; return; }
+    const hit = this.impact(), v = V(s.vel.x, 0, s.vel.z), sp = v.length(); if (!hit || sp < 25) return; v.divideScalar(sp);
+    const to = t.pos.clone().sub(hit).setY(0), go = to.dot(v), off = to.x * -v.z + to.z * v.x, ok = Math.abs(off) < 32 + t.r * 0.6; this.run = { t, go, off, s: go / sp, ok };
+    if (this.lastGo > 0 && go <= 0) { if (ok) { this.fire(t); this.say(`${this.voice}Bomb away`, 2.5); } else if (Math.abs(off) < 900) this.say(`${this.voice}${Math.round(Math.abs(off) / 10) * 10} m off the line. Come round again`, 4); }
+    this.lastGo = go;
+  }
+  /** The laser spot for a falling laser bomb. It has to stay on the target until the bomb hits. */ beam: { t: Target; s: number; ok: boolean; why: string } | null = null;
+  private lase() {
+    const b = this.shots.find((q) => q.key === 'guided' && q.target), was = this.beam; if (!b) { this.beam = null; return; }
+    const s = this.sim, t = b.target!, d = t.pos.clone().sub(s.pos), L = d.length(), u = d.clone().divideScalar(L), up = V(0, 1, 0).applyQuaternion(s.q); let why = '';
+    if (L > 9000) why = 'too far away'; else if (u.angleTo(this.fwd()) > 2.45 || u.dot(up) > 0.3) why = 'your plane is in the way'; else for (let k = 1; k < 14; k++) { const p = s.pos.clone().addScaledVector(d, k / 14); if (p.y < height(p.x, p.z) + 1) { why = 'a hill is in the way'; break; } }
+    this.beam = { t, s: t.pos.distanceTo(b.pos) / Math.max(60, b.vel.length()), ok: !why, why }; if (why && (!was || was.ok)) this.say(`Laser lost: ${why}`, 3); else if (!why && was && !was.ok) this.say('Laser back on', 2);
+  }
+  /** goal is the target the crew is dropping on; left out when you press the button yourself */
+  fire(goal?: Target) {
     const t = this.types[this.pick], s = this.sim; if (!t || s.end || this.paused) return; const w = STORE[t.key]!;
     if (s.onGround) { this.say('Take off first', 2); return; }
     if (w.mode === 'rocket') { this.salvo = Math.min(4, this.salvo + 4); return; }
     if ((w.mode === 'air' || w.mode === 'lock') && (!this.lock.t || this.lock.k < 1)) { this.say(this.lock.t ? 'Locking on. Hold it there' : w.mode === 'air' ? 'No target. Point at a drone' : 'No target. Point at the ground range', 2); return; }
+    if (t.key === 'guided' && this.beam && this.beam.t !== this.lock.t) { this.say('The laser is busy. Wait for the hit', 2.5); return; }
     const left = this.ac.rack.filter((r) => r.key === t.key && !r.node.g.userData.gone), px = (r: (typeof left)[0]) => r.node.pivot.x, r = left.sort((a, b) => Math.abs(px(b)) - Math.abs(px(a))).find((q) => Math.sign(px(q)) === this.side) ?? left[0]; if (!r) return;
     this.side *= -1; this.bayT = 1.6; const o = r.node.g; o.updateWorldMatrix(true, true); this.scene.attach(o); o.userData.gone = true;
-    const down = V(0, -1, 0).applyQuaternion(s.q); this.shots.push({ key: t.key, o, pos: o.position, vel: s.vel.clone().addScaledVector(down, w.mode === 'air' ? 5 : 3), t: 0, target: w.mode === 'air' || w.mode === 'lock' ? this.lock.t : null, life: w.mode === 'air' ? 18 : 60 });
+    const down = V(0, -1, 0).applyQuaternion(s.q); this.shots.push({ key: t.key, o, pos: o.position, vel: s.vel.clone().addScaledVector(down, w.mode === 'air' ? 5 : 3), t: 0, target: w.mode === 'air' || w.mode === 'lock' ? this.lock.t : null, goal, life: w.mode === 'air' ? 18 : 60 });
     this.shed(t.key); this.count();
   }
   /** The load got lighter: drag, weight, wing stress and top speed all follow. */
@@ -237,7 +260,7 @@ export class Flight {
       s.t += dt; const w = s.key === 'rocket' ? STORE.rockets! : STORE[s.key]!, sp = s.vel.length(), dir = d.copy(s.vel).normalize().clone(), powered = s.key === 'rocket' ? s.t < 1.1 : w.mode === 'air' && s.t > 0.35 && s.t < 7;
       if (powered) { s.vel.addScaledVector(dir, (s.key === 'rocket' ? 520 : sp < 1050 ? 260 : 0) * dt); for (let j = 0; j < 2; j++) this.puffs.add(s.pos.clone().addScaledVector(dir, -1.8 - j * sp * dt * 0.5), dir.clone().multiplyScalar(-6).add(V(rnd(1), rnd(1), rnd(1))), s.key === 'rocket' ? 1.3 : 3.2, 1.1, s.key === 'rocket' ? 3.4 : 7, [2.4, 2.1, 1.7], [0.93, 0.94, 0.95]); this.puffs.add(s.pos.clone().addScaledVector(dir, -1.9), s.vel, 0.06, 2.4, 1.6, [5, 2.6, 0.8], [4, 1.6, 0.4]); }
       if (s.target && s.target.dead > 0) s.target = null;
-      if (s.target && s.t > 0.35) { // steer at where it will be
+      if (s.target && s.t > 0.35 && (s.key !== 'guided' || this.beam?.ok)) { // steer at where it will be
         const to = s.target.pos.clone().sub(s.pos), L = to.length(), lead = to.addScaledVector(s.target.vel, L / Math.max(sp, 120)); if (w.mode === 'lock') lead.y += (s.key === 'glide' ? 0.055 : 0.02) * L * clamp(L / 900);
         lead.normalize(); const turn = ((w.mode === 'air' ? 42 : s.key === 'glide' ? 4.5 : 6) * G * dt) / sp, a = dir.angleTo(lead); if (a > 1e-4) { const k = Math.min(1, turn / a); const v = s.vel.length(); s.vel.copy(dir.lerp(lead, k).normalize().multiplyScalar(v)); }
         if (s.target.pos.distanceTo(s.pos) < s.target.r + (w.mode === 'air' ? 9 : 4)) { this.boom(s.pos, w.blast! * 0.9); this.hurt(s.target, 60); this.blast(s.pos, w.blast!, 12); this.scene.remove(s.o); return false; }
@@ -245,7 +268,7 @@ export class Flight {
       s.vel.y -= (w.mode === 'air' && s.t > 0.35 ? 0.6 : s.key === 'glide' ? 2.2 : s.key === 'rocket' ? 3 : G) * dt; if (w.mode === 'fall' || w.mode === 'drop') s.vel.multiplyScalar(1 - 0.02 * dt);
       s.pos.addScaledVector(s.vel, dt); s.o.quaternion.slerp(new THREE.Quaternion().setFromUnitVectors(z, d.copy(s.vel).normalize()), Math.min(1, dt * 3));
       const gy = height(s.pos.x, s.pos.z), hit = s.pos.y < Math.max(0, gy), near = s.key === 'rocket' && this.targets.some((t) => t.dead <= 0 && t.pos.distanceTo(s.pos) < t.r + 3);
-      if (hit || near) { if (hit) s.pos.y = Math.max(0, gy) + 0.5; this.boom(s.pos, w.blast! * (s.key === 'iron' ? 1 : 0.9), hit && gy < 0); this.blast(s.pos, w.blast!, w.mode === 'drop' ? 6 : s.key === 'rocket' ? 8 : 60); this.scene.remove(s.o); return false; }
+      if (hit || near) { if (hit) s.pos.y = Math.max(0, gy) + 0.5; this.boom(s.pos, w.blast! * (s.key === 'iron' ? 1 : 0.9), hit && gy < 0); this.blast(s.pos, w.blast!, w.mode === 'drop' ? 6 : s.key === 'rocket' ? 8 : 60); if (s.goal && s.goal.dead <= 0) this.say(`${this.voice}Missed. Come round again`, 3); this.scene.remove(s.o); return false; }
       if (s.t > s.life) { this.scene.remove(s.o); return false; } return true;
     });
   }
@@ -253,7 +276,8 @@ export class Flight {
   impact(): THREE.Vector3 | null {
     const t = this.types[this.pick]; if (!t || this.sim.onGround) return null; const m = STORE[t.key]!.mode; if (m !== 'fall' && m !== 'rocket') return null;
     const p = this.sim.pos.clone(), v = this.sim.vel.clone(), f = this.fwd(); if (m === 'rocket') v.addScaledVector(f, 90); else v.addScaledVector(V(0, -1, 0).applyQuaternion(this.sim.q), 3);
-    for (let i = 0; i < 260; i++) { const h = m === 'rocket' ? 0.05 : 0.12; if (m === 'rocket' && i * h < 1.1) v.addScaledVector(v.clone().normalize(), 520 * h); v.y -= (m === 'rocket' ? 3 : G) * h; if (m === 'fall') v.multiplyScalar(1 - 0.02 * h); p.addScaledVector(v, h); const y = Math.max(0, height(p.x, p.z)); if (p.y < y) { p.y = y; return p; } } return null;
+    const fall = clamp(Math.sqrt(Math.max(0, p.y) / 4.9) / 110, 0.035, 0.16); let q = p.clone(), gap = 1;
+    for (let i = 0; i < 260; i++) { const h = m === 'rocket' ? 0.05 : fall; if (m === 'rocket' && i * h < 1.1) v.addScaledVector(v.clone().normalize(), 520 * h); v.y -= (m === 'rocket' ? 3 : G) * h; if (m === 'fall') v.multiplyScalar(1 - 0.02 * h); q.copy(p); p.addScaledVector(v, h); const y = Math.max(0, height(p.x, p.z)), g = p.y - y; if (g < 0) { p.lerpVectors(q, p, gap / (gap - g)); p.y = Math.max(0, height(p.x, p.z)); return p; } gap = g; } return null;
   }
 
   // ---------------------------------------------------------------- each frame
@@ -335,7 +359,7 @@ export class Flight {
   }
   private fight(dt: number) {
     const s = this.sim;
-    this.moveTargets(dt); this.seek(dt); this.guns(dt); this.rockets(dt); this.flyBullets(dt); this.flyShots(dt);
+    this.moveTargets(dt); this.seek(dt); this.bombRun(); this.lase(); this.guns(dt); this.rockets(dt); this.flyBullets(dt); this.flyShots(dt);
     this.stream();
     if (!s.end && s.speed > 60 && s.n > 4.2 && !s.onGround) for (const e of [1, -1]) for (let j = 0; j < 3; j++) this.puffs.add(this.ac.group.localToWorld(V(e * this.ac.size.span * 0.485, 0, -1.2)).addScaledVector(s.vel, -dt * (j / 3)), s.vel.clone().multiplyScalar(0.03), 0.55, 0.22, 0.75, [0.96, 0.98, 1], [0.9, 0.94, 0.97]);
     if (s.onGround && this.input.brake && s.speed > 14 && s.agl() < 1 && !s.c.floats && !s.trap && Math.random() < dt * 40) for (const e of [1, -1]) this.puffs.add(this.ac.group.localToWorld(V(e * Math.min(1.6, this.ac.size.span * 0.12) + rnd(0.3), 0, 0)).setY(s.pos.y - s.h0 + 0.25), s.vel.clone().multiplyScalar(0.3).setY(1.2), 0.9, 0.5, 2.6, [0.8, 0.82, 0.84], [0.62, 0.64, 0.66]);

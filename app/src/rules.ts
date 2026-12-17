@@ -1,5 +1,5 @@
 // The few upgrades that physically need another one. Everything else mixes freely and is handled by drawbacks in systems.ts.
-import { NAMES, clip, fits, has, points, swap, twin } from './points';
+import { NAMES, clip, fits, has, points, swap, twin, spare } from './points';
 import type { StoreKey } from './parts';
 import { normalise } from './modular';
 import type { Modular } from './modular';
@@ -35,7 +35,7 @@ const seatFwd: Need = { say: 'the pilot up front, with the lift fan behind', got
 const tailed: Need = { say: 'a tail', got: 'a V-tail', ok: (s) => s.fins !== 'none', fit: () => ({ fins: 'vtail' }) };
 const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar >= 1, fit: () => ({ radar: 1 }) };
 const plate: Need = { say: 'a flat-plate radar or better', got: 'a flat-plate radar', ok: (s) => s.radar >= 2, fit: () => ({ radar: 2 }) };
-const guide: Need = { say: 'a second seat, flight computer or targeting pod to aim them', got: 'a flight computer', ok: (s) => s.crew !== 'solo' || s.loc === 'boom' || has(s.pts, 'pod'), fit: () => ({ crew: 'computer' }) };
+const guide: Need = { say: 'an aim pod to point the laser', got: 'an aim pod', ok: (s) => has(s.pts, 'pod'), fit: (s) => { const p = spare(s, 'pod'); return p ? { pts: { ...s.pts, [p]: ['pod', 1] } } : {}; } };
 
 export const LOCKS: Lock[] = [
   { key: 'loc', value: 'nose', name: 'Nose engine', needs: [prop], drop: () => ({ loc: 'tail1' }) },
@@ -90,4 +90,4 @@ export function change(s: Modular, patch: Partial<Modular>): { spec: Modular; no
   return { spec: t, notes };
 }
 /** Silent version, for specs that arrive from storage or the network. */
-export const settle = (s: Modular): Modular => { let t = s; for (let i = 0; i < 4; i++) for (const l of LOCKS) if (t[l.key] === l.value && l.needs.some((n) => !n.ok(t))) t = { ...t, ...l.drop(t) }; for (const q of STORES) if (has(t.pts, q.key) && q.needs.some((n) => !n.ok(t))) t = { ...t, pts: swap(t.pts, q.key, q.alt(t)) }; return t; };
+export const settle = (s: Modular): Modular => { let t = s; for (let i = 0; i < 4; i++) for (const l of LOCKS) if (t[l.key] === l.value && l.needs.some((n) => !n.ok(t))) t = { ...t, ...l.drop(t) }; if (has(t.pts, 'guided') && !guide.ok(t)) t = { ...t, ...guide.fit(t) }; for (const q of STORES) if (has(t.pts, q.key) && q.needs.some((n) => !n.ok(t))) t = { ...t, pts: swap(t.pts, q.key, q.alt(t)) }; return t; };

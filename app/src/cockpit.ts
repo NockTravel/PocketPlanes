@@ -43,7 +43,7 @@ export class Cockpit {
     const brk = $('brake'), hold = (v: boolean) => (e: Event) => { e.preventDefault(); this.brk = v; brk.classList.toggle('on', v); };
     brk.addEventListener('pointerdown', (e) => { try { brk.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } hold(true)(e); }, s); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) brk.addEventListener(k, hold(false), s);
     $('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.fire(); }, s);
-    $('swap').addEventListener('click', () => this.f.swap(), s); $('next').addEventListener('click', () => this.f.nextTarget(), s);
+    $('swap').addEventListener('click', () => this.f.swap(), s); $('next').addEventListener('click', () => this.f.pickTarget(), s);
     $('wheels').addEventListener('click', () => this.gear(), s);
     $('pause').addEventListener('click', () => this.card(true), s); $('eyes').addEventListener('click', () => this.look(), s); $('hover').addEventListener('click', () => { this.f.toggleHover(); this.rebase = true; }, s); $('act').addEventListener('click', () => this.act(), s);
     $('card').addEventListener('click', (e) => this.choose((e.target as HTMLElement).closest('button')), s);
@@ -52,7 +52,7 @@ export class Cockpit {
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' || e.key === 'p') { if (this.menu && !this.f.sim.end && this.frames) this.resume(); else this.card(true); return; }
       if (this.menu) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (['ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault(); if (e.repeat) return; this.keys.add(k);
-      if (k === ' ' && !this.f.input.gearDown) this.f.gunOn = true; if (k === 'f' && !this.f.input.gearDown) this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.nextTarget(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
+      if (k === ' ' && !this.f.input.gearDown) this.f.gunOn = true; if (k === 'f' && !this.f.input.gearDown) this.f.fire(); if (k === 'q') this.f.swap(); if (k === 'e') this.f.pickTarget(); if (k === 'g') this.gear(); if (k === 'v') this.look(); if (k === 'h') this.f.toggleHover(); if (k === 't') this.act();
     }, s);
     addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; this.keys.delete(k); if (k === ' ') this.f.gunOn = false; }, s);
     addEventListener('blur', () => { this.keys.clear(); this.f.gunOn = false; }, s);
@@ -96,9 +96,9 @@ export class Cockpit {
   }
   /** Buttons only show when there is something for them to do. */
   private buttons() {
-    const f = this.f, l = f.label(), sig = [f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.sim.onGround, f.sim.onGround && f.sim.speed > 4, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown].join(); if (sig === this.shown) return; this.shown = sig;
+    const f = this.f, l = f.label(), sig = [f.hasGun, f.ammo > 0, l?.name, l?.left, f.types.length > 1, f.input.gearDown, f.sim.onGround, f.sim.onGround && f.sim.speed > 4, f.ac.fixedGear, f.input.hover, f.ops, this.job(), f.input.dump, f.picker].join(); if (sig === this.shown) return; this.shown = sig;
     const land = f.input.gearDown; $('brake').hidden = !land; $('gun').hidden = !f.hasGun || land; $<HTMLButtonElement>('gun').disabled = f.ammo <= 0; $('drop').hidden = !l || land; if (l) $('drop').innerHTML = `<b>${l.left}</b>${l.name}`;
-    $('swap').hidden = f.types.length < 2 || land; $('wheels').hidden = f.sim.onGround; $('wheels').textContent = `${f.ac.fixedGear ? 'Flaps' : 'Gear'} ${land ? 'up' : 'down'}`; $('thr').classList.toggle('ab', f.sim.c.burner); $('next').hidden = !(f.armed && f.canSwitch && !f.sim.onGround && !f.input.gearDown); $('hover').hidden = f.ops !== 'vertical' || (f.sim.onGround && f.sim.speed > 4); $('hover').textContent = f.sim.onGround ? (f.input.hover ? 'Short run' : 'Straight up') : f.input.hover ? 'Fly' : 'Hover'; $('thr').classList.toggle('hov', f.input.hover); const j = this.job(); $('act').hidden = !j; $('act').textContent = j === 'dump' ? (f.input.dump ? 'Stop dumping' : 'Dump fuel') : 'Call tanker';
+    $('swap').hidden = f.types.length < 2 || land; $('wheels').hidden = f.sim.onGround; $('wheels').textContent = `${f.ac.fixedGear ? 'Flaps' : 'Gear'} ${land ? 'up' : 'down'}`; $('thr').classList.toggle('ab', f.sim.c.burner); $('next').hidden = !f.picker; $('next').textContent = { pick: 'Pick target', next: 'Next target', cancel: 'Cancel drop', '': '' }[f.picker]; $('hover').hidden = f.ops !== 'vertical' || (f.sim.onGround && f.sim.speed > 4); $('hover').textContent = f.sim.onGround ? (f.input.hover ? 'Short run' : 'Straight up') : f.input.hover ? 'Fly' : 'Hover'; $('thr').classList.toggle('hov', f.input.hover); const j = this.job(); $('act').hidden = !j; $('act').textContent = j === 'dump' ? (f.input.dump ? 'Stop dumping' : 'Dump fuel') : 'Call tanker';
   }
 
   // ---------------------------------------------------------------- frame
@@ -156,8 +156,17 @@ export class Cockpit {
     }
     if (air && f.tanker && !f.tanker.leaving && !f.tanker.link) { const p = f.tanker.tip, d = p.distanceTo(s.pos), a = at(p); if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.arc(a.x, a.y, clamp(900 / d, 9, 40), 0, 7); }, '#8fd8ff', 2.5); T(`Tanker ${dist(d)}`, a.x, a.y - clamp(900 / d, 9, 40) - 8, 15, INK, 'center'); } else this.edge(p, w, h, 'Tanker', '#8fd8ff', P, T); }
     if (f.inside && air && !s.hovering && f.spec.kind === 'modular' && f.spec.body > 1) this.ladder(w, h, P, T);
+    // a drop worked out by the crew: put your flight path on the line and the mark slides down it to the release
+    if (f.run) {
+      const { t, s: left, off, ok } = f.run, sp = Math.hypot(s.vel.x, s.vel.z), to = new THREE.Vector3(t.pos.x - s.pos.x, 0, t.pos.z - s.pos.z).normalize(), climb = Math.atan2(s.vel.y, sp), dir = (p: number) => at(to.clone().multiplyScalar(Math.cos(p) * 4000).setY(Math.sin(p) * 4000).add(s.pos)), A = dir(climb + 0.21), B = dir(climb - 0.1), me = at(s.pos.clone().addScaledVector(s.vel, 12)), col = ok ? '#8ff0c4' : '#ffd257', past = left < -0.3;
+      if (me) P(() => { c.arc(me.x, me.y, 7, 0, 7); c.moveTo(me.x - 20, me.y); c.lineTo(me.x - 7, me.y); c.moveTo(me.x + 7, me.y); c.lineTo(me.x + 20, me.y); c.moveTo(me.x, me.y - 7); c.lineTo(me.x, me.y - 15); }, col);
+      if (A && B && !past && to.dot(s.vel) > 0) { P(() => { c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); }, col, ok ? 3 : 2); const r = dir(climb + 0.2 * clamp(left / 12)); if (r) P(() => { const l = Math.hypot(A.x - B.x, A.y - B.y) || 1, nx = (A.y - B.y) / l, ny = -(A.x - B.x) / l; c.moveTo(r.x - nx * 16, r.y - ny * 16); c.lineTo(r.x + nx * 16, r.y + ny * 16); }, col, 4); }
+      if (me) T(past || to.dot(s.vel) <= 0 ? 'Come round again' : left > 30 ? `Fly at the ${t.name.toLowerCase()}` : ok ? `Drop in ${Math.ceil(left)} s` : `Steer ${off > 0 ? 'right' : 'left'}`, me.x, me.y + 34, 17, INK, 'center');
+    }
+    // keep the laser on it until the bomb hits
+    if (f.beam) { const { t, ok, s: left, why } = f.beam, a = at(t.pos), lab = ok ? `Lasing ${Math.ceil(left)} s` : `Laser lost: ${why}`, col = ok ? '#8ff0c4' : RED; if (a && a.x > 26 && a.x < w - 26 && a.y > 70 && a.y < Math.min(h - 26, sill)) { P(() => { c.moveTo(a.x, a.y - 17); c.lineTo(a.x + 17, a.y); c.lineTo(a.x, a.y + 17); c.lineTo(a.x - 17, a.y); c.closePath(); }, col, 2.5); T(lab, a.x, a.y - 26, 15, INK, 'center'); } else this.edge(t.pos, w, h, lab, col, P, T); }
     // bomb and rocket fall point
-    const im = air && !f.input.gearDown ? f.impact() : null; if (im) { const a = at(im), b = at(f.aim()); if (a && a.y < sill) { P(() => { if (b) { c.moveTo(b.x, b.y + 15); c.lineTo(a.x, a.y - 13); } c.moveTo(a.x + 13, a.y); c.arc(a.x, a.y, 13, 0, 7); c.moveTo(a.x - 5, a.y); c.lineTo(a.x + 5, a.y); c.moveTo(a.x, a.y - 5); c.lineTo(a.x, a.y + 5); }, '#ffd257'); } }
+    const im = air && !f.input.gearDown && !f.run ? f.impact() : null; if (im) { const a = at(im), b = at(f.aim()); if (a && a.y < sill) { P(() => { if (b) { c.moveTo(b.x, b.y + 15); c.lineTo(a.x, a.y - 13); } c.moveTo(a.x + 13, a.y); c.arc(a.x, a.y, 13, 0, 7); c.moveTo(a.x - 5, a.y); c.lineTo(a.x + 5, a.y); c.moveTo(a.x, a.y - 5); c.lineTo(a.x, a.y + 5); }, '#ffd257'); } }
     // the way home
     if (air && (f.input.gearDown || s.fuel < 0.15 || f.spec.kind === 'delivery')) { const home = f.home, d = home.distanceTo(s.pos), a = at(home), t = `${f.homeName} ${dist(d)}`, min = f.ops === 'vertical' ? 60 : 1300; if (d > min) { if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.moveTo(a.x - 7, a.y - 22); c.lineTo(a.x, a.y - 13); c.lineTo(a.x + 7, a.y - 22); }, '#8ff0c4'); T(t, a.x, a.y - 29, 15, INK, 'center'); } else if (d > Math.min(2500, min * 2)) this.edge(home, w, h, f.homeName, '#8ff0c4', P, T); } }
   }
