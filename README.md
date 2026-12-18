@@ -34,7 +34,7 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Vectoring | Engine in the tail |
 | Stealth | Modern body, jet inside the tail, single fuselage |
 | Super-manoeuvring | Vectoring engine and a flight computer. Pull right back below about 700 km/h and the nose swings round on the nozzles |
-| Low-level kit | Any radar. Follows the ground when you let go of the stick below 400 m, burns less down low and is harder to see there |
+| Low-level kit | Any radar. Hugs the ground about 30 m up when you let go of the stick below 400 m, and is harder to see there |
 | Anti-radar missiles | A second seat or a flight computer |
 | Supercruise | Afterburner or better, and swept or delta-type wings |
 | Fin-only tail | Delta, cropped delta, diamond or lambda wing |
@@ -195,7 +195,7 @@ Past the practice range are four missile sites, a bunker and two depots, with a 
 
 ### Height
 
-Engines burn about 40% more fuel at sea level than at 2,000 m, and more again on afterburner. Up high they burn less. Below about 80 m you are noticed from roughly a quarter of the usual distance, and not at all through a hill.
+Engines burn about 70% more fuel at sea level than at 2,500 m, and three times as much on afterburner. Up high they burn less. Below about 80 m you are noticed from roughly a quarter of the usual distance, and not at all through a hill.
 
 ### Wingmen
 

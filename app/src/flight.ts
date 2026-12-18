@@ -103,7 +103,7 @@ export class Flight {
   /** What radar and crew let you know about: how far, how wide, and how many targets you can follow at once. */
   get aware() {
     const s = this.spec; if (s.kind === 'bomber') return { radar: 2, range: 12000, cone: 0.85, tracks: 6, round: true, crew: 'two' as const }; if (s.kind === 'patrol') return { radar: s.role === 'radar' ? 3 : 2, range: patrolStats(s).see * 1000, cone: 1.1, tracks: s.role === 'radar' ? 8 : 4, round: true, crew: 'two' as const };
-    const m = s.kind === 'modular' ? normalise(s) : null, r = m ? Math.max(0, m.radar - (this.power > 1.6 ? 1 : 0)) : 0, two = m?.crew === 'two' || m?.loc === 'boom', cpu = m?.crew === 'computer';
+    const m = s.kind === 'modular' ? normalise(s) : null, r = m ? Math.max(0, m.radar - (this.power > 1.6 ? 1 : 0)) : 0, two = m?.crew === 'two', cpu = m?.crew === 'computer';
     return { radar: r, range: [4000, 7000, 12000, 20000][r], cone: [0.6, 0.6, 0.85, 1.1][r], tracks: two ? 6 : cpu ? 4 : 1, round: r > 0 && (r === 3 || cpu || two), crew: two ? ('two' as const) : cpu ? ('computer' as const) : ('solo' as const) };
   }
   /** Cockpit or chase view. */

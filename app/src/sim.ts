@@ -98,9 +98,9 @@ export class Sim {
     if (load > 1 && c.heatSeconds < 1e6) this.hot += ((0.7 / c.heatSeconds) * dt * (load - 1)) / (c.heat - 1);
     else this.hot = Math.max(0.3 + 0.55 * load, this.hot - (1.02 - load) * 0.09 * dt);
     if (this.hot > 1.12) { this.fire += dt; if (this.fire > 8) this.crash('Engine fire', 'It ran past its heat limit for too long. Ease the throttle when the heat bar turns red.'); } else this.fire = Math.max(0, this.fire - dt);
-    // thick air down low costs fuel, an afterburner most of all. The low-level kit halves the penalty
-    const h = this.pos.y, thirst = lerp(1.4, 0.62, clamp(h / 6000)) * (c.burner && s > 0.68 ? 1 + 0.5 * clamp(1 - h / 3000) : 1);
-    this.fuel = Math.max(0, this.fuel - (Math.max(s, 0.04) * c.burn * dt * (c.low && thirst > 1 ? 1 + (thirst - 1) * 0.5 : thirst)) / c.fuelKg);
+    // thick air down low costs fuel, an afterburner most of all
+    const h = this.pos.y, thirst = (h < 2500 ? lerp(1.7, 1, clamp(h / 2500)) : lerp(1, 0.6, clamp((h - 2500) / 4000))) * (c.burner && s > 0.68 ? 1 + 0.9 * clamp(1 - h / 3000) : 1);
+    this.fuel = Math.max(0, this.fuel - (Math.max(s, 0.04) * c.burn * dt * thirst) / c.fuelKg);
     return this.fuel > 0 ? (this.hot > 1 ? 0.6 : 1) : 0;
   }
 
@@ -124,7 +124,8 @@ export class Sim {
     const Vs = this.stall(), avail = (V / Vs) ** 2 + (c.agile ? ((0.6 * T) / (this.mass * G)) * clamp((230 - V) / 90) : 0), F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
     const cosG = Math.sqrt(Math.max(0, 1 - F.y * F.y)), rate = ((Math.min(c.roll, 220) * Math.PI) / 180) * clamp(V / (Vs * 2), c.agile ? 0.7 : 0.3, 1);
     // low-level kit: below 400 m it looks ahead and rides the shape of the ground
-    let tfr: number | null = null; if (c.low && !i.gearDown && V > Vs * 1.3 && this.agl() < (this.following ? 480 : 400)) { const over = 48 + V * 0.08, top = this.ground(this.pos.x, this.pos.z).y + over - this.pos.y; tfr = top / (V * (top > 0 ? 1.6 : 3)); for (const t of [0.5, 1, 1.6, 2.3, 3.1, 4, 5, 6.2, 7.6, 9.2]) tfr = Math.max(tfr, (this.ground(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t).y + over - this.pos.y) / (V * Math.max(0.5, t - 0.7))); tfr = clamp(tfr, -0.17, 0.7); } this.following = tfr !== null;
+    let tfr: number | null = null; if (c.low && !i.gearDown && V > Vs * 1.3 && this.agl() < (this.following ? 900 : 400)) { const gy = (t: number) => this.ground(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t).y, over = 23 + V * 0.025, bend = (clamp(Math.min(avail, this.gLimit), 1.5, 4.5) - 1) * G * 0.5, top = gy(0) + over - this.pos.y; tfr = top / (V * (top > 0 ? 1 : 1.5)); for (const t of [0.4, 0.8, 1.2, 1.7, 2.3, 3, 3.8, 4.8, 6, 7.5, 9.2]) tfr = Math.max(tfr, (gy(t) + over - this.pos.y) / (V * Math.max(0.4, t - 0.5)) - (bend * Math.max(0, t - 0.8)) / (2 * V)); // it can still pull up on the way there, so far hills count for less
+      tfr = clamp(tfr, -0.6, 0.8); } this.following = tfr !== null;
     let want: number, ask: number, slip = 0;
     if (!i.free) this.keep = F.y;
     if (i.easy || i.free) {
@@ -133,7 +134,7 @@ export class Sim {
       else {
         if (i.free && (this.keep < 0.05 || V < Vs * 1.6)) this.keep *= Math.exp(-dt * 1.4); // let go: a climb carries on while there is speed for it, a dive levels out
         const path = tfr !== null ? tfr : i.gearDown ? clamp(F.y, -0.06, 0.05) : Math.max(clamp(this.keep, -0.3, 0.42), this.agl() < 160 && V > Vs * 1.3 ? 0.07 : -1); let up = cosG, side = 0;
-        if (tfr !== null && (i.free || Math.abs(y) < 0.1)) up += clamp(((tfr - F.y) * V) / (G * 0.9), -1.2, Math.max(0.5, Math.min(5, top - cosG))); else if (i.free) up += clamp((path - F.y) * 2, F.y > 0 && this.agl() < 80 ? 0 : -1.2, 2.2);
+        if (tfr !== null && (i.free || Math.abs(y) < 0.1)) up += clamp(((tfr - F.y) * V) / (G * 0.75), -2.2, Math.max(0.5, Math.min(6, top - cosG))); else if (i.free) up += clamp((path - F.y) * 2, F.y > 0 && this.agl() < 80 ? 0 : -1.2, 2.2);
         if (!i.free) { up += y >= 0 ? pow(y, 1.25) * Math.max(0, top - cosG) : -pow(-y, 1.25) * Math.min(2.2, 0.55 * top + 0.5); side = pow(x, 1.3) * 0.88 * Math.sqrt(Math.max(0.12, top * top - 1)); }
         const l = Math.hypot(up, side); if (l > top) { up *= top / l; side *= top / l; }
         const tilt = Math.atan2(side, Math.max(up, 0.3)); let gap = tilt - bank; if (gap > Math.PI) gap -= 2 * Math.PI; if (gap < -Math.PI) gap += 2 * Math.PI;

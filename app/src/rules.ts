@@ -34,12 +34,12 @@ const clearTop: Need = { say: 'an intake that leaves room for the lift fan', got
 const seatFwd: Need = { say: 'the pilot up front, with the lift fan behind', got: 'a forward seat', ok: (s) => s.seat === 'fwd', fit: () => ({ seat: 'fwd' }) };
 const nozzly: Need = { say: 'a vectoring engine', got: 'a vectoring engine', ok: (s) => s.engine === 'vector', fit: (s) => ({ engine: 'vector', loc: inTail(s) ? s.loc : 'tail1' }) };
 const tailed: Need = { say: 'a tail', got: 'a V-tail', ok: (s) => s.fins !== 'none', fit: () => ({ fins: 'vtail' }) };
-const boss: Need = { say: 'a second seat or flight computer to direct them', got: 'a flight computer', ok: (s) => s.crew !== 'solo' || s.loc === 'boom', fit: () => ({ crew: 'computer' }) };
+const boss: Need = { say: 'a second seat or flight computer to direct them', got: 'a flight computer', ok: (s) => s.crew !== 'solo', fit: () => ({ crew: 'computer' }) };
 const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar >= 1, fit: () => ({ radar: 1 }) };
 const plate: Need = { say: 'a flat-plate radar or better', got: 'a flat-plate radar', ok: (s) => s.radar >= 2, fit: () => ({ radar: 2 }) };
 const guide: Need = { say: 'an aim pod to point the laser', got: 'an aim pod', ok: (s) => has(s.pts, 'pod'), fit: (s) => { const p = spare(s, 'pod'); return p ? { pts: { ...s.pts, [p]: ['pod', 1] } } : {}; } };
 
-const ears: Need = { say: 'a second seat or flight computer to work the receiver', got: 'a second seat', ok: (s) => s.crew !== 'solo' || s.loc === 'boom', fit: () => ({ crew: 'two' }) };
+const ears: Need = { say: 'a second seat or flight computer to work the receiver', got: 'a second seat', ok: (s) => s.crew !== 'solo', fit: () => ({ crew: 'two' }) };
 export const LOCKS: Lock[] = [
   { key: 'loc', value: 'nose', name: 'Nose engine', needs: [prop], drop: () => ({ loc: 'tail1' }) },
   { key: 'loc', value: 'pushpull', name: 'Push-pull engines', needs: [prop], drop: () => ({ loc: 'wing' }) },

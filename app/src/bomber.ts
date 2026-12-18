@@ -82,10 +82,10 @@ export function buildBomber(spec: Bomber, kit: Kit): Aircraft {
   const P = (x: number, y: number, z: number, ch: number, th: number): WSta => ({ x, y, z, ch, th }), wings: Wing[] = [];
   const W = f === 'fortress' ? { st: [P(0.5, -0.5, 2.75, 4.1, 0.66), P(6, -0.16, 2.2, 3.0, 0.44), P(12, 0.28, 1.25, 1.35, 0.16)], round: 0.75, ur: 0.9, camber: 0.022 }
     : f === 'strato' ? { st: [P(0.6, 1.05, 5.0, 5.7, 0.74), P(5, 0.94, 1.7, 4.0, 0.46), P(14, 0.5, -4.5, 1.7, 0.15)], round: 0.2, ur: 0.985, camber: 0.014 }
-    : { st: [P(2.45, 0.16, 0.35, 2.0, 0.3), P(3.3, 0.16, 0.93, 3.2, 0.36), P(11.6, 0.06, -1.9, 1.25, 0.1)], round: 0.25, ur: 0.975, camber: 0.012 };
-  const G = [P(0.45, 0.2, 6.9, 10.6, 0.9), P(1.3, 0.2, 4.5, 8.0, 0.74), P(3.25, 0.17, 1.35, 4.6, 0.46)]; // the fast one's fixed glove, which its wings fold back into
+    : { st: [P(2.45, 0.16, 0.6, 2.2, 0.3), P(3.3, 0.16, 0.93, 3.2, 0.36), P(11.6, 0.06, -1.9, 1.25, 0.1)], round: 0.25, ur: 0.975, camber: 0.012 };
+  const G = [P(0.45, 0.2, 7.3, 11.0, 0.9), P(1.3, 0.2, 5.7, 9.2, 0.74), P(2.2, 0.19, 4.35, 7.8, 0.6), P(3.1, 0.17, 2.75, 6.0, 0.46), P(4.23, 0.16, 0.086, 3.1, 0.3)]; // the fast one's fixed glove, which its wings fold back into
   for (const sd of [1, -1] as const) {
-    if (f === 'dart') { const g = new Wing(G, sd, { round: 0.5, ur: 0.93, camber: 0.004 }); mk(sd > 0 ? 'Left glove' : 'Right glove', 'body', V(sd * 1, 0, 0)).add('paint', g.slab(0, 1, 0, 1)); }
+    if (f === 'dart') { const g = new Wing(G, sd, { round: 0.02, ur: 0.995, camber: 0.004 }); mk(sd > 0 ? 'Left glove' : 'Right glove', 'body', V(sd * 1, 0, 0)).add('paint', g.slab(0, 1, 0, 1)); }
     const w = new Wing(W.st, sd, W), n = mk(sd > 0 ? 'Left wing' : 'Right wing', 'body', V(sd * 3, f === 'strato' ? 1 : 0.4, 0), f === 'dart' ? V(sd * 2.85, 0.16, -0.5) : V()); wings.push(w); n.flex = f === 'strato' ? sd : 0;
     controlWing(n, w, [{ u0: f === 'dart' ? 0.17 : 0.14, u1: 0.56, c: 0.75, name: 'flap' }, { u0: 0.6, u1: 0.93, c: 0.76, name: 'aileron' }], controls); if (f === 'dart') swing.push({ node: n, axis: V(0, 1, 0), kind: 'swing', side: sd });
     const dx = lerp(w.x0, w.x1, 0.74), dd = w.sec(0.74).ch * 0.6; for (const top of [true, false]) n.add('decal', w.decal(dx, 0.4, dd, dd, top, 0.008, rect(top && sd < 0 ? lv.num + s.num : lv.badge)));

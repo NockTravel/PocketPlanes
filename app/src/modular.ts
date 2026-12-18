@@ -49,7 +49,7 @@ export function normalise(a: Modular): Modular {
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
   if (!['carrier', 'vertical', 'rough'].includes(s.ops)) s.ops = 'runway';
   s.agile = !!s.agile; s.low = !!s.low && s.role !== 'aerobatic';
-  s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || (s.crew === 'solo' && s.loc !== 'boom') ? 'wingman' : 'ai');
+  s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || s.crew === 'solo' ? 'wingman' : 'ai');
   s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
   const t = settle({ ...s, pts: clip(s, s.pts) }); t.pts = clip(t, t.pts); t.tanks = has(t.pts, 'tank'); t.jammer = has(t.pts, 'jammer');
@@ -125,6 +125,9 @@ function frame(s: Modular): Frame {
 
 /** Leading edge of a modern swing wing: spread, and swept right back. The rig turns the panel by the difference. */
 const SPREAD = 0.3, SWEPT = SPREAD + 0.84;
+/** The pivot sits the same distance behind both leading edges, the fixed shoulder's and the moving panel's. Both then touch one circle round it, and the panel's edge runs out of the shoulder's with no step at any angle.
+ *  All metres: x out from the side of the body, z ahead of the wing's place. edge is where the shoulder stops: the point the swept panel carries on from. */
+function hinge(neo: boolean, K: number) { const px = (neo ? 0.95 : 0.72) * K, pz = (neo ? -2.65 : -2.7) * K, low = neo ? SPREAD : 0.26, x0 = (neo ? 0.6 : 0.5) * K, z0 = (neo ? -1.5 : -1.55) * K, r = (x0 - px) * Math.sin(low) + (z0 - pz) * Math.cos(low), hi = low + 0.84, m = Math.tan(hi); return { px, pz, m, edge: { x: px + r * Math.sin(hi), z: pz + r * Math.cos(hi) } }; }
 function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number; camber: number; cuts: { u0: number; u1: number; c: number; name: string }[] } {
   const k = F.T.kp, y = F.wy, x0 = F.bw * 0.55, b = F.bw, z = F.wz;
   const P = (x: number, zz: number, ch: number, th: number, dy = 0): WSta => ({ x, y: y + dy, z: z + zz * k, ch: ch * k, th: th * k });
@@ -151,17 +154,17 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
       return { st, round: 0.02, ur: 0.985, camber: 0, cuts: lam ? [{ u0: ub + 0.04, u1: uu(bx + 1.55 * k), c: 0.86, name: 'flap' }, { u0: uu(bx + 1.85 * k), u1: 0.66, c: 0.74, name: 'aileron' }, { u0: 0.68, u1: 0.95, c: 0.7, name: 'aileron' }] : [{ u0: ub + 0.05, u1: 0.58, c: 0.86, name: 'flap' }, { u0: 0.6, u1: 0.93, c: 0.76, name: 'aileron' }] };
     }
     default: if (s.body === 3) { // modern swing wing: a chine grows out of the nose into a broad glove whose edge lines up with the panel when it is swept right back
-      const { body } = F, sh = b + 1.45 * k, zs = z - 1.36 * k, m = Math.tan(SWEPT), zb = zs + (sh - b) * m, zf = F.zc + 1.1 * k, te = z - 4.75 * k, st: WSta[] = [], at = (x: number, le: number, t: number, th: number): WSta => ({ x, y, z: le, ch: le - t, th }), zj = zb - 0.25 * k;
+      const { body } = F, H = hinge(true, F.k), sh = b + H.edge.x, zs = z + H.edge.z, m = H.m, zb = zs + (sh - b) * m, zf = F.zc + 1.1 * k, te = z - 4.75 * k, st: WSta[] = [], at = (x: number, le: number, t: number, th: number): WSta => ({ x, y, z: le, ch: le - t, th }), zj = zb - 0.25 * k;
       for (let i = 0; i < 7; i++) { const t = i / 7, zz = lerp(zf, zj, t), x = body.at(zz).w + 0.03 + 0.3 * k * t * t; if (!st.length || x > st[st.length - 1].x + 0.02) st.push(at(x, zz, te, (0.07 + 0.2 * t) * k)); }
       const xj = b + (zb - zj) / m; while (st.length && st[st.length - 1].x > xj - 0.03) st.pop();
       st.unshift(at(Math.max(0.12, (st[0]?.x ?? xj) - 0.14), st[0]?.z ?? zj, te, 0.07 * k)); st.push(at(xj, zj, te, 0.31 * k), at(sh, zs, te + 0.35 * k, 0.28 * k)); return { st, round: 0.02, ur: 0.995, camber: 0, cuts: [] };
     }
-      return { st: [P(x0, 2.0 - rx * 0.6, 6.6 - rx * 0.6, 0.3), P(b, 1.7 - rx * 0.6, 6.2 - rx * 0.6, 0.3), P(b + 1.15 * k, -0.5, 3.5, 0.32)], round: 0.02, ur: 0.995, camber: 0, cuts: [] };
+      { const H = hinge(false, F.k), te = -4.5 * k, at = (x: number, t: number, th: number): WSta => { const le = H.edge.z + (H.edge.x - x) * H.m; return { x: b + x, y, z: z + le, ch: le - t, th: th * k }; }; return { st: [at(x0 - b, te, 0.3), at(0, te, 0.3), at(H.edge.x * 0.7, te + 0.2 * k, 0.31), at(H.edge.x, te + 0.4 * k, 0.26)], round: 0.02, ur: 0.995, camber: 0, cuts: [] }; }
   }
 }
 
 export function buildModular(spec: Modular, kit: Kit): Aircraft {
-  const full = normalise(spec), boom = full.loc === 'boom', s: Modular = boom ? { ...full, loc: full.engine === 'prop' ? 'nose' : 'tail1' } : full; // a twin fuselage is one fuselage built once, then doubled
+  const full = normalise(spec), boom = full.loc === 'boom', pair = boom && full.crew === 'two', s: Modular = boom ? { ...full, loc: full.engine === 'prop' ? 'nose' : 'tail1', crew: pair ? 'solo' : full.crew } : full; // a twin fuselage is one fuselage built once, then doubled
   const F = frame(s), lv = LIVERIES[s.livery] ?? LIVERIES.grey, { body, k, zc } = F;
   const nodes: Node[] = [], mk = (name: string, zone: Zone, ex: V3, pivot = V()) => { const n = new Node(name, zone, pivot, ex); nodes.push(n); return n; };
   const controls: Moving[] = [], gear: Moving[] = [], swing: Moving[] = [], nozzles: Moving[] = [], bay: Moving[] = [], flames: Node[] = [], props: Prop[] = [], smoke: V3[] = [];
@@ -194,6 +197,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
     nFwd.add('paint', ...body.skin(step(front, c1b))); bulk(nFwd, c1b, -1); bulk(nCk, c1b, 1);
     nCk.add('paint', ...body.skin(step(c1b, c2, 0.045), { na: 96 }));
   }
+  for (const [b, g] of nCk.items) if (b === 'paint') g.userData = { ...g.userData, tub: true };
   bulk(nCk, c2, -1);
   if (c2 > c3 + 0.3) { nMid.add('paint', ...body.skin(step(c2, c3))); bulk(nMid, c2, 1); bulk(nMid, c3, -1); }
   const cA = Math.min(c2, c3);
@@ -398,8 +402,8 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   // ------------------------------------------------------------ fins, stabilisers, canards, strakes
   const old = F.wb, K = F.T.kf, tz = old ? F.zT + (tailJet || push ? 1.6 : 1.95) : F.zT + (tailJet || push ? 2.75 : 2.5) * F.k, hasT = s.fins !== 'tailless' && s.fins !== 'none';
   const fr = old ? { round: 0.9, ur: 0.78 } : s.body === 2 ? { round: 0.45, ur: 0.92 } : { round: 0.15, ur: 0.97 };
-  const fin = (x: number, y: number, z: number, cant: number, h: number, c0: number, c1: number, sweep: number, name: string, sd: number) => {
-    const w = new Wing([{ x: -0.25, y: 0, z: 0.1, ch: c0 * 1.05, th: 0.15 * K }, { x: 0, y: 0, z: 0, ch: c0, th: 0.14 * K }, { x: h, y: 0, z: -sweep, ch: c1, th: 0.06 * K }], 1, fr);
+  const fin = (x: number, y: number, z: number, cant: number, h: number, c0: number, c1: number, sweep: number, name: string, sd: number, down = 0.25) => {
+    const w = new Wing([{ x: -down, y: 0, z: down > 0.3 ? -down * 0.5 : 0.1, ch: c0 * (down > 0.3 ? 0.72 : 1.05), th: 0.15 * K }, { x: 0, y: 0, z: 0, ch: c0, th: 0.14 * K }, { x: h, y: 0, z: -sweep, ch: c1, th: 0.06 * K }], 1, fr);
     const m = M(V(x, y, z), [0, 0, Math.PI / 2 - sd * cant]), n = mk(name, 'aero', V(sd * 0.7, 1.3, -0.9));
     const u = w.u(0), H = 0.7;
     n.add('paint', w.slab(0, u + 0.1, 0, 1).applyMatrix4(m), w.slab(u + 0.1, 0.9, 0, H).applyMatrix4(m), w.slab(0.9, 1, 0, 1).applyMatrix4(m));
@@ -412,6 +416,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     return { w, m, n };
   };
   const topAt = (z: number, x = 0) => body.skinY(z, x) - 0.03;
+  /** one engine, or two stacked: the body is too slim to set two fins apart, so they get booms of their own */ const shelf = !old && !blended(s) && s.loc !== 'tail2' && !boom && (s.fins === 'twin' || s.fins === 'canted');
   let finTop: V3 | null = null, stab: { y: number; z: number; ch: number; th: number } | null = null;
   if (s.fins === 'single' || s.fins === 'ttail' || s.fins === 'tailless') {
     const h = (s.fins === 'tailless' ? 2.5 : old ? 1.65 : 2.2) * K, c0 = (old ? 1.75 : s.fins === 'tailless' ? 3.2 : 2.7) * K, q = fin(0, topAt(tz - c0 * 0.4), tz, 0, h, c0, c0 * (old ? 0.5 : 0.36), old ? 0.6 * K : h * 0.92, 'Fin', 0);
@@ -419,19 +424,26 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     // dorsal fillet
     const f0 = topAt(tz + 1.1 * K), fl = new Wing([{ x: 0, y: 0, z: 1.3 * K, ch: 1.9 * K, th: 0.12 }, { x: h * 0.22, y: 0, z: -0.02, ch: 0.5 * K, th: 0.08 }], 1, { round: 0 });
     q.n.add('paint', fl.slab(0, 1, 0, 1, 6).applyMatrix4(M(V(0, Math.min(f0, topAt(tz)) , tz), [0, 0, Math.PI / 2])));
+  } else if (boom && (s.fins === 'twin' || s.fins === 'canted')) { // two bodies, a fin on each
+    const h = (old ? 1.55 : 2.2) * K, c0 = (old ? 1.65 : 2.6) * K; fin(0, topAt(tz - c0 * 0.4), tz, 0, h, c0, c0 * (old ? 0.5 : 0.38), old ? 0.5 * K : h * 0.85, 'Fin', 0);
+  } else if (old && (s.fins === 'twin' || s.fins === 'canted')) { // on the ends of the tailplane, clear of the body
+    const x = body.at(tz - 1.4 * K).w * 0.7 + 0.3 + 1.6 * K; for (const sd of [1, -1]) fin(sd * x, 0.12, tz - 0.3 * K, s.fins === 'canted' ? 0.2 : 0, 1.2 * K, 1.25 * K, 0.6 * K, 0.35 * K, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd, 0.5 * K);
   } else if (s.fins === 'twin' || s.fins === 'canted') {
-    const c = s.fins === 'canted' ? (s.stealth ? 0.5 : 0.36) : 0, h = (old ? 1.35 : 2.05) * K, c0 = (old ? 1.4 : 2.45) * K, x = Math.max(body.at(tz - 1).w * (s.loc === 'tail2' ? 0.82 : 0.7), old ? 0.3 : 0.5);
-    for (const sd of [1, -1]) fin(sd * x, topAt(tz - 1, x) , tz + 0.25 * K, c, h, c0, c0 * (s.stealth ? 0.5 : 0.4), h * 0.8, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd);
+    const c = s.fins === 'canted' ? (s.stealth ? 0.5 : 0.36) : 0, h = 2.1 * K, c0 = 2.5 * K, bw = body.at(tz - 1).w, x = shelf ? bw + 0.36 * K : Math.max(bw * (c ? 0.82 : 0.92), 0.5);
+    for (const sd of [1, -1]) fin(sd * x, shelf ? 0.1 * K : topAt(tz - 1, x), tz + 0.25 * K, c, h, c0, c0 * (s.stealth ? 0.5 : 0.4), h * 0.8, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd);
+    if (shelf) for (const sd of [1, -1]) { // a flat boom beside the engine carries the fin and the tailplane
+      const X = sd * (bw + 0.14 * K), y = 0.0, f = (z: number, w: number, t: number, q = X): Sta => ({ z, x: q, y, w: w * K, t: t * K, n: 2.8 }), lf = new Loft([f(tz + 2.9 * K, 0.06, 0.03, sd * bw * 0.9), f(tz + 1.7 * K, 0.3, 0.13), f(tz + 0.4 * K, 0.42, 0.16), f(tz - 1.9 * K, 0.42, 0.15), f(tz - 2.9 * K, 0.26, 0.05, sd * (bw + 0.24 * K))]); mk('Tail boom ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 0.9, 0.2, -0.9)).add('paint', ...lf.skin(range(tz + 2.9 * K, tz - 2.9 * K, 26), { na: 32 }));
+    }
   } else if (s.fins === 'vtail') {
     const sharp = blended(s), h = (old ? 2.1 : sharp ? 2.85 : 2.6) * K, c0 = (old ? 1.5 : sharp ? 3.0 : 2.3) * K, vx = body.at(tz - 1).w * (sharp || s.loc === 'tail2' ? 0.93 : 0.8); // out on the shoulders
     for (const sd of [1, -1]) fin(sd * vx, topAt(tz - 1, vx), tz + (sharp ? 0.55 * K : 0), sharp ? 0.87 : 0.82, h, c0, c0 * (sharp ? 0.3 : 0.45), (old ? 0.35 : 0.8) * h, 'Ruddervator', sd);
   }
   if (hasT && s.fins !== 'vtail') for (const sd of [1, -1] as const) {
-    const high = s.fins === 'ttail' && finTop, x0 = high ? 0 : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
+    const high = s.fins === 'ttail' && finTop, x0 = high ? 0 : shelf ? body.at(tz - 1).w + 0.3 * K : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
     const w = new Wing([{ x: x0, y, z, ch: c0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + sp, y, z: z - sw, ch: c0 * (old ? 0.6 : 0.42), th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
     stab = { y, z, ch: c0, th: 0.11 * K };
     if (old) controlWing(n, w, [{ u0: 0.2, u1: 0.94, c: 0.6, name: 'elevator' }], controls);
-    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
+    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
   }
   const L2 = aero ? 0.91 : 1;
   if (s.canards) for (const sd of [1, -1] as const) {
@@ -647,7 +659,8 @@ const away = s.engine !== 'prop' && s.body === 3; if (away) { // a flush door, w
     nodes.length = 0;
     for (const n of was) {
       const side = n.flex || (n.name === 'Main gear' ? Math.sign(n.pivot.x) : 0);
-      if (!side) { const c = n.copy(twins); c.shift(-X0); c.explode.x -= 0.9; nodes.push(c); n.explode.x += 0.9; }
+      if (!side && n === hatch && !pair) { n.shift(X0); nodes.push(n); continue; } // one pilot, one bubble: the other body is smooth on top
+      if (!side) { const c = n.copy(twins); if (n === hatch) c.name = 'Far canopy'; if (n === nCk) { c.name = 'Far cockpit section'; if (!pair) { c.kids = c.kids.filter((q) => q.name !== 'Crew'); c.items = c.items.filter(([, g]) => !g.userData.tub); const tub = body.mod; body.mod = undefined; c.add('paint', ...body.skin(step(F.ne && c1 >= F.fw - 0.3 ? F.fw : F.ne ? c1 : c1b, c2, 0.08), { na: 60 })); body.mod = tub; } } c.shift(-X0); c.explode.x -= 0.9; nodes.push(c); n.explode.x += 0.9; }
       n.shift((side || 1) * X0); nodes.push(n);
     }
     for (const l of [controls, gear, swing, nozzles, bay, swivel, lift, hookM, probeM]) { for (let i = l.length; i--;) if (gone.has(l[i].node)) l.splice(i, 1); for (const e of [...l]) { const t = twins.get(e.node); if (t) l.push({ ...e, node: t }); } }
@@ -686,7 +699,7 @@ export function finishAircraft(nodes: Node[], paint: THREE.MeshPhysicalMaterial,
   const body = new THREE.Group(), group = new THREE.Group();
   const mats = { paint, solid: kit.solidMat, glass: gold ? kit.glassGold : kit.glass, decal: kit.decalMat, flame: kit.flame, disc: kit.disc };
   for (const n of nodes) body.add(n.finish(mats));
-  for (const n of nodes) if (n.name === 'Canopy') n.g.traverse((m) => { if ((m as any).isMesh) m.castShadow = false; });
+  for (const n of nodes) if (n.name === 'Canopy' || n.name === 'Far canopy') n.g.traverse((m) => { if ((m as any).isMesh) m.castShadow = false; });
   group.add(body);
   const sz = bounds(body).getSize(V());
   return { ...o, group, body, nodes, paint, size: { len: sz.z, span: sz.x, height: sz.y }, dispose() { group.traverse((m: any) => m.geometry?.dispose()); paint.dispose(); } };
