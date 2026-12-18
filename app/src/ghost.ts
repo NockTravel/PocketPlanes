@@ -15,13 +15,16 @@ export function buildGhost(s: Bomber, kit: Kit, rows: number): Aircraft {
   const X = (p: V3) => V(-p.x, p.y, p.z), UP = V(0, 1, 0), DN = V(0, -1, 0);
   /** The same panel on both sides. */
   const both = (n: Node, key: string, pts: V3[], out: V3, paint = key === 'paint') => { for (const q of [pts, pts.map(X)]) { const g = flat(q, q === pts ? out : X(out)); if (paint) n.add('paint', g); else n.s(key as any, g); } };
-  /** Liner, bombs and two doors in a flat floor at height y. The hole runs zA to zB and out to x = w, with a keel down the middle. */
-  const hold = (n: Node, y: number, top: number, zA: number, zB: number, w: number, cols: number[], kB: number) => {
-    const zm = (zA + zB) / 2, L = zA - zB, h = top - y, ym = (top + y) / 2;
-    n.s('primer', box(w * 2, 0.03, L, V(0, top, zm)), box(0.03, h, L, V(w, ym, zm)), box(0.03, h, L, V(-w, ym, zm)), box(w * 2, h, 0.03, V(0, ym, zA)), box(w * 2, h, 0.03, V(0, ym, zB)), box(0.1, h, L, V(0, ym, zm)));
-    for (let r = 0; r <= rows; r++) n.s('primerD', box(w * 2, 0.07, 0.07, V(0, top - 0.05, lerp(zA - 0.05, zB + 0.05, r / rows))));
-    for (let r = 0; r < rows; r++) for (const c of cols) for (const sd of [1, -1]) { const at = V(sd * c, y + h * 0.5, zA - L * ((r + 0.5) / rows)), b = n.child('bomb', at, 'cargo'); b.place(store(s.load), M(at, [0, 0, 0], kB)); rack.push({ key: s.load, node: b, wing: false, out: false }); stores.push(s.load); }
-    for (const sd of [1, -1]) { const d = n.child('Bay door', V(sd * w, y, zm), 'cargo'), q = [V(sd * 0.03, y, zA), V(sd * w, y, zA), V(sd * w, y, zB), V(sd * 0.03, y, zB)]; d.add('paint', flat(q, DN)); d.s('primer', flat(q.map((p) => V(p.x, p.y + 0.03, p.z)), UP)); bay.push({ node: d, axis: V(0, 0, 1), kind: 'bay', side: sd }); }
+  /** Liner, bombs and two doors in a flat floor at height y. The hole runs zA to zB and out to x = w, with a keel down the middle. The roof stays at top, or just under the skin where the body is thinner than that. */
+  const inner: Node[] = [];
+  const hold = (n0: Node, y: number, top: number, zA: number, zB: number, w: number, cols: number[], kB: number, skin?: (x: number, z: number) => number) => {
+    const zm = (zA + zB) / 2, L = zA - zB, n = n0.child('bay inside', V(0, y, zm), 'cargo'), roof = (x: number, z: number) => (skin ? Math.max(y + 0.08, Math.min(top, skin(x, z) - 0.09)) : top), zs0 = range(zA, zB, skin ? 14 : 1), xs0 = skin ? range(-w, w, 8) : [-w, w]; inner.push(n);
+    n.s('primer', grid((z, x, o) => { o.set(x, roof(x, z), z); }, zs0, xs0, { flip: true })); // roof, seen from below
+    for (const [x, out] of [[w, 1], [-w, -1], [0.05, -1], [-0.05, 1]]) n.s('primer', grid((z, v, o) => { o.set(x, lerp(y, roof(x, z), v), z); }, zs0, [0, 1], { flip: out < 0 }));
+    for (const [z, f] of [[zA, false], [zB, true]] as const) n.s('primer', grid((x, v, o) => { o.set(x, lerp(y, roof(x, z), v), z); }, xs0, [0, 1], { flip: f }));
+    for (let r = 0; r <= rows; r++) { const z = lerp(zA - 0.05, zB + 0.05, r / rows), q = roof(w, z); n.s('primerD', box(w * 2, 0.07, 0.07, V(0, q - 0.05, z))); }
+    for (let r = 0; r < rows; r++) for (const c of cols) for (const sd of [1, -1]) { const z = zA - L * ((r + 0.5) / rows), at = V(sd * c, y + Math.min((top - y) * 0.5, (roof(c, z) - y) * 0.5), z), b = n.child('bomb', at, 'cargo'); b.place(store(s.load), M(at, [0, 0, 0], kB)); rack.push({ key: s.load, node: b, wing: false, out: false }); stores.push(s.load); }
+    for (const sd of [1, -1]) { const d = n0.child('Bay door', V(sd * w, y, zm), 'cargo'), q = [V(sd * 0.004, y, zA), V(sd * w, y, zA), V(sd * w, y, zB), V(sd * 0.004, y, zB)]; d.add('paint', flat(q, DN)); d.s('primer', flat(q.map((p) => V(p.x, p.y + 0.03, p.z)), UP)); bay.push({ node: d, axis: V(0, 0, 1), kind: 'bay', side: sd }); }
   };
   const P = (x: number, y: number, z: number, ch: number, th: number): WSta => ({ x, y, z, ch, th });
   let contact: [V3, V3], eye: V3, zN: number, zT: number;
@@ -61,9 +64,9 @@ export function buildGhost(s: Bomber, kit: Kit, rows: number): Aircraft {
     const le = (x: number) => { const a = Math.abs(x); return N0 - SW * Math.sqrt(a * a + 0.05) + SW * 0.2236 - (a > tipX ? (a - tipX) * 3.2 : 0); }, te = (x: number) => { const a = Math.abs(x); let i = 1; while (i < TE.length - 1 && a > TE[i][0]) i++; const [x0, z0] = TE[i - 1], [x1, z1] = TE[i]; return lerp(z0, z1, (a - x0) / (x1 - x0)); };
     const zs = (x: number, q: number) => lerp(le(x), te(x), q), foil = (q: number) => (q < 0.34 ? Math.sin((Math.PI / 2) * (q / 0.34)) ** 0.8 : Math.cos((Math.PI / 2) * ((q - 0.34) / 0.66)) ** 1.1), win = (a: number, b: number, c: number, d: number, z: number) => smooth(a, b, z) * (1 - smooth(c, d, z));
     const thick = (x: number) => { const a = Math.abs(x); return a < 4.9 ? lerp(0.66, 0.5, a / 4.9) : a < 8.4 ? lerp(0.5, 0.2, (a - 4.9) / 3.5) : lerp(0.2, 0.07, (a - 8.4) / (endX - 8.4)); };
-    const hump = (x: number, z: number) => 0.86 * Math.exp(-((Math.abs(x) / 1.12) ** 2.4)) * win(-5.2, -0.5, 2.6, 4.75, z) ** 0.9, eng = (x: number, z: number) => 0.34 * Math.exp(-((Math.abs(Math.abs(x) - 2.5) / 0.78) ** 4)) * win(-3.9, -1.6, 1.15, 2.3, z), yb = -0.66, zA = 2.75, w = 1.34, rowL = 1.62, zB = zA - rowL * rows;
+    const hump = (x: number, z: number) => 0.86 * Math.exp(-((Math.abs(x) / 1.12) ** 2.4)) * win(-5.2, -0.5, 2.6, 4.75, z) ** 0.9, eng = (x: number, z: number) => 0.34 * Math.exp(-((Math.abs(Math.abs(x) - 2.5) / 0.78) ** 4)) * win(-3.9, -1.6, 1.15, 2.3, z), yb = -0.66, zA = 2.85, w = 1.34, rowL = 1.56, zB = zA - rowL * rows;
     const top = (x: number, z: number) => { const q = (le(x) - z) / Math.max(0.01, le(x) - te(x)); return thick(x) * foil(Math.min(1, Math.max(0, q))) + hump(x, z) + eng(x, z); };
-    const bot = (x: number, z: number) => { const q = Math.min(1, Math.max(0, (le(x) - z) / Math.max(0.01, le(x) - te(x)))), belly = 0.62 * (1 - smooth(1.5, 3.6, Math.abs(x))) * win(-4.9, -3.75, 3.05, 4.3, z); return Math.max(yb, -(thick(x) * 0.62 * foil(q) + belly)); };
+    const bot = (x: number, z: number) => { const q = Math.min(1, Math.max(0, (le(x) - z) / Math.max(0.01, le(x) - te(x)))), belly = 0.62 * (1 - smooth(1.5, 3.6, Math.abs(x))) * win(-4.9, -3.75, 3.05, 4.3, z) * smooth(0, 0.09, q) * (1 - smooth(0.885, 1, q)); return Math.max(yb, -(thick(x) * 0.62 * foil(q) + belly)); };
     const xs = [...range(0, 0.6, 6), ...range(0.6, 2.4, 14).slice(1), ...range(2.4, 4.9, 12).slice(1), ...range(4.9, 8.4, 8).slice(1), ...range(8.4, 9, 2).slice(1), ...range(9, 12, 6).slice(1), ...range(12, tipX, 2).slice(1), ...range(tipX, endX, 5).slice(1)], part = (a: number, b: number) => xs.filter((x) => x >= a - 1e-6 && x <= b + 1e-6), qs = range(0, 1, lite ? 18 : 30).map((t) => t ** 1.35), cut = (v: number) => [...qs.filter((q) => q < v - 0.01), v];
     const nM = mk('Hold', 'cargo', V()), nE = mk('Engines', 'engine', V(0, 1.4, 0)), hinge = 0.76;
     for (const sd of [1, -1] as const) {
@@ -73,8 +76,8 @@ export function buildGhost(s: Bomber, kit: Kit, rows: number): Aircraft {
       for (const [a, b, name] of cs) { const f = (p: number, q: number) => [p, ...xs.filter((x) => x > p + 0.02 && x < q - 0.02), q]; T(f(u, a), qs, n); B(f(u, a), qs, n); T(f(a, b), cut(hinge), n); B(f(a, b), cut(hinge), n); const pv = V(sd * a, 0, zs(a, hinge)), k = n.child(name, pv); T(f(a + 0.02, b - 0.02), tail, k); B(f(a + 0.02, b - 0.02), tail, k); n.s('dark', grid((p, v, o) => { const z = zs(v, hinge); o.set(sd * v, lerp(bot(v, z), top(v, z), p), z); }, [0, 1], f(a, b), { flip: sd < 0 })); controls.push({ node: k, axis: V(sd * b, 0, zs(b, hinge)).sub(pv).normalize().multiplyScalar(sd), kind: name, side: sd }); u = b; }
       { const f = [u, ...xs.filter((x) => x > u + 0.02)]; T(f, qs, n); B(f, qs, n); }
       // belly, with the hole for the bay
-      const under = (x0: number, x1: number, z0: (x: number) => number, z1: (x: number) => number, nz: number) => nM.add('paint', grid((p, v, o) => { const z = lerp(z0(v), z1(v), p); o.set(sd * v, bot(v, z), z); }, range(0, 1, nz), [x0, ...xs.filter((x) => x > x0 + 0.02 && x < x1 - 0.02), x1], { flip: flipT }));
-      under(w, 4.9, le, te, 30); under(0, w, le, () => zA, 16); under(0, w, () => zB, te, 18);
+      const under = (x0: number, x1: number, z0: (x: number) => number, z1: (x: number) => number, nz: number) => nM.add('paint', grid((p, v, o) => { const z = lerp(z0(v), z1(v), p); o.set(sd * v, bot(v, z), z); }, range(0, 1, nz).map((t) => (z0 === le && z1 === te ? 0.5 - 0.5 * Math.cos(t * Math.PI) : z0 === le ? t ** 1.5 : t)), [x0, ...xs.filter((x) => x > x0 + 0.02 && x < x1 - 0.02), x1], { flip: flipT }));
+      under(w, 4.9, le, te, 44); under(0, w, le, () => zA, 20); under(0, w, () => zB, te, 18);
       // engines buried in the wing: a toothed scoop on top, a cool shelf behind
       const zi = (x: number) => 1.72 - 0.34 * Math.abs(((x - 1.82) / 0.68) % 1 - 0.5) * 2, lip = 0.2 + 0.02 * s.engine, e0 = 1.82, e1 = 3.18, ex = range(e0, e1, 16), rise = (x: number, q: number) => lip * smooth(0, 0.14, (x - e0) / (e1 - e0)) * smooth(0, 0.14, (e1 - x) / (e1 - e0)) * (1 - smooth(0, 1, q));
       nE.add('paint', grid((q, v, o) => { const z = zi(v) - q * 1.9; o.set(sd * v, top(v, z) + 0.006 + rise(v, q), z); }, range(0, 1, 14), ex, { flip: !flipT })); nE.s('hole', grid((q, v, o) => { const z = zi(v) - 0.015; o.set(sd * v, top(v, z) + lerp(0.004, rise(v, 0) * 0.98, q), z); }, [0, 1], ex, { flip: sd < 0 }), grid((q, v, o) => { const z = zi(v) - 0.015; o.set(sd * v, top(v, z) + lerp(0.004, rise(v, 0) * 0.98, q), z); }, [0, 1], ex, { flip: sd > 0 }));
@@ -84,10 +87,10 @@ export function buildGhost(s: Bomber, kit: Kit, rows: number): Aircraft {
       for (const [a, b, z0, z1, sk] of [[0.035, 0.4, 3.98, 3.42, 0.28], [0.45, 0.8, 3.86, 3.2, 0.62]]) nM.s('visor', grid((p, v, o) => { const z = lerp(z0, z1, p) - (v - a) * sk; o.set(sd * v, top(v, z) + 0.014, z); }, range(0, 1, 6), range(a, b, 6), { flip: !flipT }));
       n.add('decal', grid((p, v, o) => { const x = lerp(6.1, 7.2, sd > 0 ? v : 1 - v), z = zs(6.65, 0.42) + 0.55 - p * 1.1; o.set(sd * x, top(x, z) + 0.01, z); }, range(0, 1, 5), range(0, 1, 5), { flip: false, uv: (p, v) => { const r = rect(sd > 0 ? lv.badge : lv.num + s.num); return [lerp(r[0], r[2], 1 - v), lerp(r[3], r[1], p)]; } }));
     }
-    hold(nM, yb, 0.5, zA, zB, w, [0.38, 0.96], 0.6); nM.s('visor', ball(0.16, V(0.5, bot(0.5, 3.6), 3.6), V(1, 0.6, 1), 14));
+    hold(nM, yb, 0.5, zA, zB, w, [0.38, 0.96], 0.6, top); nM.s('visor', ball(0.16, V(0.5, bot(0.5, 3.6), 3.6), V(1, 0.6, 1), 14));
     const gy = -2.3; gn('Nose gear', V(0, yb, 3.35), V(-1, 0, 0), leg({ top: V(0, yb + 0.35, 3.35), axle: V(0, gy + 0.32, 3.35), r: 0.32, w: 0.18, twin: true, door: 1, light: true, steer: true, heavy: 1.3 }));
     for (const sd of [1, -1]) for (const dz of [0.48, -0.48]) gn('Main gear', V(sd * 2.2, -0.4, -1.6), V(1, 0, 0), leg({ top: V(sd * 2.2, -0.3, -1.6), axle: V(sd * 2.35, gy + 0.42, -1.6 + dz), r: 0.42, w: 0.22, twin: true, door: dz > 0 ? (sd as 1 | -1) : 0, heavy: 1.5 }), sd);
     contact = [V(0, gy, 3.35), V(0, gy, -1.6)]; eye = V(0.24, top(0.24, 3.2) - 0.18, 3.2); zN = N0; zT = -6.2;
   }
-  return finishAircraft(nodes, kit.paint(lv, zN, zT, 1.2), kit, true, { props: [], controls, gear, swing: [], nozzles: [], bay, flames: [], contact, fixedGear: false, smoke: [], dropped: 0, stores, wingKg: 0, rack, muzzles: [], headroom: 1, swivel: [], lift: [], fold: [], hook: [], probe: [], eye, tip: null, turrets: [] });
+  return finishAircraft(nodes, kit.paint(lv, zN, zT, 1.2), kit, true, { props: [], controls, gear, swing: [], nozzles: [], bay, flames: [], contact, fixedGear: false, smoke: [], dropped: 0, stores, wingKg: 0, rack, muzzles: [], headroom: 1, inside: inner, swivel: [], lift: [], fold: [], hook: [], probe: [], eye, tip: null, turrets: [] });
 }

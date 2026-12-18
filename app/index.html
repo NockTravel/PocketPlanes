@@ -90,7 +90,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #fly button{touch-action:none}
 #fly #hud{position:absolute;inset:0;pointer-events:none}
 #flynote{position:absolute;top:116px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:7px 14px;border-radius:8px;background:rgba(12,48,47,.8);font-weight:600;text-align:center;pointer-events:none}
-#fly.inside #flynote{top:199px;padding:4px 12px;max-width:calc(100% - 16px);font-size:14px}#fly.inside #act{top:290px}#flynote.bad{background:#b3200e;color:#fff}
+#fly.inside #flynote{top:199px;padding:4px 12px;max-width:calc(100% - 16px);font-size:14px}#fly.inside #act{top:242px}#flynote.bad{background:#b3200e;color:#fff}
 #stick{position:absolute;left:0;top:0;width:128px;height:128px;border-radius:50%;border:2px solid rgba(245,241,228,.55);background:rgba(12,48,47,.22);pointer-events:none}
 #stick i{position:absolute;left:38px;top:38px;width:48px;height:48px;border-radius:50%;background:rgba(245,241,228,.82)}
 #fly{--e:max(10px,env(safe-area-inset-right));--b:max(14px,env(safe-area-inset-bottom));--th:clamp(140px,27%,210px);--glass:rgba(12,48,47,.5)}
@@ -114,9 +114,9 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #next{border:2px solid rgba(255,125,51,.8)}
 .pill{position:absolute;right:var(--e);padding:0 12px;border-radius:22px;background:var(--glass);font-weight:600;font-size:14px}
 #wheels{bottom:calc(var(--b) + max(var(--th),200px) + 8px)}#hover{bottom:calc(var(--b) + max(var(--th),200px) + 58px);background:rgba(255,125,51,.85);color:var(--hotink)}
-#act{left:50%;right:auto;transform:translateX(-50%);top:164px;background:var(--ink);color:var(--deep);min-height:46px;padding:0 18px;box-shadow:0 4px 16px rgba(8,24,24,.3)}
+#act{top:164px;bottom:auto;background:var(--ink);color:var(--deep);min-height:46px;padding:0 18px;box-shadow:0 4px 16px rgba(8,24,24,.3)}
 #nums,#numsR{position:absolute;top:8px;left:max(14px,env(safe-area-inset-left));font-weight:600;font-size:15px;line-height:1.25;pointer-events:none;text-shadow:0 0 3px rgba(8,30,30,.9),0 1px 2px rgba(8,30,30,.8)}
-#nums p,#numsR p{margin:0}#nums b,#numsR b{font-size:31px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}#nums .bad,#numsR .bad{color:#ff8a75}#gee,#fuel,#wt,#hitn,#spotd,#hull{font-size:16px}#spotd.hot{color:#ffb27f}#spotd.calm{color:#a6f2cf}#nums p:empty{display:none}
+#nums p,#numsR p{margin:0}#nums b,#numsR b{font-size:31px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}#nums .bad,#numsR .bad{color:#ff8a75}#mach,#gee,#fuel,#wt,#hitn,#spotd,#hull{font-size:16px}#spotd.hot{color:#ffb27f}#spotd.calm{color:#a6f2cf}#nums p:empty{display:none}
 #numsR{left:auto;right:calc(max(10px,env(safe-area-inset-right)) + 60px);text-align:right}
 #eyes{position:absolute;top:64px;right:max(10px,env(safe-area-inset-right));padding:0 12px;border-radius:10px;background:rgba(12,48,47,.62);font-weight:600;font-size:15px}
 #pause{position:absolute;top:10px;right:max(10px,env(safe-area-inset-right));width:48px;height:48px;border-radius:10px;background:rgba(12,48,47,.62)}
@@ -132,7 +132,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #card .opt{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#card .opt button{flex:1 1 auto;background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
 /* a phone on its side: fire buttons run along the bottom, the switches sit in the top corner and the middle stays clear */
 @media (orientation:landscape) and (max-height:520px){#fly{--th:min(190px,calc(100% - 132px))}#fire{flex-direction:row-reverse;align-items:flex-end;gap:10px}.pair{flex-direction:column-reverse}.fire{margin-right:0}
- #wheels{top:64px;bottom:auto}#hover{top:64px;bottom:auto;right:calc(var(--e) + 112px)}#eyes{top:10px;right:calc(var(--e) + 56px)}#numsR{right:calc(var(--e) + 146px)}#flynote,#fly.inside #flynote{top:12px;max-width:min(340px,calc(100% - 420px))}#fly.inside #flynote{top:86px}#fly.inside #act{top:110px}#act{left:max(14px,env(safe-area-inset-left));transform:none;top:110px}
+ #wheels{top:64px;bottom:auto}#hover{top:64px;bottom:auto;right:calc(var(--e) + 112px)}#eyes{top:10px;right:calc(var(--e) + 56px)}#numsR{right:calc(var(--e) + 146px)}#flynote,#fly.inside #flynote{top:12px;max-width:min(340px,calc(100% - 420px))}#fly.inside #flynote{top:86px}#fly.inside #act{top:150px}#act{left:max(14px,env(safe-area-inset-left));right:auto;top:150px}
  #card{width:min(660px,calc(100% - 28px));padding:14px 16px}#card .seg.many{grid-template-columns:70px;grid-auto-flow:column}#card .seg.many span{grid-column:auto}#card p{margin:4px 0 10px}#card .from{grid-template-columns:repeat(3,1fr)}#card .from button:first-child{grid-column:auto}#card button{min-height:44px}}
 </style>
 <div id="fly" hidden>
@@ -149,8 +149,8 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
   <button id="wheels" class="pill">Gear up</button>
   <button id="hover" class="pill" hidden>Hover</button>
   <button id="act" class="pill" hidden></button>
-  <div id="nums" aria-hidden="true"><p><b id="spd">0</b> km/h</p><p id="gee"></p><p id="fuel"></p><p id="wt"></p><p id="spotd"></p><p id="hull"></p></div>
-  <div id="numsR" aria-hidden="true"><p><b id="alt">0</b> m</p><p id="hitn"></p></div>
+  <div id="nums" aria-hidden="true"><p><b id="spd">0</b> kt</p><p id="mach"></p><p id="gee"></p><p id="fuel"></p><p id="wt"></p><p id="spotd"></p><p id="hull"></p></div>
+  <div id="numsR" aria-hidden="true"><p><b id="alt">0</b> ft</p><p id="hitn"></p></div>
   <button id="eyes">Cockpit</button>
   <button id="pause" aria-label="Pause"></button>
   <div id="card" role="dialog" aria-label="Flight test"></div>

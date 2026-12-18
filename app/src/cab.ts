@@ -44,7 +44,7 @@ export class Cab {
   draw(r: THREE.WebGLRenderer) { const was = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(this.scene, this.cam); r.autoClear = was; }
 
   private radar(f: Flight) {
-    const c = this.sc, N = 256, A = f.aware, round = A.round, far = f.seen.filter((q) => q.d < A.range)[Math.min(3, f.seen.length - 1)]?.d ?? A.range, scale = [4000, 7000, 12000, 20000].find((v) => v >= Math.min(A.range, far * 1.25)) ?? A.range, cx = N / 2, cy = round ? N / 2 : N - 34, R = round ? 112 : 196, s = f.sim, F = this.font, fnt = (z = F) => `600 ${z}px "Saira Variable",Saira,Arial,sans-serif`;
+    const c = this.sc, N = 256, A = f.aware, round = A.round, far = f.seen.filter((q) => q.d < A.range)[Math.min(3, f.seen.length - 1)]?.d ?? A.range, scale = [2, 4, 8, 12].map((v) => v * 1852).find((v) => v >= Math.min(A.range, far * 1.25)) ?? 12 * 1852, cx = N / 2, cy = round ? N / 2 : N - 34, R = round ? 112 : 196, s = f.sim, F = this.font, fnt = (z = F) => `600 ${z}px "Saira Variable",Saira,Arial,sans-serif`;
     c.clearRect(0, 0, N, N); c.save(); c.beginPath(); if (this.tier < 3) c.arc(N / 2, N / 2, 124, 0, 7); else c.roundRect(4, 4, N - 8, N - 8, 10); c.clip(); c.fillStyle = this.tier < 3 ? '#07170e' : '#050b0c'; c.fillRect(0, 0, N, N);
     c.strokeStyle = 'rgba(143,240,168,.32)'; c.fillStyle = GREEN; c.lineWidth = 2; c.font = fnt(); c.textAlign = 'center';
     const hdg = (((-s.heading * 180) / Math.PI) % 360 + 360) % 360;
@@ -59,7 +59,7 @@ export class Cab {
     for (const m of f.seen) { const q = at(m.t.pos); if (q.d > scale || (!round && Math.abs(q.a) > A.cone)) continue; const lock = f.lock.t === m.t, air = m.t.kind === 'air'; c.fillStyle = c.strokeStyle = lock ? RED : air ? AMBER : GREEN; c.lineWidth = 3; c.beginPath(); if (air) { if (m.rank < A.tracks) { const h = s.heading - Math.atan2(m.t.vel.x, m.t.vel.z); c.moveTo(q.x, q.y); c.lineTo(q.x + Math.sin(h) * 18, q.y - Math.cos(h) * 18); c.stroke(); } c.beginPath(); c.arc(q.x, q.y, 6, 0, 7); c.fill(); } else c.fillRect(q.x - 4, q.y - 4, 8, 8); if (lock) { c.beginPath(); c.arc(q.x, q.y, 14, 0, 7); c.stroke(); } }
     if (f.tanker) { const q = at(f.tanker.pos); if (q.d < scale) { c.strokeStyle = '#8fd8ff'; c.lineWidth = 3; c.strokeRect(q.x - 7, q.y - 7, 14, 14); } }
     if (round) this.home(c, f, cx, cy, R);
-    c.fillStyle = GREEN; c.textAlign = 'left'; c.font = fnt(F * 0.95); c.fillText(`${scale / 1000}`, this.tier < 3 ? 34 : 14, this.tier < 3 ? 74 : F + 8); if (round) { c.beginPath(); c.moveTo(cx, cy - 9); c.lineTo(cx + 6, cy + 7); c.lineTo(cx - 6, cy + 7); c.fill(); }
+    c.fillStyle = GREEN; c.textAlign = 'left'; c.font = fnt(F * 0.95); c.fillText(`${scale / 1852}`, this.tier < 3 ? 34 : 14, this.tier < 3 ? 74 : F + 8); if (round) { c.beginPath(); c.moveTo(cx, cy - 9); c.lineTo(cx + 6, cy + 7); c.lineTo(cx - 6, cy + 7); c.fill(); }
     c.restore(); this.flag(this.scope);
   }
   private home(c: CanvasRenderingContext2D, f: Flight, cx: number, cy: number, R: number) { const h = f.home, s = f.sim, a = s.heading - Math.atan2(h.x - s.pos.x, h.z - s.pos.z); c.strokeStyle = '#8ff0c4'; c.lineWidth = 4; c.beginPath(); c.moveTo(cx + Math.sin(a) * (R - 16), cy - Math.cos(a) * (R - 16)); c.lineTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); c.stroke(); }

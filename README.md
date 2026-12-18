@@ -33,8 +33,8 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | --- | --- |
 | Vectoring | Engine in the tail |
 | Stealth | Modern body, jet inside the tail, single fuselage |
-| Super-manoeuvring | Vectoring engine and a flight computer. Pull right back below about 700 km/h and the nose swings round on the nozzles |
-| Low-level kit | Any radar. Hugs the ground about 30 m up when you let go of the stick below 400 m, and is harder to see there |
+| Super-manoeuvring | Vectoring engine and a flight computer. Pull right back below about 380 kt and the nose swings round on the nozzles |
+| Low-level kit | Any radar. Hugs the ground about 100 ft up when you let go of the stick below 1,300 ft, and is harder to see there |
 | Anti-radar missiles | A second seat or a flight computer |
 | Supercruise | Afterburner or better, and swept or delta-type wings |
 | Fin-only tail | Delta, cropped delta, diamond or lambda wing |
@@ -256,6 +256,10 @@ In a hover the throttle's middle band holds height, and the stick turns and move
 | `land.ts` | Terrain, sea, airfield, road, forward base, carrier and trees. `height()` in code and in the shader must stay the same formula |
 | `cockpit.ts` | Thumb controls, keyboard, head-up display, pause and crash card |
 | `rig.ts` | Moves the plane's parts, shared by the hangar and flight |
+
+### Units (`units.ts`)
+
+On screen: knots, feet, feet a minute, nautical miles, Mach and g. Weights stay in kg and tonnes. The code itself works in metres and seconds, and only turns them into words at the last moment.
 
 ## Using the planes in the game
 

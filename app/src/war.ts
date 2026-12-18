@@ -6,6 +6,7 @@ import { solid, type PalKey } from './materials';
 import { SHIP, crossing, height, river, valley } from './land';
 import { normalisePatrol, patrolStats } from './patrol';
 import type { Flight, Target } from './flight';
+import { far } from './units';
 
 const KEY = 'pocket-planes-war', clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 /** A radar with missiles: how far they reach, m, how sure it is of you, and seconds to the next shot */
@@ -66,7 +67,7 @@ export class War {
     const A = f.aware, arm = f.types.some((q) => q.key === 'arm'), ears = arm || A.crew !== 'solo', safe = f.safe, radar = this.role === 'radar' ? this.see * 0.75 : A.radar >= 2 ? A.range * 0.13 : 0;
     for (const t of this.sites) {
       if (t.dead > 0) { if (t.sam) t.sam.track = 0; continue; } const d = t.pos.distanceTo(s.pos), open = d < 20000 && f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos);
-      if (!t.found && open && (d < 1800 || d < radar || (arm && t.emit && d < 15000) || (t.name !== 'Missile site' && !t.name.includes('unker') && !t.name.includes('epot') && A.radar && d < A.range * 0.8))) { this.spotted(t); if (f.note.t <= 0.8) f.say(`${d < 1800 ? 'Eyes on' : arm && t.emit ? 'Heard a radar' : 'Radar found'}: ${t.name.toLowerCase()}, ${this.bearing(t)}, ${(d / 1000).toFixed(1)} km`, 3.5); }
+      if (!t.found && open && (d < 1800 || d < radar || (arm && t.emit && d < 15000) || (t.name !== 'Missile site' && !t.name.includes('unker') && !t.name.includes('epot') && A.radar && d < A.range * 0.8))) { this.spotted(t); if (f.note.t <= 0.8) f.say(`${d < 1800 ? 'Eyes on' : arm && t.emit ? 'Heard a radar' : 'Radar found'}: ${t.name.toLowerCase()}, ${this.bearing(t)}, ${far(d)}`, 3.5); }
       if (!t.sam) continue; const m = t.sam, reach = m.range * clamp(f.notice / (f.gap > 0 ? 8000 : 12000), 0.14, 1.12), on = open && !safe && d < reach; m.cool -= step; m.track = clamp(m.track + (on ? step / 3.2 : -step / 1.6)); sure = Math.max(sure, m.track);
       if (m.track > 0.12 && on && this.toldT <= 0 && !f.incoming) { this.toldT = 11; f.say(ears ? `Radar on us from ${this.bearing(t)}. Get low or get behind a hill` : 'Something has you on radar. Get low', 3.5); }
       if (m.track >= 1 && m.cool <= 0 && this.calmT <= 0 && f.shots.filter((q) => q.site && q.target).length < 2) { m.cool = 17; this.calmT = 6; this.spotted(t); f.sam(t); }

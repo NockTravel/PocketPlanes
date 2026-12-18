@@ -4,6 +4,7 @@ import { normalise } from './modular';
 import { takeoffRun, type Craft } from './sim';
 import { STRIPS } from './land';
 import type { Spec } from './specs';
+import { feet } from './units';
 
 /** field is the runway, farp the metal mat at the forward base. Only vertical planes use the pad and the mat. */
 export type Site = 'field' | 'ship' | 'pad' | 'road' | 'dirt' | 'farp';
@@ -12,7 +13,7 @@ export const SITE: Record<Site, string> = { field: 'Runway', ship: 'Ship', pad: 
 
 /** Every place this plane is built for. ok is false when it is too heavy today. */
 export function bases(spec: Spec, c: Craft): Base[] {
-  const out: Base[] = [], add = (id: Site, k: 'field' | 'road' | 'dirt') => { const need = takeoffRun(c, k === 'dirt' ? 'dirt' : 'runway') * 1.1, have = STRIPS[k].z1 - STRIPS[k].z0, ok = need < have - 40; out.push({ id, name: SITE[id], need, have, ok, why: ok ? '' : need > 5000 ? 'Too heavy to take off there' : `Needs ${Math.ceil(need / 50) * 50} m and has ${have}` }); };
+  const out: Base[] = [], add = (id: Site, k: 'field' | 'road' | 'dirt') => { const need = takeoffRun(c, k === 'dirt' ? 'dirt' : 'runway') * 1.1, have = STRIPS[k].z1 - STRIPS[k].z0, ok = need < have - 40; out.push({ id, name: SITE[id], need, have, ok, why: ok ? '' : need > 5000 ? 'Too heavy to take off there' : `Needs ${feet(need, 100)} ft and has ${feet(have, 100)}` }); };
   const there = (id: Site) => out.push({ id, name: SITE[id], need: 0, have: 0, ok: true, why: '' });
   if (spec.kind === 'delivery') { if (spec.gear === 'floats') return out; add('field', 'field'); if (spec.frame !== 'freighter') { add('road', 'road'); add('dirt', 'dirt'); } return out; }
   if (spec.kind === 'bomber') { add('field', 'field'); return out; }

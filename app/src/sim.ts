@@ -6,6 +6,7 @@ import { deliveryStats } from './specs';
 import { NTH, bomberStats, normaliseBomber, type Bomber } from './bomber';
 import { normalisePatrol, patrolStats, type Patrol } from './patrol';
 import type { Report } from './systems';
+import { fpm, knots } from './units';
 
 const G = 9.81, RHO = 1.225, KMH = 3.6;
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -168,7 +169,7 @@ export class Sim {
     const over = this.n / this.gLimit, fast = V / c.vLimit;
     this.shake = clamp((fast - 0.97) * 6) + clamp((over - 0.95) * 3) * 0.6 + (this.stalled ? 0.5 : 0);
     this.stress = Math.max(0, this.stress + (over > 1.04 ? (over - 1) * 1.7 * dt : 0) + (fast > 1.05 ? (fast - 1.03) * 1.1 * dt : 0) - (over <= 1.04 && fast <= 1.05 ? 0.25 * dt : 0));
-    if (this.stress > 1) return over > 1.04 ? this.crash('The wings folded', `They broke at ${this.n.toFixed(1)} g. This build is only safe to ${this.gLimit.toFixed(1)} g at this weight.`) : this.crash('It shook itself apart', `Past ${Math.round((c.vLimit * KMH) / 10) * 10} km/h this airframe can't hold together. Throttle back or fit faster wings.`);
+    if (this.stress > 1) return over > 1.04 ? this.crash('The wings folded', `They broke at ${this.n.toFixed(1)} g. This build is only safe to ${this.gLimit.toFixed(1)} g at this weight.`) : this.crash('It shook itself apart', `Past ${knots(c.vLimit * KMH)} kt this airframe can't hold together. Throttle back or fit faster wings.`);
     this.meet(V, Vs0);
   }
 
@@ -179,11 +180,11 @@ export class Sim {
     if (g.kind === 'deck' && gap < -2.5) return this.crash('Hit the ship', 'Stay above the deck until you are over it.');
     if (g.kind === 'water' && !c.floats) return this.crash('Into the water', 'Only planes on floats can land out here.');
     if (g.kind !== 'water' && c.floats) return this.crash('Floats on dry land', 'This one needs water to land on.');
-    if (sink > 22 || (g.kind === 'grass' && V > Vs0 * 1.9)) return this.crash('Into the ground', sink > 22 ? `It was dropping at ${Math.round(sink)} metres a second. Start pulling out higher up.` : 'That was terrain, not runway.');
+    if (sink > 22 || (g.kind === 'grass' && V > Vs0 * 1.9)) return this.crash('Into the ground', sink > 22 ? `It was dropping at ${fpm(sink, 100)} feet a minute. Start pulling out higher up.` : 'That was terrain, not runway.');
     if (!c.floats && !c.fixed && this.gear > 0.25) return this.crash('Wheels up', 'It slid in on its belly. Put the gear down before you land.');
     if (tilt > 0.42) return this.crash('Wingtip strike', 'Level the wings before you touch down.');
     const most = c.ops === 'carrier' ? 10 : c.short ? 9 : slow ? 6 : 7.5;
-    if (sink > most) return this.crash('Hit too hard', `You came down at ${sink.toFixed(1)} metres a second. ${slow ? 'Keep the throttle just below halfway near the ground.' : 'Ease back just before the ground to slow the drop.'}`);
+    if (sink > most) return this.crash('Hit too hard', `You came down at ${fpm(sink, 50)} feet a minute. ${slow ? 'Keep the throttle just below halfway near the ground.' : 'Ease back just before the ground to slow the drop.'}`);
     if (this.airborneOnce) this.touch = sink;
     this.onGround = true; this.pos.y = g.y + this.h0; this.nose = slow ? this.sit : Math.max(this.sit, this.alpha); this.vel.y = 0; if (V > 3 && !slow) this.heading = Math.atan2(this.vel.x, this.vel.z); this.n = 1; this.down = this.airborneOnce; this.missed = false;
   }

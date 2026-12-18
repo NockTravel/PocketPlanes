@@ -17,6 +17,7 @@ import { Friends } from './wing';
 import { War, type Sam } from './war';
 import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, type Input } from './sim';
 import { FLEET, type Spec } from './specs';
+import { far, fpm, knots } from './units';
 
 export type Start = 'takeoff' | 'air' | 'approach';
 export type { Site } from './bases';
@@ -143,7 +144,7 @@ export class Flight {
   /** Nozzles down to hover, or aft to fly away. */
   toggleHover() {
     const s = this.sim, i = this.input; if (this.ops !== 'vertical' || s.end) return;
-    if (!i.hover && !s.onGround && s.speed > s.stall(1) * 2.3) { this.say(`Slow to ${Math.round((s.stall(1) * 2.2 * 3.6) / 10) * 10} km/h first`, 3); return; }
+    if (!i.hover && !s.onGround && s.speed > s.stall(1) * 2.3) { this.say(`Slow to ${knots(s.stall(1) * 2.2 * 3.6)} kt first`, 3); return; }
     i.hover = !i.hover; if (s.onGround) { this.say(i.hover ? 'Nozzles down' : 'Nozzles back, for a short run', 3); return; } if (i.hover) { i.throttle = 0.5; i.gearDown = true; this.say('Throttle middle holds height. Push the stick to move', 5); } else { i.throttle = 0.9; this.say('Nozzles swinging back', 2.5); }
   }
   say(text: string, t = 4) { this.note = { text, t }; }
@@ -200,7 +201,7 @@ export class Flight {
   /** Built for stealth. */ private get quiet() { const s = this.spec; return s.kind === 'bomber' ? ghostly(s) : s.kind === 'modular' && s.stealth; }
   /** 1 down in the clutter under 80 m, 0 above 450 m. */ get low() { const s = this.sim; return s.onGround ? 1 : 1 - smooth(80, 450, s.agl()); }
   /** Nothing but air between two points. */ sees(a: THREE.Vector3, b: THREE.Vector3) { for (let k = 1; k < 12; k++) { const t = k / 12, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (a.y + (b.y - a.y) * t < height(x, z) + 1) return false; } return true; }
-  private clock(t: Target) { const s = this.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock, ${(g.length() / 1000).toFixed(1)} km`; }
+  private clock(t: Target) { const s = this.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock, ${far(g.length())}`; }
   /** Who is after you. Their radar plane lets more of them come at once, and from further off. */
   private hunt(dt: number) {
     const s = this.sim, A = this.awacs; this.me.pos.copy(s.pos); this.me.vel.copy(s.vel); this.ouch = Math.max(0, this.ouch - dt); if (!s.onGround) this.grace -= dt; this.foeT -= dt; this.nextT -= dt; this.flareT -= dt; this.laserT -= dt;
@@ -312,7 +313,7 @@ export class Flight {
     const s = this.sim, t = this.chosen; this.run = null; if (!this.bomber || !t || t.kind !== 'ground' || s.onGround || s.end || this.input.gearDown || this.shots.some((q) => q.goal === t)) { this.lastGo = -1; return; }
     const hit = this.impact(), v = V(s.vel.x, 0, s.vel.z), sp = v.length(); if (!hit || sp < 25) return; v.divideScalar(sp);
     const to = t.pos.clone().sub(hit).setY(0), go = to.dot(v), off = to.x * -v.z + to.z * v.x, ok = Math.abs(off) < 32 + t.r * 0.6; this.run = { t, go, off, s: go / sp, ok };
-    if (go / sp < 5 && ok) this.bayT = Math.max(this.bayT, 1); const lead = ((this.string - 1) / 2) * 0.13 * sp; if (this.lastGo > lead && go <= lead) { if (ok) { this.fire(t); this.say(`${this.voice}${this.string > 1 ? 'Bombs' : 'Bomb'} away`, 2.5); } else if (Math.abs(off) < 900) this.say(`${this.voice}${Math.round(Math.abs(off) / 10) * 10} m off the line. Come round again`, 4); }
+    if (go / sp < 5 && ok) this.bayT = Math.max(this.bayT, 1); const lead = ((this.string - 1) / 2) * 0.13 * sp; if (this.lastGo > lead && go <= lead) { if (ok) { this.fire(t); this.say(`${this.voice}${this.string > 1 ? 'Bombs' : 'Bomb'} away`, 2.5); } else if (Math.abs(off) < 900) this.say(`${this.voice}${far(Math.abs(off))} off the line. Come round again`, 4); }
     this.lastGo = go;
   }
   /** The laser spot for a falling laser bomb. It has to stay on the target until the bomb hits. */ beam: { t: Target; s: number; ok: boolean; why: string } | null = null;
@@ -387,7 +388,7 @@ export class Flight {
     if (s.onGround) i.gearDown = true; if (i.brake && s.onGround && !i.hover) i.throttle = 0;
     if (was && !s.onGround && s.event !== 'cat') this.say(this.ops === 'vertical' && !i.hover && s.jet > 0.2 ? 'Off and climbing. Keep the nose level' : s.jet > 0.5 ? (this.canTank && s.fuel < 0.7 ? 'Up. Tap Fly, then call the tanker' : 'Up. Tap Fly to swing the nozzles back') : `Airborne. ${this.mobile ? (this.ac.fixedGear ? 'Flaps up' : 'Gear up') + ' when you are ready' : 'G for ' + (this.ac.fixedGear ? 'flaps' : 'gear')}`, 5);
     this.turnaround(dt);
-    if (!was && s.onGround && s.touch !== null && !s.event) this.say(`${s.touch < 1.4 ? 'Greased it' : s.touch < 3.9 ? 'Good landing' : 'Hard landing'}. ${s.touch.toFixed(1)} m/s${s.speed > 12 && !(this.ops === 'carrier' && this.site === 'ship') ? `. Hold ${this.mobile ? 'Brake' : 'Space to brake'}` : ''}`, 5);
+    if (!was && s.onGround && s.touch !== null && !s.event) this.say(`${s.touch < 1.4 ? 'Greased it' : s.touch < 3.9 ? 'Good landing' : 'Hard landing'}. ${fpm(s.touch)} ft/min${s.speed > 12 && !(this.ops === 'carrier' && this.site === 'ship') ? `. Hold ${this.mobile ? 'Brake' : 'Space to brake'}` : ''}`, 5);
     if (s.event) { const e = s.event; s.event = ''; if (e === 'cat') { this.say('Launch!', 1.5); for (let k = 0; k < 14; k++) this.puffs.add(s.pos.clone().add(V(rnd(2), -s.h0, rnd(8))), V(rnd(3), 2, rnd(3)), 1.6, 1.5, 7, [0.95, 0.97, 1], [0.85, 0.88, 0.9]); } else if (e.startsWith('trap')) this.say(`Caught wire ${e[4]}${e[4] === '3' ? '. Perfect' : ''}`, 5); else if (e === 'snap') this.say('Too heavy. The wire snapped. Full throttle!', 4); else if (e === 'bolter') this.say('Missed the wires. Full throttle, go round', 4); }
     if (!was && !s.onGround && lift > 0.03 && s.jet <= 0 && !i.hover) { i.gearDown = false; this.say(this.canTank && s.fuel < 0.7 ? 'Flying. Call the tanker to top up' : 'Flying on the wings', 4); }
     this.refresh(dt); this.fight(dt); this.scan(); this.chatter(dt);
@@ -444,7 +445,7 @@ export class Flight {
   /** The back-seater talks. */
   private chatter(dt: number) {
     const A = this.aware, s = this.sim; this.call -= dt; if (A.crew !== 'two' || this.call > 0 || this.note.t > 0 || s.onGround || s.end || this.input.gearDown || this.tanker) return; const sea = this.spec.kind === 'patrol' && this.spec.role === 'sub', m = this.seen.find((q) => (sea ? q.t.job : q.t.kind === (this.want === 'ground' ? 'ground' : 'air')) && !this.told.has(q.t) && q.d < 7000); if (!m) { this.call = 4; if (this.told.size) this.told.clear(); return; }
-    this.told.add(m.t); this.call = 8; const g = m.t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z), h = (Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1, e = g.y / m.d; this.say(`${this.spec.kind === 'bomber' ? 'Navigator' : this.spec.kind === 'patrol' ? 'Crew' : 'RIO'}: ${m.t.name.toLowerCase()}, ${h} o'clock${e > 0.12 ? ' high' : e < -0.12 ? ' low' : ''}, ${(m.d / 1000).toFixed(1)} km`, 3.5);
+    this.told.add(m.t); this.call = 8; const g = m.t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z), h = (Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1, e = g.y / m.d; this.say(`${this.spec.kind === 'bomber' ? 'Navigator' : this.spec.kind === 'patrol' ? 'Crew' : 'RIO'}: ${m.t.name.toLowerCase()}, ${h} o'clock${e > 0.12 ? ' high' : e < -0.12 ? ' low' : ''}, ${far(m.d)}`, 3.5);
   }
   /** Everything that only depends on where the plane is now. */
   private refresh(dt = 0) {
