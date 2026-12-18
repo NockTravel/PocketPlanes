@@ -70,6 +70,21 @@ Twin fins sit out on tail booms unless the engines are side by side. On warbirds
 
 The tail skin wraps the nozzles exactly, and between a side-by-side pair it closes down to an edge. Stealth builds end in teeth round the nozzles. Weapons bay doors stay shut in the hangar except on the Weapons tab, or with View > Doors.
 
+### Tails (`tails.ts`)
+
+| Tail | Flies like |
+| --- | --- |
+| Single | Even. A small wag after a hard roll |
+| T-tail | Quick nose, a little faster. A deep stall: past it the nose won't come down until you have speed back |
+| Half-way | Sharp at high speed, holds speed in a turn, lets go sooner near the stall |
+| Twin | Steady, quick into a turn, good grip when slow. More drag |
+| Canted twin | Best grip when slow and pulling hard, less to see on radar. More drag |
+| V-tail | Faster and stealthier, lazier to pull, sways for a few seconds after a roll |
+| Fin only | Fastest roll, fast, but loses the most speed in a turn and has hardly any flaps |
+| Tailless | Least drag, hardest to see. Slow to swing round, sways without a computer, long runway |
+
+Belly strakes steady any of them, canards sharpen the nose, and a flight computer calms the sway.
+
 ### Intakes
 
 Only matter with a jet inside the tail.

@@ -23,6 +23,7 @@ import { GUNS, STRING, ghostly, bombs, bomberStats, normaliseBomber, type Bomber
 import { TORPS, normalisePatrol, patrolStats } from './patrol';
 import { ground, height } from './land';
 import type { Zone } from './parts';
+import { TAIL_NOTE } from './tails';
 import { SEEK, heatWord, plume, smokeWord } from './exhaust';
 import { FT, far, feet, sound } from './units';
 
@@ -129,7 +130,7 @@ function options(raw: Spec, tab: Tab): string {
   }
   if (tab === 'aero') return grp('Body', chips('body', s.body, BODIES.map(([v, n]) => [v, n])), BODIES[s.body - 1][2] + ' Every engine, wing and weapon fits every body.')
     + grp('Wings', chips('wing', s.wing, WINGS)) + (s.wing === 'swing' ? grp('Wing sweep', `<input id="sweep" type="range" min="0" max="1" step="0.01" value="${s.sweep}" aria-label="Wing sweep" style="width:100%">`, 'Forward turns tighter. Back goes faster. In flight they move by themselves: back as you speed up, forward when you pull hard.') : '')
-    + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, needs(s, 'fins', FINS))
+    + grp('Tail fins', pick1(s, 'fins', FINS) + `<div class="row">${flag(s, [['canards', 'Canards'], ['ventral', 'Belly strakes']])}</div>`, [TAIL_NOTE[s.fins], s.canards ? 'Canards sharpen the nose.' : '', s.ventral ? 'Belly strakes steady it.' : '', needs(s, 'fins', FINS)].filter(Boolean).join(' '))
     + grp('Canopy', chips('canopy', s.canopy ?? (s.body === 1 && !aero ? 'framed' : 'bubble'), [['bubble', 'Bubble'], ['framed', 'Framed'], ['spine', 'Raised spine']]), s.canopy === 'spine' ? 'A ridge runs from behind the seat to the fin. It looks fast and blocks the view behind.' : '')
     + grp('Pilot seat', chips('seat', s.seat, [['fwd', 'Forward'], ['mid', 'Middle'], ['aft', 'Aft']]), 'Moves the balance forward or back.');
   if (tab === 'weapons') {

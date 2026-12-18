@@ -7,6 +7,7 @@ import { NTH, bomberStats, normaliseBomber, type Bomber } from './bomber';
 import { normalisePatrol, patrolStats, type Patrol } from './patrol';
 import type { Report } from './systems';
 import { fpm, knots } from './units';
+import { TAILS, type Tail } from './tails';
 
 const G = 9.81, RHO = 1.225, KMH = 3.6;
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -14,10 +15,10 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (
 export interface Craft { /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
   thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
-  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean; /** flies on its nozzles past the stall */ agile?: boolean; /** low-level kit */ low?: boolean; /** only reaches full speed in thin air, high up */ thin?: boolean;
+  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean; /** flies on its nozzles past the stall */ agile?: boolean; /** low-level kit */ low?: boolean; /** how the tail flies */ tail?: Tail; /** only reaches full speed in thin air, high up */ thin?: boolean;
 }
 type Lean = Omit<Report, 'run' | 'warns' | 'launchMax' | 'landMax' | 'dashMax'>;
-export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough', agile: r.agile, low: r.low });
+export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough', agile: r.agile, low: r.low, tail: r.tail });
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
   return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
@@ -36,13 +37,13 @@ export function craftFromPatrol(a: Patrol, left?: number): Craft {
 export const CAT = { L: 95, E: 4.4e6, a: 31 }, WIRE = 22e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;
 /** A short run: how far it has on the ship, and the share of thrust that holds it up with the nozzles halfway. */
 export const DASH = { L: 140, up: 0.56 };
-const slow = (area: number) => (2 * G) / (RHO * area * 2); // stall speed squared per kg, flaps down
+const slow = (c: Craft) => (2 * G) / (RHO * c.area * (1.5 + 0.5 * (c.tail?.flaps ?? 1))); // stall speed squared per kg, flaps down
 /** Heaviest launch and landing for planes that don't use a runway, t. */
 export function launchMax(c: Craft): { up: number; down: number; /** with a short run, vertical planes only */ run?: number } | null {
   if (c.ops === 'vertical') { // lift from the jet, plus what the wings give at the speed it reaches by the bow
-    const t = DASH.up * c.thrust, w = (0.9 * G * 1.55 * DASH.L * c.thrust) / slow(c.area), run = (t + Math.sqrt(t * t + 4.12 * G * w)) / (2.06 * G) / 1000;
+    const t = DASH.up * c.thrust, w = (0.9 * G * 1.55 * DASH.L * c.thrust) / slow(c), run = (t + Math.sqrt(t * t + 4.12 * G * w)) / (2.06 * G) / 1000;
     return { run, up: (c.thrust * LIFT) / (G * 1.06) / 1000, down: (c.thrust * LIFT) / (G * 1.02) / 1000 }; }
-  if (c.ops === 'carrier') return { up: Math.sqrt((2 * CAT.E + 1.5 * CAT.L * c.thrust) / (0.98 * slow(c.area))) / 1000, down: Math.sqrt((2 * WIRE) / (1.5 * slow(c.area))) / 1000 };
+  if (c.ops === 'carrier') return { up: Math.sqrt((2 * CAT.E + 1.5 * CAT.L * c.thrust) / (0.98 * slow(c))) / 1000, down: Math.sqrt((2 * WIRE) / (1.5 * slow(c))) / 1000 };
   return null;
 }
 
@@ -68,14 +69,14 @@ export class Sim {
   /** Call again when the load changes: bombs gone means lighter, cleaner and faster. Dropped tanks take their fuel with them. */
   retune(c: Craft) { if (c !== this.c) this.fuel = Math.min(1, (this.fuel * this.c.fuelKg) / c.fuelKg); this.c = c; this.cd = this.thrustAt(1, c.vMax) / (c.vMax * c.vMax); this.weigh(); }
   private weigh() { const c = this.c; this.mass = c.dry + c.fuelKg * this.fuel; this.gLimit = Math.max(1.5, c.gMax * Math.min(1, 0.85 / ((0.00013 * this.mass + c.hung) / c.strength))); }
-  stall(flap = this.flap) { return Math.sqrt((2 * this.mass * G) / (RHO * this.c.area * (1.5 + (this.c.short ? 0.85 : 0.5) * flap))); }
+  stall(flap = this.flap) { return Math.sqrt((2 * this.mass * G) / (RHO * this.c.area * (1.5 + (this.c.short ? 0.85 : 0.5) * (this.c.tail?.flaps ?? 1) * flap))); }
   get speed() { return this.vel.length(); }
   get kmh() { return this.speed * KMH; }
   get hovering() { return !this.onGround && this.jet > 0.02; }
   agl() { return this.pos.y - this.ground(this.pos.x, this.pos.z).y - this.h0; }
   bank() { const x = new THREE.Vector3(1, 0, 0).applyQuaternion(this.q), u = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q); return Math.atan2(x.y, u.y); }
   /** Attitude to draw: the flight path plus angle of attack. */
-  attitude(o: THREE.Quaternion) { return o.copy(this.q).multiply(tmpQ.setFromAxisAngle(X, -this.alpha)); }
+  attitude(o: THREE.Quaternion) { o.copy(this.q).multiply(tmpQ.setFromAxisAngle(X, -this.alpha)); return this.onGround ? o : o.multiply(tmpQ.setFromAxisAngle(Y, -this.dr * 0.28)); }
 
   private share(t: number) { return this.c.burner ? (t < 0.85 ? (t / 0.85) * 0.66 : 0.66 + ((t - 0.85) / 0.15) * 0.34) : t; }
   private thrustAt(t: number, v: number) { const c = this.c, s = this.share(t); return c.thrust * s * (c.prop ? clamp(1.12 - 0.62 * (v / c.vMax), 0.2, 1.12) : 0.82 + 0.18 * clamp(v / c.vMax)); }
@@ -86,10 +87,10 @@ export class Sim {
   place(x: number, z: number, y: number | null, heading: number, v: number, fuel = this.c.fuel0) {
     const g = this.ground(x, z); this.onGround = y === null; this.pos.set(x, y === null ? g.y + this.h0 : y, z); this.heading = heading; this.fuel = fuel; this.weigh();
     this.vel.set(Math.sin(heading) * v, 0, Math.cos(heading) * v); this.q.setFromAxisAngle(Y, heading); this.nose = this.onGround ? this.sit : 0; this.alpha = this.nose; this.airborneOnce = !this.onGround;
-    Object.assign(this, { post: 0, following: false, keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
+    Object.assign(this, { dr: 0, dv: 0, ask0: 0, dead: 0, post: 0, following: false, keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
   /** how far past the stall it is hanging on its nozzles, 0 to 1 */ post = 0; /** riding the shape of the ground */ following = false;
-  /** climb angle to hold once the stick is let go */ private keep = 0; private loop = false; private slip = 0;
+  /** climb angle to hold once the stick is let go */ private keep = 0; private loop = false; private slip = 0; /** side-to-side sway: how far and how fast */ private dr = 0; private dv = 0; private ask0 = 0; /** seconds left of a deep stall */ dead = 0;
   /** slowing on reverse thrust, m/s2 */ reverse = 0;
   crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
 
@@ -122,7 +123,7 @@ export class Sim {
     const T = this.thrustAt(this.power, V) * this.engine(dt, this.share(this.power)) * (1 - c.blank * clamp((this.n - 3) / 3)); if (this.end) return;
 
     // ---- lift. The stick asks for a push in some direction, the plane banks to point its wings that way, and the air decides how much there is
-    const Vs = this.stall(), avail = (V / Vs) ** 2 + (c.agile ? ((0.6 * T) / (this.mass * G)) * clamp((230 - V) / 90) : 0), F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
+    const Vs = this.stall(), tl = c.tail ?? TAILS.single, avail = (V / Vs) ** 2 * lerp(tl.grip, 1, clamp((V / Vs - 1.3) / 1.2)) + (c.agile ? ((0.6 * T) / (this.mass * G)) * clamp((230 - V) / 90) : 0), F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
     const cosG = Math.sqrt(Math.max(0, 1 - F.y * F.y)), rate = ((Math.min(c.roll, 220) * Math.PI) / 180) * clamp(V / (Vs * 2), c.agile ? 0.7 : 0.3, 1);
     // low-level kit: below 400 m it looks ahead and rides the shape of the ground
     let tfr: number | null = null; if (c.low && !i.gearDown && V > Vs * 1.3 && this.agl() < (this.following ? 900 : 400)) { const gy = (t: number) => this.ground(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t).y, over = 23 + V * 0.025, bend = (clamp(Math.min(avail, this.gLimit), 1.5, 4.5) - 1) * G * 0.5, top = gy(0) + over - this.pos.y; tfr = top / (V * (top > 0 ? 1 : 1.5)); for (const t of [0.4, 0.8, 1.2, 1.7, 2.3, 3, 3.8, 4.8, 6, 7.5, 9.2]) tfr = Math.max(tfr, (gy(t) + over - this.pos.y) / (V * Math.max(0.4, t - 0.5)) - (bend * Math.max(0, t - 0.8)) / (2 * V)); // it can still pull up on the way there, so far hills count for less
@@ -139,21 +140,25 @@ export class Sim {
         if (!i.free) { up += y >= 0 ? pow(y, 1.25) * Math.max(0, top - cosG) : -pow(-y, 1.25) * Math.min(2.2, 0.55 * top + 0.5); side = pow(x, 1.3) * 0.88 * Math.sqrt(Math.max(0.12, top * top - 1)); }
         const l = Math.hypot(up, side); if (l > top) { up *= top / l; side *= top / l; }
         const tilt = Math.atan2(side, Math.max(up, 0.3)); let gap = tilt - bank; if (gap > Math.PI) gap -= 2 * Math.PI; if (gap < -Math.PI) gap += 2 * Math.PI;
-        ask = clamp(gap * (i.free ? 3.6 : 4.8), -rate, rate); want = up * Math.cos(bank) + side * Math.sin(bank); if (V > Vs * 1.25) slip = clamp(side - this.n * Math.sin(bank), -1.6, 1.6) * 0.6; // rudder: the nose starts round while the wings are still rolling
+        ask = clamp(gap * (i.free ? 3.6 : 4.8), -rate, rate); want = up * Math.cos(bank) + side * Math.sin(bank); if (V > Vs * 1.25) slip = clamp(side - this.n * Math.sin(bank), -1.6, 1.6) * 0.6 * tl.yaw; // rudder: the nose starts round while the wings are still rolling
       }
     } else {
       const level = Math.abs(bank) < 1.3 && U.y > 0, hold = level ? clamp(cosG / Math.max(Math.cos(bank), 0.4), 0, 2.5) : cosG * U.y, top = Math.max(hold, Math.min(avail * 0.98, c.gMax));
       want = y >= 0 ? lerp(hold, top, pow(y, 1.35)) : lerp(hold, -Math.min(3, avail * 0.6), pow(-y, 1.35)); ask = pow(x, 1.5) * rate - c.lean * 0.5 * clamp((2 * Vs) / V) ** 2; // a lopsided load pulls, less so at speed
     }
+    // after a roll the nose swings from side to side until the fins settle it
+    { const w = 2.9; this.dv += ((ask - this.ask0) * 1.5 * tl.sway - w * w * this.dr - 2 * tl.calm * w * this.dv) * dt; this.dr = clamp(this.dr + this.dv * dt, -0.6, 0.6); this.ask0 = lerp(this.ask0, ask, 1 - Math.exp(-dt * 5)); if (!i.gearDown) slip += this.dr * 2.4; }
+    // a T-tail in the wake of a stalled wing can't push the nose down, so it hangs there until the speed comes back
+    if (tl.deep) { if (this.stalled) this.dead = 1.6; else this.dead = Math.max(0, this.dead - dt * (V > Vs * 1.35 ? 3 : 0.5)); if (this.dead > 0) want = Math.min(want, 0.75) * 0.9 + 0.08; }
     ask = clamp(ask, -rate * (1 + 0.45 * Math.min(0, c.lean)), rate * (1 - 0.45 * Math.max(0, c.lean)));
     // past the stall on the nozzles: slow down, pull right back, and the nose swings round ahead of the path
     const ps = c.agile && !i.free && this.fuel > 0 && V > 15 ? clamp((y - 0.8) / 0.18) * clamp((200 - V) / 45) : 0; this.post = lerp(this.post, ps, 1 - Math.exp(-dt * (ps > this.post ? 3.4 : 4.2)));
     this.stalled = !c.agile && V < Vs * 1.22 && (want > avail * 0.96 || avail < 1); want = clamp(want, -avail * 0.7, avail);
     const heavy = Math.max(0, -c.balance - 0.2), twitch = Math.max(0, c.balance - 0.2);
-    this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.085 * (1 + heavy * 2.5)) / (1 + twitch))));
+    this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.085 * (1 + heavy * 2.5)) / (1 + twitch) / tl.pitch ** 2)));
 
     // ---- drag: tuned so full throttle settles at the speed shown in the hangar. Throttle shut opens the airbrakes a little, the brake all the way, easing off before it can stall
-    const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * (c.thin ? lerp(4.2, 1, clamp(this.pos.y / 7500)) : 1) * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2) + this.post * this.post * 0.55 * V * V * c.area;
+    const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * (c.thin ? lerp(4.2, 1, clamp(this.pos.y / 7500)) : 1) * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * tl.bleed * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2) + this.post * this.post * 0.55 * V * V * c.area;
     // a nudge past real physics: the path bends harder than the wings alone would manage, most of all below the speed of sound
     const tight = i.gearDown ? 1 : lerp(TIGHT, 1.12, clamp((V - 290) / 130));
     this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, G * F.y).multiplyScalar(tight).addScaledVector(F, (T - D) / this.mass - G * F.y); this.slip = lerp(this.slip, slip, 1 - Math.exp(-dt * 14)); if (Math.abs(this.slip) > 0.01) { const l = Math.hypot(F.x, F.z) || 1; this.a.x -= (F.z / l) * this.slip * G; this.a.z += (F.x / l) * this.slip * G; }

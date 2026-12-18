@@ -129,7 +129,7 @@ export class Cockpit {
     const s = this.f.sim, V = s.speed, low = s.pos.y - s.h0 - ground(s.pos.x, s.pos.z).y; if (s.end) return '';
     const mis = this.f.incoming; if (mis) return `${mis.heat ? 'Heat-seeker' : 'Radar missile'} ${far(mis.d)}. ${mis.heat ? 'Turn, throttle back' : 'Turn hard, get low'}`; if (s.hot > 1.12) return 'Engine on fire. Throttle back'; if (s.hot > 1) return 'Overheating. Throttle back'; if (s.heavy) return s.onGround ? 'Too heavy to go straight up. Tap Short run' : 'Not enough lift. Dump fuel or drop stores'; if (s.hovering) return s.fuel <= 0 ? 'Out of fuel' : s.fuel < 0.1 ? 'Fuel low' : ''; if (this.f.tanker?.link) return '';
     if (s.stress > 0.12) return s.n > s.gLimit ? 'Wings overloaded. Ease off' : 'Too fast for this airframe'; if (s.onGround) return '';
-    if (s.stalled) return 'Stall. Nose down, add power'; if (low > 4 && low < 900 && s.vel.y < -14 && low / -s.vel.y < 3.6) return 'Pull up';
+    if (s.dead > 0.3) return 'Deep stall. The tail is in dead air, add power'; if (s.stalled) return 'Stall. Nose down, add power'; if (low > 4 && low < 900 && s.vel.y < -14 && low / -s.vel.y < 3.6) return 'Pull up';
     if (s.gear > 0.5 && low < 130 && V < s.stall(0) * 1.9 && s.vel.y < -1 && !s.c.floats) return 'Wheels are up'; if (this.f.tooHeavy > 0.05 && s.gear < 0.5 && low < 400 && !this.f.input.dump) return `${this.f.tooHeavy.toFixed(1)} t too heavy to ${this.f.ops === 'vertical' ? 'set down' : 'land'}. ${s.fuel > 0.12 ? 'Dump fuel' : 'Drop stores'}${this.f.ops === 'vertical' ? ' or use the runway' : ''}`; if (s.fuel <= 0) return 'Out of fuel. Glide it in'; if (s.fuel < 0.15) return 'Fuel low'; return '';
   }
   private hud(w: number, h: number) {
