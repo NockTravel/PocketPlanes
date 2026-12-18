@@ -212,6 +212,8 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 
 - Once something on their side sees you, up to three drones come after you. They chase your tail, fire bursts and sometimes a missile.
 - How soon they see you is the **Spotted from** figure in the hangar. The label under your speed says Unseen, Spotted or Hunted.
+- **Flying low** hides you. Under about 330 ft fighters notice you from an eighth of the usual distance, the AWACS from a fifth, and missile sites from less than a quarter. The effect fades out by 1,500 ft. They also need a second or two to be sure, and the label says Nearly spotted while they make up their minds.
+- **Hills** block their view. Their line of sight has to clear a ridge by up to 110 m (`MASK` in `flight.ts`), so a plane skimming the ground is easily lost. Out of sight, they fly to where you ought to be by now and give up after 3 to 5 seconds. Breaking sight again and again adds up. Below 400 ft over hills a fighter on your tail usually loses you within 15 seconds. Above 600 ft it won't.
 - **Their AWACS** circles behind the range. It sees you from further off and lets three come at once. Shoot it down and for 100 seconds they only notice you from half as far, and everyone chasing you loses you.
 - **Your AWACS**, Overwatch, calls out who is coming and from where, whatever radar you carry.
 - Turn hard to spoil their aim and dodge missiles. Flares go by themselves, armour halves the damage, and the laser turret burns a missile now and then.
@@ -251,6 +253,14 @@ Off by default, so everything is unlocked for testing. Turn it on under Missions
 
 **Their planes go by the front, not by yours** (`ERAS` in `front.ts`). Five steps, from old swept-wing jets at 140 m/s to big twins at 335 m/s, then it stops getting harder. They only step up when you win a front, and winning one pays a bonus of 500 to 1,500, so one front pays for roughly the plane the next one asks for. With the career off they match whatever you fly.
 
+### Airfield and ship defences (`guard.ts`)
+
+The airfield has two radar guns and a missile launcher. The carrier has three close-in guns and a launcher of eight. They cover 3 nm. Nobody starts on you in there, and about three in four of the fighters chasing you turn back at the edge. The rest get missiles from 2.8 nm and guns from under a mile. The turrets really turn before they fire, and they hold fire when you are in the way.
+
+- The ship's guns also shoot down missiles coming at you, and stop about a third of the bomb runs on the ship.
+- What they shoot down doesn't count as yours and pays nothing.
+- In Hold the line and Guard the ship nobody turns back, and each launcher has only two missiles, so the job is still yours.
+
 ### Damage (`damage.ts`)
 
 Hits leave holes where they land. Every so often something breaks: an engine (a twin keeps going on the other), a wing (pulls to one side, less g), the tail (wanders), a fuel tank (leaks), or the radar. It smokes, streams or burns from that spot, and the windscreen cracks. The corner of the screen lists what is broken and a green marker points at the nearest place to land. Rearming on the ground repairs it. Planes you shoot down trail smoke and fall instead of vanishing.
@@ -280,7 +290,7 @@ Past the practice range are four missile sites, a bunker and two depots, with a 
 
 ### Height
 
-Engines burn about 70% more fuel at sea level than at 2,500 m, and three times as much on afterburner. Up high they burn less. Below about 80 m you are noticed from roughly a quarter of the usual distance, and not at all through a hill.
+Engines burn about 70% more fuel at sea level than at 2,500 m, and three times as much on afterburner. Up high they burn less. Low flying hides you too: see Getting spotted.
 
 ### Smoke and heat (`exhaust.ts`)
 

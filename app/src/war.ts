@@ -61,9 +61,9 @@ export class War {
     if ((this.tick += dt) < 0.2) return; const step = this.tick; this.tick = 0; let sure = 0; if (s.end || s.onGround) { this.eyed = 0; return; }
     const A = f.aware, arm = f.types.some((q) => q.key === 'arm'), ears = arm || A.crew !== 'solo', safe = f.safe, radar = this.role === 'radar' ? this.see * 0.75 : A.radar >= 2 ? A.range * 0.13 : 0;
     for (const t of this.sites) {
-      if (t.dead > 0) { if (t.sam) t.sam.track = 0; continue; } const d = t.pos.distanceTo(s.pos), open = d < 20000 && f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos);
+      if (t.dead > 0) { if (t.sam) t.sam.track = 0; continue; } const d = t.pos.distanceTo(s.pos), open = d < 20000 && f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos, 8);
       if (!t.found && open && (d < 1800 || d < radar || (arm && t.emit && d < 15000) || (t.name !== 'Missile site' && !t.name.includes('unker') && !t.name.includes('epot') && A.radar && d < A.range * 0.8))) { this.reveal(t); if (f.note.t <= 0.8) f.say(`${d < 1800 ? 'Eyes on' : arm && t.emit ? 'Heard a radar' : 'Radar found'}: ${t.name.toLowerCase()}, ${this.bearing(t)}, ${far(d)}`, 3.5); }
-      if (!t.sam) continue; const m = t.sam, reach = m.range * clamp(f.notice / (f.gap > 0 ? 8000 : 12000), 0.14, 1.12) * (this.alert ? 1.35 : 1), on = open && !safe && d < reach; m.cool -= step; m.track = clamp(m.track + (on ? step / 3.2 : -step / 1.6)); sure = Math.max(sure, m.track);
+      if (!t.sam) continue; const m = t.sam, reach = m.range * clamp(f.echo / (f.gap > 0 ? 8000 : 12000), 0.12, 1.12) * (this.alert ? 1.35 : 1), on = open && !safe && d < reach; m.cool -= step; m.track = clamp(m.track + (on ? step / 3.2 : -step / 1.6)); sure = Math.max(sure, m.track);
       if (m.track > 0.12 && on && this.toldT <= 0 && !f.incoming) { this.toldT = 11; f.say(ears ? `Radar on us from ${this.bearing(t)}. Get low or get behind a hill` : 'Something has you on radar. Get low', 3.5); }
       if (m.track >= 1 && m.cool <= 0 && this.calmT <= 0 && f.shots.filter((q) => q.site && q.target).length < 2) { m.cool = 17; this.calmT = 6; this.reveal(t); f.sam(t); }
       if (!on) for (const q of f.shots) if (q.site === t && q.target && m.track < 0.5) { q.target = null; q.life = Math.min(q.life, q.t + 3); f.say('It lost you', 2); }

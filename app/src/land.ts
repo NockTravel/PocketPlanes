@@ -189,7 +189,7 @@ export class Land {
       for (let j = Math.ceil((cz - half) / C); j <= (cz + half) / C; j++) {
         const key = (i + 4096) * 8192 + j + 4096; if (this.cells.has(key)) continue; let at = -1;
         if (hash(i, j) < 0.36 + 0.4 * Math.max(0, Math.sin(i * 0.21) * Math.sin(j * 0.17))) {
-          const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C, rz = z - RUN, clear = (Math.abs(x) < 70 && Math.abs(rz) < 2600) || (x > 20 && x < 290 && Math.abs(rz) < 860) || Math.hypot(x - PAD.x, z - PAD.z) < 90 || Math.abs(x + 340) < (z > -2700 && z < -100 ? 46 : 16) || (x > 235 && x < 392 && z > 700 && z < 2500) || (built && x > 235 + TWO.x && x < 392 + TWO.x && z > 700 + TWO.z && z < 2500 + TWO.z), h = clear ? 0 : height(x, z);
+          const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C, rz = z - RUN, clear = (Math.abs(x) < 70 && Math.abs(rz) < 2600) || (x > 20 && x < 290 && Math.abs(rz) < 860) || Math.hypot(x - PAD.x, z - PAD.z) < 90 || Math.hypot(x + 130, rz - 250) < 45 || Math.abs(x + 340) < (z > -2700 && z < -100 ? 46 : 16) || (x > 235 && x < 392 && z > 700 && z < 2500) || (built && x > 235 + TWO.x && x < 392 + TWO.x && z > 700 + TWO.z && z < 2500 + TWO.z), h = clear ? 0 : height(x, z);
           if (h >= 7) { if (!this.spare.length) continue; at = this.spare.pop()!; const f = 0.9 + hash(i + 3, j + 5) * 1.1; T.setMatrixAt(at, m.compose(tp.set(x, h, z), tq.setFromAxisAngle(UP, hash(i, j + 3) * 6.28), ts.set(f, f * (0.85 + hash(j, i) * 0.4), f))); this.who[at] = key; dirty = true; }
         }
         this.cells.set(key, at);
