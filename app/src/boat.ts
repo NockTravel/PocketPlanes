@@ -9,7 +9,7 @@ import { far } from './units';
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 /** The path down: a slope of 1 in 17 that ends between the second and third wires. */
-export const SLOPE = 0.06, TOUCH = { x: SHIP.x + SHIP.strip, y: SHIP.y, z: SHIP.z - 86 };
+export const SLOPE = 0.06, TOUCH = { x: SHIP.x + SHIP.strip, y: SHIP.y, get z() { return SHIP.z - 86; } };
 export type Aid = 'paddles' | 'ball' | 'boxes';
 export interface Pass { /** metres to the wires */ d: number; /** degrees above the path, and metres right of the line */ up: number; side: number; /** share of the right speed you are over or under, and that speed in m/s */ fast: number; speed: number; /** go round */ wave: boolean }
 

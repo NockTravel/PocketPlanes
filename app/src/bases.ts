@@ -5,11 +5,12 @@ import { takeoffRun, type Craft } from './sim';
 import { STRIPS } from './land';
 import type { Spec } from './specs';
 import { feet } from './units';
+import { farpOpen, front, lineLeft } from './front';
 
 /** field is the runway, farp the metal mat at the forward base. Only vertical planes use the pad and the mat. */
-export type Site = 'field' | 'ship' | 'pad' | 'road' | 'dirt' | 'farp';
+export type Site = 'field' | 'ship' | 'pad' | 'road' | 'dirt' | 'farp' | 'river' | 'farp2';
 export interface Base { id: Site; name: string; /** metres needed and there, zero where it goes straight up or off a catapult */ need: number; have: number; ok: boolean; why: string }
-export const SITE: Record<Site, string> = { field: 'Runway', ship: 'Ship', pad: 'Pad', road: 'Road', dirt: 'Dirt strip', farp: 'Forward base' };
+export const SITE: Record<Site, string> = { field: 'Runway', ship: 'Ship', pad: 'Pad', road: 'Road', dirt: 'Dirt strip', farp: 'Forward base', river: 'River strip', farp2: 'River strip' };
 
 /** Every place this plane is built for. ok is false when it is too heavy today. */
 export function bases(spec: Spec, c: Craft): Base[] {
@@ -23,5 +24,16 @@ export function bases(spec: Spec, c: Craft): Base[] {
   if (s.ops === 'carrier') there('ship'); add('field', 'field');
   if (s.ops !== 'runway' || (s.body === 1 && !isJet(s))) add('road', 'road');
   if (s.ops === 'rough' || (s.body === 1 && !isJet(s))) { if (dusty) out.push({ id: 'dirt', name: SITE.dirt, need: 0, have: STRIPS.dirt.z1 - STRIPS.dirt.z0, ok: false, why: 'A chin intake would suck up stones' }); else add('dirt', 'dirt'); }
+  return out;
+}
+
+/** The same, with the war going on: some places are shut until the fighting moves on, and some only exist once somebody has built them. */
+export function warBases(spec: Spec, c: Craft): Base[] {
+  const out: Base[] = [], shut = (b: Base, why: string) => out.push({ ...b, ok: false, why });
+  if (spec.kind === 'delivery' && spec.gear === 'floats') return [{ id: 'field', name: 'The bay', need: 0, have: 0, ok: true, why: '' }];
+  for (const b of bases(spec, c)) {
+    if (b.id === 'ship' && !front.sub) shut(b, 'A submarine keeps our ship away from the front'); else if ((b.id === 'dirt' || b.id === 'farp') && !farpOpen()) shut(b, `Under fire until ${lineLeft()} more on the front line ${lineLeft() > 1 ? 'are' : 'is'} destroyed`); else out.push(b);
+    if ((b.id === 'dirt' || b.id === 'farp') && front.river) out.push({ ...b, id: b.id === 'dirt' ? 'river' : 'farp2', name: SITE.river });
+  }
   return out;
 }

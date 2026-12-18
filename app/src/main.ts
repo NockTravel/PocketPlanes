@@ -12,6 +12,11 @@ import { analyse, type Report, type Tab } from './systems';
 import { BODIES, ENGINES, FINS, FLEET, INTAKES, INTAKE_NOTE, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
+import { Room } from './room';
+import { bill, buy, buyPlane, career, knows, owns, partFor, price, total } from './career';
+import type { Job } from './missions';
+import { front } from './front';
+import type { Site } from './bases';
 import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, takeoffRun } from './sim';
 import { bases } from './bases';
 import { GUNS, STRING, ghostly, bombs, bomberStats, normaliseBomber, type Bomber } from './bomber';
@@ -38,7 +43,9 @@ const tabsOf = (p: { klass: Klass; spec: Spec }) => TABS[p.spec.kind === 'modula
 const own = (id = state.id) => state.mine.find((m) => m.id === id);
 const entry = (id: string) => { const m = own(id), p = FLEET.find((q) => q.id === (m?.base ?? id))!; return m ? { ...p, id, name: m.name, blurb: `Built on the ${p.name}` } : p; };
 const preset = () => entry(state.id);
-const stock = (id: string) => { const p = FLEET.find((q) => q.id === (own(id)?.base ?? id))!; return maxed ? top(p.spec) : p.spec; };
+const stock = (id: string) => { const p = FLEET.find((q) => q.id === (own(id)?.base ?? id))!; return maxed && !career.on ? top(p.spec) : p.spec; };
+/** In a career you only fly what you have bought. Planes of your own count if you own the stock one they came from. */
+const mineToFly = (id: string) => owns(own(id)?.base ?? id);
 /** Puts a new plane of your own in the hangar, named after the one it came from. */
 function adopt(base: string, spec: Spec, name = `My ${FLEET.find((p) => p.id === base)!.name}`) {
   let n = 1, k = name; while (state.mine.some((m) => m.name === k)) k = `${name} ${++n}`;
@@ -229,6 +236,8 @@ function panel() {
   stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
   for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy', 'recon'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy', recon: 'Recon' }[k]}</button>`).join('');
+  $('bFly').textContent = fare().text; $('wallet').hidden = !career.on; $('wallet').textContent = `${fmt(career.credits)} credits`;
+  if (career.on) { const s = spec() as any, b = FLEET.find((q) => q.id === (own()?.base ?? state.id))!.spec as any, has0 = Object.values(normaliseAny(b).pts ?? {}).map((l: any) => l[0]); for (const q of $('opts').querySelectorAll<HTMLElement>('[data-k],[data-arm]')) { const k = q.dataset.arm ? `store:${q.dataset.arm}` : `${s.kind !== 'modular' && q.dataset.k === 'engine' ? 'stage' : q.dataset.k}:${(() => { try { return JSON.parse(q.dataset.v ?? '0'); } catch { return ''; } })()}`, t = partFor(k); q.classList.toggle('cost', !!t && !knows(t.id) && (q.dataset.arm ? !has0.includes(q.dataset.arm) : String(b[q.dataset.k!]) !== k.split(':')[1]) && q.getAttribute('aria-pressed') !== 'true'); } }
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
 }
 /** Deletes one of your own planes. Undo brings it back. */
@@ -239,7 +248,7 @@ function fleet(scroll = true) {
   const head = (t: string, x = '') => { const h = document.createElement('h3'); h.textContent = t; if (x) { const i = document.createElement('small'); i.textContent = x; h.append(i); } box.append(h); };
   for (const [i, p] of list.entries()) {
     if (!i) head('My planes', mine.length ? '' : 'Change any stock plane and your version is kept here.'); if (i === mine.length) head('Stock planes');
-    const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); if (i < mine.length) { const d = document.createElement('div'), x = document.createElement('button'); d.className = 'own'; x.dataset.scrap = p.id; x.setAttribute('aria-label', `Delete ${p.name}`); x.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11h7.400l.8-11M8.500 8.500v5M11.500 8.500v5"/></svg>'; d.append(b, x); box.append(d); } else box.append(b);
+    const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); if (career.on && i >= mine.length) { const c0 = document.createElement('em'); c0.textContent = career.planes.includes(p.id) ? 'Yours' : fmt(price(p.id)); if (career.planes.includes(p.id)) c0.className = 'own1'; b.append(c0); } if (i < mine.length) { const d = document.createElement('div'), x = document.createElement('button'); d.className = 'own'; x.dataset.scrap = p.id; x.setAttribute('aria-label', `Delete ${p.name}`); x.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11h7.400l.8-11M8.500 8.500v5M11.500 8.500v5"/></svg>'; d.append(b, x); box.append(d); } else box.append(b);
   }
   if (scroll) box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden && !cockpit) { const c = thumbs.get(p.id)!; view.snap(state.specs[p.id] ?? stock(p.id), c); c.dataset.ok = '1'; } setTimeout(next, 60); };
@@ -252,11 +261,24 @@ function pick(id: string) { state.id = id; view.want.probe = false; openRisk = '
 let undo: { id: string; specs: Record<string, Spec>; mine: Own[] } | null = null; const mark = () => { undo = { id: state.id, specs: { ...state.specs }, mine: state.mine.map((m) => ({ ...m })) }; };
 /** Before any change: a stock plane stays as it is, and yours carries on as a copy. Says so the first time. */
 function claim(): string[] { if (own() || state.specs[state.id]) return []; const was = preset().name, m = adopt(state.id, spec()); state.id = m.id; return [`This is now ${m.name}, under My planes. The stock ${was} hasn't changed.`]; }
-function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; }
+function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; $('pay').hidden = true; }
+const normaliseAny = (s: Spec): any => (s.kind === 'modular' ? normalise(s) : s);
+/** What the big button does: fly, or in a career first buy the plane or the parts this build uses. */
+function fare(): { text: string; cost: number; go: () => boolean } {
+  const base = own()?.base ?? state.id; if (!owns(base)) { const c = price(base); return { text: `Buy ${fmt(c)}`, cost: c, go: () => buyPlane(base) }; }
+  const parts = bill(spec(), FLEET.find((q) => q.id === base)!.spec); if (parts.length) { const c = total(parts); return { text: `Unlock ${fmt(c)}`, cost: c, go: () => buy(parts) }; } return { text: 'Fly it', cost: 0, go: () => true };
+}
+/** In a career: what this change would cost, and a button to pay for it. True when it can't go on yet. */
+let due: { patch: Record<string, unknown>; parts: ReturnType<typeof bill> } | null = null;
+function charge(patch: Record<string, unknown>): boolean {
+  const s = spec(), base = FLEET.find((q) => q.id === (own()?.base ?? state.id))!.spec; due = null; if (!mineToFly(state.id)) { note([`Buy the ${entry(own()?.base ?? state.id).name} first.`]); return true; }
+  const next = s.kind === 'modular' ? change(s, patch as Partial<Modular>).spec : ({ ...s, ...patch } as Spec), have = new Set(bill(s, base).map((q) => q.id)), parts = bill(next, base).filter((q) => !have.has(q.id)); if (!parts.length) return false; const c = total(parts), names = parts.map((q) => (/^(Mk|AI) /.test(q.name) ? q.name : q.name.toLowerCase())), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]; due = { patch, parts };
+  note([`${list[0].toUpperCase()}${list.slice(1)}: ${fmt(c)} credits.${career.credits < c ? ` You have ${fmt(career.credits)}.` : ''}`]); $('pay').hidden = career.credits < c; $('undo').hidden = true; return true;
+}
 /** Applies one or more choices, letting the rules fit or remove whatever depends on them. */
 function apply(patch: Record<string, unknown>) {
   const s = spec();
-  if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } mark(); const own1 = claim();
+  if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } if (career.on && charge(patch)) return; mark(); const own1 = claim();
   if (s.kind === 'modular') { const r = change(s, patch as Partial<Modular>); state.specs[state.id] = r.spec; load(false); note([...own1, ...r.notes]); }
   else if (s.kind === 'bomber') { const b = { ...s, ...patch } as Bomber, said: string[] = []; if (patch.load === 'guided' && !s.pod) { b.pod = true; said.push('Also fitted an aim pod, which laser bombs need.'); } if (patch.pod === false && s.load === 'guided') { b.load = 'iron'; said.push('Laser bombs need the aim pod, so iron bombs went on instead.'); } state.specs[state.id] = b; load(false); note([...own1, ...said]); }
   else { state.specs[state.id] = { ...s, ...patch } as Spec; load(false); note(own1); }
@@ -280,13 +302,16 @@ function shuffle(a: Spec): Spec {
   return out;
 }
 
-let cockpit: Cockpit | null = null;
-async function fly(mobile: boolean) {
+let cockpit: Cockpit | null = null; let room!: Room;
+/** Everything that could fly a mission: your own builds, then the stock planes. A build with parts you haven't unlocked stays home. */
+const rides = () => [...state.mine.map((m) => entry(m.id)), ...FLEET].map((p) => { const s = state.specs[p.id] ?? stock(p.id), base = FLEET.find((q) => q.id === (own(p.id)?.base ?? p.id))!.spec; return { id: p.id, name: p.name, spec: s, owned: mineToFly(p.id) && !bill(s, base).length }; });
+const craftNow = () => { const s = spec(); return s.kind === 'modular' ? craftFrom(report!, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : s.kind === 'patrol' ? craftFromPatrol(s) : craftFromDelivery(s); };
+async function fly(mobile: boolean, job?: Job, from?: Site) {
   if (cockpit) return; const w = $('wait'); w.hidden = false; w.style.transition = 'none'; w.style.opacity = '1'; w.style.pointerEvents = 'auto'; await wait(30, `Rolling out ${preset().name}`);
   const done = () => { w.style.transition = ''; w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450); };
   $('app').classList.add('flying'); $('app').classList.remove('picking'); $('fly').hidden = false; await wait(45);
   try {
-    cockpit = new Cockpit(view, spec(), preset().name, mobile, () => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); $('bFly').focus(); });
+    cockpit = new Cockpit(view, spec(), preset().name, mobile, (to) => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); if (to) room.open(); else { $('bFly').focus(); panel(); } }, job, from);
     await wait(70); await cockpit.ready(); await wait(100); done();
   } catch (e) { console.error(e); cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); done(); note(['The flight test could not start on this device.']); }
 }
@@ -336,17 +361,20 @@ async function boot() {
   $('plate').onclick = () => { if (small()) drawer(!$('app').classList.contains('picking')); };
   $('planes').onclick = (e) => { const gone = (e.target as HTMLElement).closest<HTMLElement>('[data-scrap]')?.dataset.scrap; if (gone) { scrap(gone); return; } const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) { undo = null; pick(id); drawer(false); } };
   $('bView').onclick = () => { const on = !$('stage').classList.contains('tools'); if (on) { note([]); openRisk = ''; risksOpen = false; risks(); } tools(on); };
-  $('bFly').onclick = () => fly(mobile);
+  $('bFly').onclick = () => { const f = fare(); if (!f.cost) { fly(mobile); return; } const name = preset().name; if (f.go()) { panel(); fleet(false); undo = null; note([f.text.startsWith('Buy') ? `${name} is yours.` : 'Unlocked. They fit every plane you own.']); } else note([`That costs ${fmt(f.cost)} credits and you have ${fmt(career.credits)}. Missions pay credits.`]); };
+  room = new Room({ rides, now: () => state.id, pick: (id) => { if (id !== state.id) pick(id); else panel(); }, craft: craftNow, fly: (j, b) => fly(mobile, j, b), changed: () => { thumbs.forEach((c) => delete c.dataset.ok); undo = null; load(false); if (!(window as any).__still) fleet(false); } });
+  $('bWar').onclick = () => { tools(false); room.open(); };
+  $('pay').onclick = () => { if (!due || !buy(due.parts)) return; const p = due.patch; due = null; apply(p); };
   $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
   const tog = (id: string, k: 'engine' | 'gearUp' | 'doors' | 'fold' | 'hover') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
   const showMax = () => $('bMax').setAttribute('aria-pressed', String(maxed)); showMax();
-  $('bMax').onclick = () => { mark(); const m = own(); maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } if (m && maxed) state.specs[m.id] = top(spec()); showMax(); thumbs.forEach((c) => delete c.dataset.ok); load(false); if (!m) undo = null; note([m ? (maxed ? `${m.name} and the stock planes are fully upgraded.` : `The stock planes are back to how they start out. ${m.name} keeps its upgrades.`) : maxed ? 'The stock planes are fully upgraded.' : 'The stock planes are back to how they start out.']); fleet(); save(); };
+  $('bMax').onclick = () => { mark(); const m = own(); maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } if (m && maxed) state.specs[m.id] = top(spec()); showMax(); thumbs.forEach((c) => delete c.dataset.ok); if (career.on) career.on = false; load(false); if (!m) undo = null; note([m ? (maxed ? `${m.name} and the stock planes are fully upgraded.` : `The stock planes are back to how they start out. ${m.name} keeps its upgrades.`) : maxed ? 'The stock planes are fully upgraded.' : 'The stock planes are back to how they start out.']); fleet(); save(); };
   tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors'); tog('bFold', 'fold'); tog('bHover', 'hover');
   $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
   $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const m = own(); if (!m) { undo = null; note([`${preset().name} is a stock plane, so there is nothing to reset.`]); return; } mark(); state.specs[m.id] = stock(m.id); load(true); note([`${m.name} is back to a stock ${entry(m.base).name}.`]); save(); stale(); });
-  $('bShuffle').onclick = () => { mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
+  $('bShuffle').onclick = () => { if (career.on) { note(['Random builds are off in a career. Switch to everything unlocked under Missions, Record.']); return; } mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
 (window as any).__land = { ground, height };
 boot();
 export type { Delivery };

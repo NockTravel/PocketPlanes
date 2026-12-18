@@ -204,9 +204,37 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 
 `hunt()`, `shootAt()` and `guard()` in `flight.ts` do this.
 
+### Missions and the war (`missions.ts`, `front.ts`, `room.ts`)
+
+**Missions** in the hangar opens the briefing room: the war map, what to fly next, the tech tree and your record. Thirteen jobs, each with up to three bars for how well it was flown.
+
+| Mission | Needs | Winning it |
+| --- | --- | --- |
+| Hold the line (patrol) | Guns or air-to-air | Fewer enemy fighters for a while |
+| Take pictures | A camera plane or pod | Sites go on the map |
+| Under the wire | Bombs or rockets | Destroys a depot or bunker. Past the forward base stay below 500 ft: a few seconds above it raises the alarm and everything comes up |
+| Kick the door in | Bombs, rockets, anti-radar | Two missile sites gone |
+| Cut off (airdrop) | Any cargo plane | Pay |
+| Stock the forward base | Cargo plane that lands on dirt | Fighters can rearm there |
+| Something under the water | Sub hunter | Our carrier moves up and becomes a base |
+| Guard the ship | Guns or air-to-air | Fewer fighters |
+| Bring them home (escort) | Guns or air-to-air | Two friendly bombers destroy their target |
+| Flatten the yard | Bombs | Fewer fighters. Big bomber: one pass, but slow and easy to see. Small plane: quick, but several passes |
+| A long way out | Anti-ship weapons | Their carrier gone, half their fighters with it. Half fuel and no tanker, so start from the ship |
+| A strip by the river (optional) | Any cargo plane | A second strip and mat further north |
+| Clear the channel (optional) | Anything that shoots | A second station for the carrier, far north |
+
+The war is kept in `front.ts` (`localStorage`, `pocket-planes-war`). Destroyed sites stay destroyed, also in free flight, until they are rebuilt (one every four missions) or the front moves. Two short-range missile sites and a depot are the **front line**: with all three gone the forward base opens. When every land site is gone the front moves, everything is dealt out again and it gets harder. Deliveries cross ground that missile sites and fighters cover, so the briefing counts them and it pays to clear them first. Friendly bombers get shot at by missile sites too.
+
+A `Sortie` is one mission being flown. It spawns planes and buildings, writes the corner line and the markers, and decides when it's won. Enemies with `plan` fly themselves, `post` is where a fighter circles, `prey` is one of ours it goes for. Named aces (black, yellow tips) turn up after a few kills.
+
+### Career (`career.ts`)
+
+Off by default, so everything is unlocked for testing. Turn it on under Missions, Record. You start with the Larrikin and 300 credits. Missions pay, and credits buy planes and parts. Missions stay out of reach until you own something that can fly them. The tech tree has five branches, each part comes after the ones it builds on, and a part bought once fits any plane. Stock planes keep the parts they come with. `bill()` works out what a build still needs.
+
 ### Over the river (`war.ts`)
 
-Past the practice range are four missile sites, a bunker and two depots, with a carrier and two ships about 25 km from ours. They are hidden until somebody finds them, and what you find is kept on the **Map** (pause card) for later flights. "Hide everything again" deals a new layout.
+Past the practice range are four missile sites, a bunker and two depots, with a carrier and two ships about 25 km from ours. They are hidden until somebody finds them, and what you find is kept on the **Map** (pause card) for later flights. "Start the war again" deals a new layout.
 
 - **Find them** with a camera plane's Photo button, by flying close, with a radar plane, or by hearing their radars with anti-radar missiles aboard. Or go in blind: a site shows up when it fires at you.
 - **Missile sites and ships** need about three seconds of clear radar view before they fire. Hills, river valleys, low flying and stealth all break that view, and a missile that loses its radar misses.

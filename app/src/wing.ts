@@ -32,7 +32,7 @@ function ghostGeo(): THREE.BufferGeometry {
   return merge(S);
 }
 /** Your own plane, wheels up, boiled down to a few meshes. */
-function copyOf(ac: Aircraft, kit: Kit): THREE.Group {
+export function copyOf(ac: Aircraft, kit: Kit): THREE.Group {
   rig(ac, kit, { explode: 0, gear: 1, doors: 0, power: 0.9, sweep: 0.3, droop: 0, hot: 0, burn: 0, roll: 0, pitch: 0, yaw: 0, flap: 0, jet: 0, fold: 0, hook: 0, probe: 0 }, 0, 0); ac.group.updateMatrixWorld(true);
   const by = new Map<string, { m: THREE.Material; g: Geo[] }>(), out = new THREE.Group();
   ac.group.traverseVisible((o: any) => { const b = o.userData.bucket; if (!o.isMesh || b === 'flame') return; const g = o.geometry.clone().applyMatrix4(o.matrixWorld); (by.get(b) ?? by.set(b, { m: o.material, g: [] }).get(b)!).g.push(g); });

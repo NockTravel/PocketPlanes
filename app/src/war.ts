@@ -3,22 +3,21 @@
 import * as THREE from 'three';
 import { V, bar, box, merge, revolve, tube, type Geo } from './geo';
 import { solid, type PalKey } from './materials';
-import { FARP, RUN, SHIP, STRIPS, crossing, height, river, valley } from './land';
+import { height } from './land';
+import { chart, front, keep, layout, restart } from './front';
 import { normalisePatrol, patrolStats } from './patrol';
 import type { Flight, Target } from './flight';
 import { far } from './units';
 
-const KEY = 'pocket-planes-war', clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 /** A radar with missiles: how far they reach, m, how sure it is of you, and seconds to the next shot */
 export interface Sam { range: number; track: number; cool: number }
 interface Buoy { o: THREE.Object3D; ring: THREE.Mesh; vy: number; wet: boolean; hear: number; next: number }
 interface Fish { o: THREE.Object3D; pos: THREE.Vector3; h: number; t: number; /** what it is after */ goal?: Target }
-const load = (): { seed: number; found: string[] } => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? ''); if (s && Number.isFinite(s.seed) && Array.isArray(s.found)) return s; } catch { /* first time, or no storage */ } return { seed: 1, found: [] }; };
-
 export class War {
-  sites: Target[] = []; sub!: Target; buoys: Buoy[] = []; /** buoys left */ stock = 0; /** white of the shutter, 1 to 0 */ flash = 0; /** surest radar on you, 0 to 1 */ eyed = 0; private fish: Fish[] = []; private mem = load(); private tick = 0; private toldT = 0; /** one launch at a time, whoever fires */ private calmT = 0; private shutter = 0; private heard = 0; private geo: THREE.BufferGeometry | null = null;
+  sites: Target[] = []; sub!: Target; buoys: Buoy[] = []; /** buoys left */ stock = 0; /** white of the shutter, 1 to 0 */ flash = 0; /** surest radar on you, 0 to 1 */ eyed = 0; private fish: Fish[] = []; private tick = 0; private toldT = 0; /** one launch at a time, whoever fires */ private calmT = 0; private shutter = 0; private heard = 0; private geo: THREE.BufferGeometry | null = null;
   constructor(private f: Flight) {}
-  private save() { try { localStorage.setItem(KEY, JSON.stringify(this.mem)); } catch { /* fine without it */ } }
+  /** the alarm is up: every missile site is wide awake */ alert = false;
   get total() { return this.sites.length; } get found() { return this.sites.filter((t) => t.found).length; }
   private get role() { const s = this.f.spec; return s.kind === 'patrol' ? s.role : ''; }
   /** Camera reach or how far a buoy hears, m. */ private get see() { const s = this.f.spec; return s.kind === 'patrol' ? patrolStats(s).see * 1000 : 5200; }
@@ -31,30 +30,25 @@ export class War {
     const hull = (L: number, w: number): [PalKey, Geo][] => [['grey', box(w, 5, L, V(0, 2, 0))], ['grey', bar(V(0, 2, L / 2), V(0, 3.2, L / 2 + 13), w * 0.49, 4, 0.4)], ['red', box(w + 0.1, 1, L + 0.1, V(0, 0, 0))]];
     const ship: [PalKey, Geo][] = [...hull(62, 11), ['lgrey', box(8, 7, 16, V(0, 8, -6))], ['lgrey', box(5, 5, 8, V(0, 14, -5))], ['dark', bar(V(0, 15, -6), V(0, 27, -6), 0.35, 6)], ['white', box(6, 2.5, 8, V(0, 5.6, 18), [-0.2, 0, 0])]];
     const carrier: [PalKey, Geo][] = [['grey', box(30, 12, 220, V(0, 6, 0))], ['grey', bar(V(0, 7, 110), V(0, 9, 140), 13, 4, 3)], ['red', box(30.2, 1.4, 220.2, V(0, 0.4, 0))], ['dark', box(58, 1.6, 250, V(0, 13, 4))], ['yellow', box(0.8, 0.2, 200, V(-8, 13.9, -6), [0, 0.12, 0])], ['lgrey', box(9, 14, 30, V(22, 20, 10))], ['lgrey', box(7, 6, 14, V(22, 30, 12))], ['dark', bar(V(22, 32, 8), V(22, 48, 8), 0.5, 6)]]; for (let i = 0; i < 5; i++) carrier.push(['orange', box(8, 1, 2, V(14, 15, -80 + i * 17))], ['orange', box(1.4, 1.4, 9, V(14, 15, -80 + i * 17))]);
-    const site = (id: string, t: Target, sam?: number) => { t.site = id; t.found = this.mem.found.includes(id); if (sam) { t.sam = { range: sam, track: 0, cool: 4 }; t.emit = true; } this.sites.push(t); };
+    const site = (id: string, t: Target, sam?: number) => { t.site = id; t.found = front.found.includes(id); if (sam) { t.sam = { range: sam, track: 0, cool: 4 }; t.emit = true; } this.sites.push(t); };
     for (let i = 0; i < 4; i++) site('sam' + i, add(launcher(i < 2 ? 2 : 4), V(), 9, 10, 'Missile site'), i < 2 ? 7600 : 4800);
     site('bunker', add(bunker, V(), 11, 34, 'Bunker')); site('depot0', add(depot, V(), 12, 14, 'Depot')); site('depot1', add(depot, V(), 12, 14, 'Depot'));
     site('carrier', add(carrier, V(), 62, 150, 'Carrier'), 4400); site('ship0', add(ship, V(), 30, 40, 'Ship'), 5600); site('ship1', add(ship, V(), 30, 40, 'Ship'), 5600);
     for (const t of this.sites) if (['carrier', 'ship0', 'ship1'].includes(t.site!)) t.sea = true;
     this.sub = add([['dark', box(0.1, 0.1, 0.1)]], V(), 12, 40, 'Submarine'); this.sub.deep = true; this.layout();
   }
-  /** Same seed, same places. */
-  private layout() {
-    let k = this.mem.seed * 7919 + 17; const rnd = () => { k = (k * 48271) % 2147483647; return k / 2147483647; }; for (let i = 0; i < 5; i++) rnd(); const used: THREE.Vector3[] = [], land = this.sites.filter((t) => !['carrier', 'ship0', 'ship1'].includes(t.site!));
-    for (const t of land) { // the flattest, highest spot of a few that isn't in a river or on top of another site
-      let best: THREE.Vector3 | null = null, top = -1e9; for (let n = 0, ok = 0; n < 90 && ok < 5; n++) { const x = -1300 + rnd() * 8800, z = (t.sam && t.sam.range > 6000 ? 12300 : 9600) + rnd() * 5600, y = height(x, z), tilt = Math.max(...[[40, 0], [-40, 0], [0, 40], [0, -40]].map(([a, b]) => Math.abs(height(x + a, z + b) - y))); if (y < 12 || y > 460 || tilt > 9 || valley(x, z) < 420 || used.some((u) => Math.hypot(u.x - x, u.z - z) < 1500)) continue; ok++; const w = (t.sam ? y : -y) - tilt * 10; if (w > top) { top = w; best = V(x, y, z); } }
-      best ??= V(1200 + used.length * 900, 0, 12000); best.y = Math.max(0, height(best.x, best.z)); t.pos.copy(best); t.o.rotation.y = Math.PI + (rnd() - 0.5) * 0.8; used.push(best);
-    }
-    const fx = -8800 - rnd() * 1800, fz = 22500 + rnd() * 2500; this.home.set(fx, 0, fz); this.lair.set(SHIP.x + 900 + rnd() * 1600, 0, 4200 + rnd() * 2600); this.lairA = rnd() * 6; this.sail(0);
-  }
+  /** Puts everything where this war has it. */
+  private layout() { const L = layout(); for (const t of this.sites) { const p = L.at[t.site!]; if (p) { t.pos.copy(p); t.o.rotation.y = L.turn[t.site!]; } } this.home.copy(L.fleet); this.lair.copy(L.lair); this.lairA = L.lairA; this.sail(0); }
   /** where the fleet patrols */ home = V(); private lair = V(); private lairA = 0; private hide = 0;
-  /** A different set of places to find. */
-  redo() { this.mem = { seed: (this.mem.seed % 9973) + 1 + Math.floor(Math.random() * 40), found: [] }; this.save(); for (const t of this.sites) { t.found = false; t.dead = 0; t.hp = t.max; t.o.visible = true; if (t.sam) t.sam.track = 0; } this.layout(); }
+  /** A fresh war with everything somewhere else. */
+  redo() { restart(); this.layout(); this.reset(); }
   /** On the map from now on. */
-  private spotted(t: Target) { if (t.found) return; t.found = true; if (t.site && !this.mem.found.includes(t.site)) { this.mem.found.push(t.site); this.save(); } }
+  reveal(t: Target) { if (t.found) return; t.found = true; if (t.site && !front.found.includes(t.site)) { front.found.push(t.site); keep(); } }
+  /** Gone for good, or until they rebuild it. */ lost(t: Target) { if (t.deep) return; t.found = true; if (!front.gone.includes(t.site!)) front.gone.push(t.site!); if (!front.found.includes(t.site!)) front.found.push(t.site!); keep(); }
+  /** a torpedo is still running */ get fishing() { return this.fish.length > 0; }
   private bearing(t: Target) { const s = this.f.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock`; }
 
-  reset() { for (const b of this.buoys) { this.f.scene.remove(b.o, b.ring); b.ring.geometry.dispose(); } for (const q of this.fish) this.f.scene.remove(q.o); this.buoys = []; this.fish = []; this.eyed = 0; this.toldT = 0; this.sub.found = false; this.hide = 0; for (const t of this.sites) if (t.sam) { t.sam.track = 0; t.sam.cool = 4; } const s = this.f.spec; this.stock = s.kind === 'patrol' && s.role === 'sub' ? 6 + normalisePatrol(s).kit * 4 : 0; }
+  reset() { this.alert = false; for (const t of this.sites) { const off = front.gone.includes(t.site!); t.dead = off ? 1e9 : 0; t.hp = t.max; t.o.visible = !off; t.found = front.found.includes(t.site!); } for (const b of this.buoys) { this.f.scene.remove(b.o, b.ring); b.ring.geometry.dispose(); } for (const q of this.fish) this.f.scene.remove(q.o); this.buoys = []; this.fish = []; this.eyed = 0; this.toldT = 0; this.sub.found = false; this.hide = 0; for (const t of this.sites) if (t.sam) { t.sam.track = 0; t.sam.cool = 4; } const s = this.f.spec; this.stock = s.kind === 'patrol' && s.role === 'sub' ? 6 + normalisePatrol(s).kit * 4 : 0; }
   private sail(dt: number) {
     const t = this.f.time * 0.0035, a = this.home, put = (id: string, dx: number, dz: number) => { const s = this.sites.find((q) => q.site === id)!; s.pos.set(a.x + Math.sin(t) * 1400 + dx, Math.sin(this.f.time * 0.5 + s.seed) * 0.4 - 0.4, a.z + Math.cos(t) * 1400 + dz); s.vel.set(Math.cos(t), 0, -Math.sin(t)).multiplyScalar(4.9); s.o.rotation.y = Math.atan2(s.vel.x, s.vel.z); }; put('carrier', 0, 0); put('ship0', 620, 380); put('ship1', -640, -420);
     const b = this.sub; this.lairA += dt * (this.fish.length ? 0.009 : 0.0045); const w = this.lairA, R = 1150; b.pos.set(this.lair.x + Math.cos(w) * R, -16, this.lair.z + Math.sin(w) * R * 1.3); b.vel.set(-Math.sin(w), 0, Math.cos(w)).multiplyScalar(6);
@@ -68,10 +62,10 @@ export class War {
     const A = f.aware, arm = f.types.some((q) => q.key === 'arm'), ears = arm || A.crew !== 'solo', safe = f.safe, radar = this.role === 'radar' ? this.see * 0.75 : A.radar >= 2 ? A.range * 0.13 : 0;
     for (const t of this.sites) {
       if (t.dead > 0) { if (t.sam) t.sam.track = 0; continue; } const d = t.pos.distanceTo(s.pos), open = d < 20000 && f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos);
-      if (!t.found && open && (d < 1800 || d < radar || (arm && t.emit && d < 15000) || (t.name !== 'Missile site' && !t.name.includes('unker') && !t.name.includes('epot') && A.radar && d < A.range * 0.8))) { this.spotted(t); if (f.note.t <= 0.8) f.say(`${d < 1800 ? 'Eyes on' : arm && t.emit ? 'Heard a radar' : 'Radar found'}: ${t.name.toLowerCase()}, ${this.bearing(t)}, ${far(d)}`, 3.5); }
-      if (!t.sam) continue; const m = t.sam, reach = m.range * clamp(f.notice / (f.gap > 0 ? 8000 : 12000), 0.14, 1.12), on = open && !safe && d < reach; m.cool -= step; m.track = clamp(m.track + (on ? step / 3.2 : -step / 1.6)); sure = Math.max(sure, m.track);
+      if (!t.found && open && (d < 1800 || d < radar || (arm && t.emit && d < 15000) || (t.name !== 'Missile site' && !t.name.includes('unker') && !t.name.includes('epot') && A.radar && d < A.range * 0.8))) { this.reveal(t); if (f.note.t <= 0.8) f.say(`${d < 1800 ? 'Eyes on' : arm && t.emit ? 'Heard a radar' : 'Radar found'}: ${t.name.toLowerCase()}, ${this.bearing(t)}, ${far(d)}`, 3.5); }
+      if (!t.sam) continue; const m = t.sam, reach = m.range * clamp(f.notice / (f.gap > 0 ? 8000 : 12000), 0.14, 1.12) * (this.alert ? 1.35 : 1), on = open && !safe && d < reach; m.cool -= step; m.track = clamp(m.track + (on ? step / 3.2 : -step / 1.6)); sure = Math.max(sure, m.track);
       if (m.track > 0.12 && on && this.toldT <= 0 && !f.incoming) { this.toldT = 11; f.say(ears ? `Radar on us from ${this.bearing(t)}. Get low or get behind a hill` : 'Something has you on radar. Get low', 3.5); }
-      if (m.track >= 1 && m.cool <= 0 && this.calmT <= 0 && f.shots.filter((q) => q.site && q.target).length < 2) { m.cool = 17; this.calmT = 6; this.spotted(t); f.sam(t); }
+      if (m.track >= 1 && m.cool <= 0 && this.calmT <= 0 && f.shots.filter((q) => q.site && q.target).length < 2) { m.cool = 17; this.calmT = 6; this.reveal(t); f.sam(t); }
       if (!on) for (const q of f.shots) if (q.site === t && q.target && m.track < 0.5) { q.target = null; q.life = Math.min(q.life, q.t + 3); f.say('It lost you', 2); }
     }
     // ships shoot back at what skims in: send more than one
@@ -82,8 +76,8 @@ export class War {
 
   // ---------------------------------------------------------------- camera
   photo() {
-    const f = this.f, s = f.sim; if (this.shutter > 0) return; if (f.spec.kind === 'modular' && s.agl() > 1500) { f.say('Too high for this camera. Get below 5,000 ft', 2.5); return; } this.shutter = 1.2; this.flash = 1; const fresh: string[] = []; let old = 0; const ahead = s.vel.clone().setY(0).normalize();
-    for (const t of this.sites) { const g = t.pos.clone().sub(s.pos), d = g.length(); if (t.dead > 0 || d > this.see || (d > 2500 && g.setY(0).normalize().dot(ahead) < 0.1) || !f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos)) continue; if (t.found) old++; else { this.spotted(t); fresh.push(t.name.toLowerCase()); } }
+    const f = this.f, s = f.sim; if (this.shutter > 0) return; if (f.spec.kind === 'modular' && s.agl() > 1500) { f.say('Too high for this camera. Get below 5,000 ft', 2.5); return; } this.shutter = 1.2; this.flash = 1; const fresh: string[] = [], ids: string[] = []; let old = 0; const ahead = s.vel.clone().setY(0).normalize();
+    for (const t of this.sites) { const g = t.pos.clone().sub(s.pos), d = g.length(); if (t.dead > 0 || d > this.see || (d > 2500 && g.setY(0).normalize().dot(ahead) < 0.1) || !f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos)) continue; ids.push(t.site!); if (t.found) old++; else { this.reveal(t); fresh.push(t.name.toLowerCase()); } } f.sortie?.photo(ids);
     const n = [...new Set(fresh)].map((q) => { const c = fresh.filter((x) => x === q).length; return c > 1 ? `${c} ${q}s` : q; }).join(', '); f.say(fresh.length ? `Photo: ${n}. ${this.found} of ${this.total} on the map` : old ? 'Photo: nothing new in this one' : 'Photo: nothing there', 3.5);
   }
 
@@ -116,15 +110,7 @@ export class War {
   }
 
   // ---------------------------------------------------------------- map
-  /** Everything found so far, north to the right. */
-  draw(cv: HTMLCanvasElement) {
-    const D = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth || 340, Z0 = -6200, Z1 = 28600, X0 = -11800, X1 = 8600, k = w / (Z1 - Z0), h = Math.round((X1 - X0) * k), c = cv.getContext('2d')!; cv.width = w * D; cv.height = h * D; cv.style.height = h + 'px'; c.setTransform(D, 0, 0, D, 0, 0);
-    const N = 3, px = (z: number) => (z - Z0) * k, py = (x: number) => (X1 - x) * k; for (let i = 0; i < w; i += N) for (let j = 0; j < h; j += N) { const z = Z0 + (i + N / 2) / k, x = X1 - (j + N / 2) / k, y = height(x, z), sh = clamp(0.5 + (height(x + 130, z - 130) - y) / 160); c.fillStyle = y < 0 ? '#2f7f8f' : `rgb(${Math.round(70 + y * 0.16 + sh * 60)},${Math.round(98 + y * 0.1 + sh * 56)},${Math.round(60 + y * 0.12 + sh * 30)})`; c.fillRect(i, j, N + 0.8, N + 0.8); }
-    const line = (P: [number, number][], col: string, lw: number) => { c.beginPath(); P.forEach(([x, z], i) => (i ? c.lineTo(px(z), py(x)) : c.moveTo(px(z), py(x)))); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); }, rg = (a: number, b: number, s: number) => Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => a + i * s); line(rg(Z0, Z1, 400).map((z) => [river(z), z]), '#59b5c4', 1.6); line(rg(-2300, X1, 400).map((x) => [x, crossing(x)]), '#59b5c4', 1.6); line([[0, RUN - 900], [0, RUN + 900]], '#f5f1e4', 3); line([[FARP.x, STRIPS.dirt.z0], [FARP.x, STRIPS.dirt.z1]], '#d9b98a', 2.4);
-    const boxes: [number, number, number][] = [], T = (t: string, x: number, y: number, col = '#f5f1e4', al: CanvasTextAlign = 'center') => { c.font = '600 13px "Saira Variable",Saira,Arial,sans-serif'; c.textAlign = al; const half = c.measureText(t).width / 2, mid = clamp(al === 'left' ? x + half : x, half + 4, w - half - 4); if (boxes.some(([a, b, q]) => Math.abs(a - mid) < q + half + 3 && Math.abs(b - y) < 14)) return; boxes.push([mid, y, half]); x = al === 'left' ? mid - half : mid; c.lineWidth = 3; c.strokeStyle = 'rgba(8,30,30,.75)'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); }, dot = (p: THREE.Vector3, col: string, r = 3.5) => { c.beginPath(); c.arc(px(p.z), py(p.x), r, 0, 7); c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(8,30,30,.8)'; c.lineWidth = 1.5; c.stroke(); };
-    for (const t of this.sites) if (t.found && t.sam) { c.beginPath(); c.arc(px(t.pos.z), py(t.pos.x), t.sam.range * k, 0, 7); c.fillStyle = 'rgba(255,75,51,.13)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.75)'; c.lineWidth = 1; c.stroke(); }
-    dot(V(SHIP.x, 0, SHIP.z), '#8fd8ff', 4); T('Our ship', px(SHIP.z) + 8, py(SHIP.x) + 4, '#f5f1e4', 'left'); T('Runway', px(RUN), py(0) - 8); T('Forward base', px(FARP.z), py(FARP.x) - 8); let boat = false; for (const t of this.sites) if (t.found) { const sea = ['carrier', 'ship0', 'ship1'].includes(t.site!); dot(t.pos, t.dead > 0 ? '#8b9196' : t.sam ? '#ff4b33' : '#ffd257', t.site === 'carrier' ? 5 : 3.5); if (sea) { if (!boat) T('Their fleet', px(t.pos.z), py(t.pos.x) + 18); boat = true; } else T(t.name === 'Missile site' ? 'Missiles' : t.name, px(t.pos.z), py(t.pos.x) - 8); }
-    const s = this.f.sim, a = s.heading; c.save(); c.translate(px(s.pos.z), py(s.pos.x)); c.rotate(-a); c.beginPath(); c.moveTo(9, 0); c.lineTo(-6, 6); c.lineTo(-3, 0); c.lineTo(-6, -6); c.closePath(); c.fillStyle = '#ff7d33'; c.fill(); c.strokeStyle = '#0c302f'; c.lineWidth = 1.5; c.stroke(); c.restore();
-  }
+  /** Everything found so far, with you on it. */
+  draw(cv: HTMLCanvasElement) { const s = this.f.sim; chart(cv, { pos: s.pos, heading: s.heading }, this.f.sortie?.m.pins() ?? [], (id) => { const t = this.sites.find((q) => q.site === id); return t?.sea ? t.pos : null; }); }
   dispose() { this.reset(); this.geo?.dispose(); }
 }

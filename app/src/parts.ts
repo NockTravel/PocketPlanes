@@ -322,9 +322,9 @@ const cross = (z: number, r0: number, span: number, c0: number, c1: number, swee
 const ogive = (z0: number, r: number, l: number, n = 8, blunt = 0.12): [number, number][] => range(0, 1, n).map((t) => [z0 - t * l, r * (blunt * Math.sqrt(t) + (1 - blunt) * (1 - (1 - t) ** 2))]);
 const hang = (p: Pre, r: number) => new Pre().place(p, M(V(0, -r, 0)));
 
-export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'ship' | 'torp' | 'campod' | 'camera' | 'buoy';
-export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, ship: 540, torp: 230, campod: 210, camera: 0, buoy: 0 };
-export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, ship: 2, torp: 1.4, campod: 1.1, camera: 0, buoy: 0 };
+export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'ship' | 'torp' | 'campod' | 'camera' | 'buoy' | 'crate';
+export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, ship: 540, torp: 230, campod: 210, camera: 0, buoy: 0, crate: 0 };
+export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, ship: 2, torp: 1.4, campod: 1.1, camera: 0, buoy: 0, crate: 0 };
 
 const cache = new Map<string, Pre>();
 export function store(k: StoreKey): Pre {

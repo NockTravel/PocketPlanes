@@ -39,7 +39,7 @@ function plan(ac: Aircraft, tint: [number, number, number]): Plan {
   const make = (r: number, g: number, b: number) => { const cv = document.createElement('canvas'); cv.width = cv.height = PN; const c = cv.getContext('2d')!, im = c.createImageData(PN, PN); for (let y = 1; y < PN - 1; y++) for (let x = 1; x < PN - 1; x++) { const i = y * PN + x; if (!on[i]) continue; const edge = !on[i - 1] || !on[i + 1] || !on[i - PN] || !on[i + PN]; im.data.set([r, g, b, edge ? 235 : 70], i * 4); } c.putImageData(im, 0, 0); return cv; };
   return { cv: make(...tint), red: make(255, 80, 60), k, zm };
 }
-/** Short names for a small screen. */ const CODE: Partial<Record<StoreKey, string>> = { heat: 'HEAT', radar: 'RADAR', long: 'LONG', iron: 'BOMB', guided: 'LASER', glide: 'GLIDE', arm: 'ANTI-RAD', ship: 'ANTI-SHIP', torp: 'TORP', rockets: 'ROCKET', tank: 'TANK', campod: 'CAMERA', camera: 'CAMERA', buoy: 'BUOY' };
+/** Short names for a small screen. */ const CODE: Partial<Record<StoreKey, string>> = { heat: 'HEAT', radar: 'RADAR', long: 'LONG', iron: 'BOMB', guided: 'LASER', glide: 'GLIDE', arm: 'ANTI-RAD', ship: 'ANTI-SHIP', torp: 'TORP', rockets: 'ROCKET', tank: 'TANK', campod: 'CAMERA', camera: 'CAMERA', buoy: 'BUOY', crate: 'CRATE' };
 const RANGES = [2, 4, 8, 12].map((v) => v * 1852);
 
 export class Cab {
