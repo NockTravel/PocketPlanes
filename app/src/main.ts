@@ -212,11 +212,14 @@ function risks() {
 }
 
 // ---------------------------------------------------------------- render
+/** which plane and tab the doors were last set for */ let state0 = '';
 function panel() {
   const p = preset(), tabs = tabsOf(p);
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
-  view.want.probe = state.tab === 'special' || state.tab === 'ops'; stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
+  view.want.probe = state.tab === 'special' || state.tab === 'ops';
+  if (state0 !== state.id + state.tab) { state0 = state.id + state.tab; view.want.doors = spec().kind === 'delivery' || state.tab === 'weapons'; $('bDoors').setAttribute('aria-pressed', String(view.want.doors)); } // weapons bays stay shut until you are choosing what goes in them
+  stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
   for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy', 'recon'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy', recon: 'Recon' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
@@ -238,7 +241,7 @@ function fleet(scroll = true) {
 /** Its picture in the fleet is out of date. */
 function stale(id = state.id) { const c = thumbs.get(id); if (c) delete c.dataset.ok; if (!(window as any).__still && $('planes').offsetParent) fleet(false); }
 function load(reframe: boolean) { view.show(spec(), reframe); panel(); }
-function pick(id: string) { state.id = id; view.want.probe = false; openRisk = ''; risksOpen = false; note([]); view.want.doors = true; $('bDoors').setAttribute('aria-pressed', 'true'); load(true); document.querySelectorAll<HTMLElement>('#planes button[data-id]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
+function pick(id: string) { state.id = id; view.want.probe = false; openRisk = ''; risksOpen = false; note([]); state0 = ''; load(true); document.querySelectorAll<HTMLElement>('#planes button[data-id]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
 let undo: { id: string; specs: Record<string, Spec>; mine: Own[] } | null = null; const mark = () => { undo = { id: state.id, specs: { ...state.specs }, mine: state.mine.map((m) => ({ ...m })) }; };
 /** Before any change: a stock plane stays as it is, and yours carries on as a copy. Says so the first time. */
 function claim(): string[] { if (own() || state.specs[state.id]) return []; const was = preset().name, m = adopt(state.id, spec()); state.id = m.id; return [`This is now ${m.name}, under My planes. The stock ${was} hasn't changed.`]; }

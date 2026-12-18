@@ -25,6 +25,8 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
   for (const c of ac.fold) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.fold * 1.95);
   for (const c of ac.hook) c.node.g.quaternion.setFromAxisAngle(c.axis, lerp(0.02, -0.85, s.hook));
   for (const c of ac.probe) if (c.kind === 'door') c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * 2 * smooth(0, 0.35, s.probe)); else if (c.kind === 'away') { const out = smooth(0.2, 1, s.probe); c.node.g.scale.z = lerp(0.12, 1, out); c.node.g.position.y -= (1 - out) * 0.14; c.node.g.visible = s.probe > 0.12; } else c.node.g.scale.z = lerp(0.16, 1, s.probe);
+  if (ac.inside) for (const n of ac.inside) n.g.visible = s.doors > 0.02 || s.explode > 0.02;
+  if (ac.bay.some((c) => c.kind === 'bay')) for (const r of ac.rack) if (!r.out && !r.node.g.userData.gone) r.node.g.visible = s.doors > 0.02 || s.explode > 0.02; // nobody sees them behind closed doors
   for (const c of ac.bay) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'ramp' ? -0.56 * s.doors : c.kind === 'cargo' ? 1.85 * s.doors : c.side * 1.72 * s.doors);
   if (ac.dish) ac.dish.g.rotation.y = t * (s.power > 0.02 ? 1.1 : 0);
   const gt = smooth(0, 1, s.gear);

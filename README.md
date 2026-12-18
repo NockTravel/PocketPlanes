@@ -67,6 +67,8 @@ A preset marked `classic` keeps its own engine stage when Max level is on, so it
 
 Twin fins sit out on tail booms unless the engines are side by side. On warbirds they go on the ends of the tailplane. Swing wings pivot where both leading edges touch the same circle (`hinge()`), so they line up at every angle. A twin fuselage has one bubble, or one on each body with a RIO.
 
+The tail skin wraps the nozzles exactly, and between a side-by-side pair it closes down to an edge. Stealth builds end in teeth round the nozzles. Weapons bay doors stay shut in the hangar except on the Weapons tab, or with View > Doors.
+
 ### Intakes
 
 Only matter with a jet inside the tail.

@@ -21,8 +21,8 @@ export class Viewer {
   ac: Aircraft | null = null; spec: Spec | null = null;
   /** set from the systems report: 0..1 wing droop, 0..1 tail glow at full throttle */
   strain = { droop: 0, hot: 0 };
-  want = { explode: 0, engine: false, gearUp: false, doors: true, xray: false, fold: false, hover: false, probe: false };
-  private now = { explode: 0, power: 0, gear: 0, doors: 1, sweep: 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0, probe: 0 };
+  want = { explode: 0, engine: false, gearUp: false, doors: false, xray: false, fold: false, hover: false, probe: false };
+  private now = { explode: 0, power: 0, gear: 0, doors: 0, sweep: 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0, probe: 0 };
   /** the person has turned the view themselves, so leave it alone */ private moved = false; private wasE = 0; private t = 0; private last = 0; private dirty = 3; private hi = { zone: '' as Zone | '', t: 0 }; private hiMats: [THREE.MeshPhysicalMaterial, THREE.MeshStandardMaterial] | null = null;
   private shot: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; lens: [Lens, Lens]; t: number } | null = null;
   /** field of view, and how far the picture is shifted, px */ private lens: Lens = [28, 0, 0]; private size = [1, 1]; private zone: Zone | 'all' | 'front' = 'all';
@@ -161,7 +161,7 @@ export class Viewer {
     const r = this.renderer, pr = r.getPixelRatio(), el = r.domElement, w = Math.min(out.width, el.width), h = Math.min(out.height, el.height), keep = { ac: this.ac, spec: this.spec, want: { ...this.want }, now: { ...this.now }, smoke: this.smoke, hi: this.hiMats };
     if (keep.ac) keep.ac.group.visible = false;
     const ac = build(spec, this.kit); this.ac = ac; this.spec = spec; this.smoke = null; this.scene.add(ac.group);
-    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: spec.kind === 'modular', fold: false, hover: false }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0, probe: 0 });
+    Object.assign(this.want, { explode: 0, engine: false, gearUp: false, doors: false, fold: false, hover: false }); Object.assign(this.now, { explode: 0, power: 0, gear: 0, doors: 0, sweep: spec.kind === 'modular' ? spec.sweep : 0, droop: 0, hot: 0, fold: 0, jet: 0, hook: 0, probe: 0 });
     const bb = bounds(ac.body); ac.body.userData.cz = (bb.min.z + bb.max.z) / 2;
     this.pose(0);
     const hang = this.world.hangar.visible, sky = this.world.sky.visible, bg = this.scene.background, env = this.scene.environment, fog = this.scene.fog;

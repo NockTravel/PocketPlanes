@@ -26,7 +26,7 @@ export interface Modular {
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
-export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; turrets?: Turret[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[] }
+export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; turrets?: Turret[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[]; /** only seen while the bay doors are open */ inside?: Node[] }
 export type Mate = 'none' | 'wingman' | 'ai' | 'fleet';
 /** A gun turret. It swings from rest to aim anywhere within reach of mid: the cosine has to beat min. r is how far out the muzzles are. */
 export interface Turret { node: Node; at: V3; rest: V3; mid: V3; min: number; r: number }
@@ -110,7 +110,7 @@ function frame(s: Modular): Frame {
   const cw = (twin ? 1.05 * tw : T.C[1]) * fx * area * slim;
   put({ z: T.C[0], w: cw, t: T.C[2], b: T.C[3], f: f * 0.8, n: twin ? 2.9 : T.C[4], tr: twin ? 0.06 : 0 });
   let dw = T.D[1];
-  if (twin) { dw = 1.2 * tw * fx * (0.5 + apart / 2); put({ z: T.D[0], w: dw, t: 0.62 * tw, b: 0.62 * tw, f: f * 0.5, n: 3.1, tr: apart > 1 ? 0.4 : 0.2 }); put({ z: zT, w: 1.03 * tw * apart, t: 0.5 * tw, b: 0.5 * tw, n: 3, tr: apart > 1 ? 0.62 : 0.36 }); }
+  if (twin) { dw = 1.2 * tw * fx * (0.5 + apart / 2); put({ z: T.D[0], w: dw, t: 0.62 * tw, b: 0.62 * tw, f: f * 0.5, n: 3.1, tr: apart > 1 ? 0.4 : 0.2 }); put({ z: zT, w: 1.04 * tw * apart, t: 0.55 * tw, b: 0.55 * tw, n: 3.2, tr: apart > 1 ? 0.62 : 0.36 }); }
   else if (stack) { // one engine above the other: a tall, slab-sided tail
     const h = re * 2.04; dw = Math.max(T.D[1] * 0.92, re * 1.12) * fx;
     put({ z: T.D[0] + 0.6 * k, w: dw * 1.02, t: h * 0.96, b: h * 0.98, y: -0.08, n: 2.7, ts: 0.06 }); put({ z: T.D[0] - 0.7 * k, w: dw, t: h, b: h, y: -0.1, n: 2.7, ts: 0.12 }); put({ z: zT, w: re + 0.03, t: h, b: h, y: -0.1, n: 2.5, ts: 0.26 });
@@ -349,7 +349,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
   const rear = F.ne && push ? mk('Rear engine', 'engine', V(0, 0, -2.6)) : eng;
   if (tailJet && !push) {
-    const pitch2 = s.engine === 'vector';
+    const pitch2 = s.engine === 'vector', pitch2v = pitch2;
     F.ex.forEach(([x, y]) => {
       const at = V(x, y, F.zT), nz = nozzle(jk, s.stage, F.re), h = eng.child('nozzle', at.clone().add(V(0, 0, HINGE)), 'engine');
       h.place(nz.pre, M(at)); eng.place(nz.core, M(at)); addFlame(nz.flame, h, at, M(at));
@@ -359,11 +359,17 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     });
     if (vert || s.stealth && s.loc === 'stack') nAft.s('black', cap(body.ring(F.zT + 0.01, 40), V(0, 0, -1)));
     else { // a short boat-tail closes the body down onto the nozzles, so no gap shows round them
-      const q0 = { ...body.at(F.zT) }, ex = F.ex, xm = Math.max(...ex.map((e) => Math.abs(e[0]))), ya = Math.max(...ex.map((e) => e[1])), yb = Math.min(...ex.map((e) => e[1])), r = F.re * 1.045, yc = (ya + yb) / 2, tl = new Loft([{ z: F.zT + 0.02, x: q0.x, y: q0.y, w: q0.w, t: q0.t, b: q0.b, n: q0.n, nb: q0.nb, f: q0.f }, { z: F.zT - 0.17, y: yc, w: Math.min(q0.w, xm + r), t: Math.min(q0.y + q0.t - yc, (ya - yb) / 2 + r), b: Math.min(q0.b - q0.y + yc, (ya - yb) / 2 + r), n: xm > 0.1 || ya - yb > 0.1 ? 3.4 : 2 }]);
-      nAft.add('paint', ...tl.skin(range(F.zT + 0.02, F.zT - 0.17, 4), { na: 48 })); nAft.s('burnt', cap(tl.ring(F.zT - 0.165, 44), V(0, 0, -1)));
-      if (s.loc === 'tail2') for (const sg of [1, -1]) { // skin carried back between the two, so the engines sit in the body instead of on the end of it
-        const over = (x: number) => { const d = Math.abs(Math.abs(x) - xm); return d < r ? Math.sqrt(r * r - d * d) : 0; }, Y = (x: number) => Math.max(over(x), r * 0.42), top = range(-xm, xm, 18).map((x) => ({ x, y0: Math.abs(tl.skinY(F.zT - 0.16, x, sg > 0) - yc) })), L = F.re * 2.1, fn = (off: number) => (u: number, i: number, o: V3) => { const i0 = Math.min(17, Math.max(0, Math.floor(i))), q = { x: lerp(top[i0].x, top[i0 + 1].x, i - i0), y0: lerp(top[i0].y0, top[i0 + 1].y0, i - i0) }, t = smooth(0, 1, u); o.set(q.x * (1 - 0.1 * u), yc + sg * (lerp(Math.max(q.y0, over(q.x)), Y(q.x), t) + 0.012 - off * u), F.zT - 0.15 - u * L * (1 - 0.94 * (Math.abs(q.x) / Math.max(xm, 0.01)) ** 1.2)); };
-        nAft.add('paint', grid(fn(0), range(0, 1, 8), range(0, 18, 18), { flip: sg < 0 })); nAft.s('dark', grid(fn(0.02), range(0, 1, 8), range(0, 18, 18), { flip: sg > 0 }));
+      const e0 = F.ex[0], e1 = F.ex[F.ex.length - 1], r = F.re * 1.075, dx = e1[0] - e0[0], dy = e1[1] - e0[1], dd = dx * dx + dy * dy, L0 = 0.32, zE = F.zT - L0, as = range(0, 1, 96);
+      /** a point on the edge round the nozzles: a circle for one engine, two joined by straight sides for a pair */ const hug = (v: number, o: V3) => { body.raw(F.zT, ((v % 1) + 1) % 1, o); const t = dd ? clamp(((o.x - e0[0]) * dx + (o.y - e0[1]) * dy) / dd) : 0, cx = e0[0] + dx * t, cy = e0[1] + dy * t, l = Math.hypot(o.x - cx, o.y - cy) || 1; o.x = cx + ((o.x - cx) / l) * r; o.y = cy + ((o.y - cy) / l) * r; };
+      const Q = V(), flat = { uv: (_u: number, _v: number, p: V3): [number, number] => [p.z / 4, p.x / 4] }; nAft.add('paint', grid((u, v, o) => { body.raw(F.zT, v % 1, o); hug(v, Q); o.lerp(Q, lerp(u, smooth(0, 1, u), 0.5)); o.z = F.zT + 0.02 - u * (L0 + 0.02); }, range(0, 1, 8), as, flat)); nAft.s('burnt', cap(as.slice(0, 96).map((v) => { const o = V(); hug(v, o); o.z = zE + 0.004; return o; }), V(0, 0, -1)));
+      const xm = Math.abs(e0[0]), side = s.loc === 'tail2';
+      if (s.stealth) { // the skin runs on a little way over the nozzles and ends in teeth
+        const N = side ? 14 : 10, reach = pitch2v ? 0.2 : 0.3, sleeve = (off: number) => (u: number, v: number, o: V3) => { hug(v, o); const gap = side ? smooth(xm * 0.75, xm * 1.05, Math.abs(o.x)) : 1, t = 1 - Math.abs((((v * N) % 1) + 1) % 1 * 2 - 1), m = 1 + (0.02 - 0.05 * u) * gap - off; o.x *= m; o.y *= m; o.z = zE + 0.01 - u * (0.08 + reach * t) * gap; };
+        nAft.add('paint', grid(sleeve(0), range(0, 1, 4), range(0, 1, N * 8), flat)); nAft.s('dark', grid(sleeve(0.012), range(0, 1, 4), range(0, 1, N * 8), { flip: true }));
+      }
+      if (side) for (const sg of [1, -1]) { // between a pair the body closes down to an edge, filling the valley right up to each nozzle
+        const L = F.re * 2.3, wedge = (off: number) => (u: number, v: number, o: V3) => { const h = r * (1 - u ** 1.7), q = r * (1 - 0.06 * u), w = xm - Math.sqrt(Math.max(0, q * q - h * h)); o.set(v * Math.max(0.02, w), e0[1] + sg * Math.max(0, h - off), zE + 0.006 - u * L); };
+        nAft.add('paint', grid(wedge(0), range(0, 1, 14), range(-1, 1, 8), { ...flat, flip: sg < 0 }));
       }
     }
   } else if (push) {
@@ -516,16 +522,12 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     const zb = F.wb ? (F.ne ? -0.9 : 0.9) : F.T.zG + 0.2 * k, yb = Math.min(F.belly(zb)), e = mk('Sensor turret', 'special', V(0, -1.0, 0.8)); // electro-optic ball
     e.s('dark', tube(0.16, 0.05, -0.05, 20).applyMatrix4(M(V(0, yb - 0.01, zb), [Math.PI / 2, 0, 0]))); e.s('grey', ball(0.165, V(0, yb - 0.11, zb))); e.s('lens', ball(0.085, V(0, yb - 0.15, zb + 0.095))); e.s('eye', ball(0.024, V(0.08, yb - 0.11, zb + 0.14), V(1, 1, 1), 10));
   }
-  if (s.stealth && tailJet) { // sawtooth deck under the nozzles hides the hot end from below
-    const n = mk('Exhaust deck', 'special', V(0, -0.9, -2.2)), hw = (F.ex[0][0] || 0) + F.re + 0.22, y = Math.min(...F.ex.map((e) => e[1])) - (s.engine === 'vector' && s.stage === 3 ? F.re * 0.64 : F.re + 0.03), L0 = F.zT + 1.5, d = (x: number, e: number): WSta => ({ x, y, z: L0, ch: 1.5 + e, th: 0.11 });
-    for (const sd of [1, -1] as const) n.add('paint', new Wing([d(0, 1.75), d(hw * 0.5, 1.15), d(hw, 1.6), d(hw + 0.16, 0.5)], sd, { round: 0 }).slab(0, 1, 0, 1, 7));
-  }
   if (s.supercruise && !noseIn) { // chine fences and dump vents mark the long-legged body
     for (const sd of [1, -1]) { const g = grid((u, v, o) => body.p(F.zT + lerp(2.1, 1.5, u) * k, sd > 0 ? lerp(0.1, 0.2, v) : lerp(0.4, 0.3, v), o), range(0, 1, 4), range(0, 1, 8), { off: 0.006, flip: sd < 0 }); nAft.s('hot', g); }
   }
 
   // ------------------------------------------------------------ weapons
-  const stores: StoreKey[] = [], rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[] = [], muzzles: V3[] = [], P = points(full), spots: NonNullable<Extras['spots']> = []; let lowest = 0;
+  const stores: StoreKey[] = [], rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[] = [], muzzles: V3[] = [], P = points(full), inside: Node[] = [], spots: NonNullable<Extras['spots']> = []; let lowest = 0;
   /** where one, two, three or four stores sit under a pylon */ const spread = (n: number): [number, number, number][] => (n === 1 ? [[0, 0, 0]] : n === 2 ? [[0.19, -0.05, 0], [-0.19, -0.05, 0]] : n === 3 ? [[0.23, -0.05, 0], [-0.23, -0.05, 0], [0, -0.2, 0]] : [[0.16, -0.05, 0.75], [-0.16, -0.05, 0.75], [0.16, -0.05, -0.75], [-0.16, -0.05, -0.75]]);
   const put1 = (host: Node, it: StoreKey, at: V3, ex: V3, wing: boolean, k = 1) => { const c = host.child('store', at, 'weapons', ex); c.place(store(it), M(at, [0, 0, 0], k)); rack.push({ key: it, node: c, wing, out: host.name !== 'Weapons bay' }); if (it === 'gunpod') muzzles.push(V(at.x, at.y - 0.23, at.z + 1.8)); };
   let under = { y: 0, z: 0 }; /** a load under a body, x from the middle of the plane */ const belly = (host: Node, x: number, [it, n]: Load) => { const { y, z } = under; host.add('paint', pylon(V(x, y + 0.06, z), 0.2, 1.2)); for (const [dx, dy, dz] of spread(n)) { put1(host, it, V(x + dx * 1.15, y - 0.14 + dy, z + 0.1 + dz), V(0, -1.3, 0), false); stores.push(it); } };
@@ -546,7 +548,8 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     // ---- hardpoints
     if (s.stealth) { // two large and two small bays share one set of doors in the belly
       const zA = 1.35 * k, zB = -2.6 * k, bw = 0.7, n = mk('Weapons bay', 'weapons', V(0, -1.0, 0)), yb = Math.min(...range(zA, zB, 8).map((z) => body.skinY(z, bw * 0.9, false))), zm = (zA + zB) / 2;
-      n.s('primer', box(bw * 2, 0.02, zA - zB, V(0, yb, zm))); for (let i = 0; i < 7; i++) n.s('primerD', box(bw * 2, 0.05, 0.05, V(0, yb - 0.02, lerp(zA, zB, (i + 0.5) / 7)))); for (const x of [0, 0.43, -0.43]) n.s('dark', box(0.045, 0.16, zA - zB, V(x, yb - 0.06, zm)));
+      const ins = n.child('bay inside', V(0, yb, zm), 'weapons'); inside.push(ins);
+      ins.s('primer', box(bw * 2, 0.02, zA - zB, V(0, yb, zm))); for (let i = 0; i < 7; i++) ins.s('primerD', box(bw * 2, 0.05, 0.05, V(0, yb - 0.02, lerp(zA, zB, (i + 0.5) / 7)))); for (const x of [0, 0.43, -0.43]) ins.s('dark', box(0.045, 0.16, zA - zB, V(x, yb - 0.06, zm)));
       const tooth = (t: number) => 0.14 * (1 - Math.abs(((t * 2) % 1) * 2 - 1));
       for (const sd of [1, -1]) { const h = V(sd * bw, yb, zm), d = n.child('bay door', h, 'weapons'); d.add('paint', grid((u, v, o) => o.set(sd * lerp(bw, 0.0, v), yb - 0.012, lerp(zA + tooth(v * 0.5), zB - tooth(v * 0.5), u)), range(0, 1, 12), range(0, 1, 8), { uv: (_u, _v, p) => [p.z / 4, p.x / 4] })); bay.push({ node: d, axis: V(0, 0, 1), kind: 'bay', side: sd }); }
       for (const sd of [1, -1]) {
@@ -708,7 +711,7 @@ const away = s.engine !== 'prop' && s.body === 3; if (away) { // a flush door, w
 
   // ------------------------------------------------------------ assemble
   const paint = kit.paint(lv, F.zN + (noseIn ? 1.1 * k : 0), F.zT, F.bw, s.livery === 'sunburst');
-  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped: 0, stores, wingKg: hanging({ rack }).wing, rack, muzzles, headroom: cp.fixed.room, swivel, lift, fold, hook: hookM, probe: probeM, eye: cp.fixed.eye, tip: tip0, spots });
+  return finishAircraft(nodes, paint, kit, s.stealth, { props, controls, gear, swing, nozzles, bay, flames, contact, fixedGear: fixed, smoke, dropped: 0, stores, wingKg: hanging({ rack }).wing, rack, muzzles, headroom: cp.fixed.room, swivel, lift, fold, hook: hookM, probe: probeM, eye: cp.fixed.eye, tip: tip0, spots, inside });
 }
 
 /** What is still on the pylons. wing: twice what the busier wing holds, kg. lean: how hard the load tips the plane to its left, kg m. */
