@@ -631,9 +631,12 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
   if (s.probe) {
     const z = F.ne ? zc + co.front! * 0.5 : Math.min(zc + co.front! + 0.15, front - 0.35), x = -body.at(z).w * 0.74, y = body.skinY(z, Math.abs(x)) + 0.02, L = (F.wb ? 1.5 : 1.9) * k, n = mk('Refuelling probe', 'special', V(-0.7, 0.6, 0.6), V(x, y, z - 0.25));
-    nCk.add('paint', ...new Loft([{ z: z + 0.1, x, y, w: 0.05, t: 0.05 }, { z: z - 0.15, x, y, w: 0.085, t: 0.085 }, { z: z - 0.9, x, y: body.skinY(z - 0.9, Math.abs(x)) - 0.03, w: 0.03, t: 0.03 }]).skin(range(z + 0.1, z - 0.9, 8), { na: 16 }));
+const away = s.engine !== 'prop' && s.body === 3; if (away) { // a flush door, with the arm folded up inside
+      const at = (off: number, flip = false) => grid((u, v, o) => { const px = x + lerp(0.11, -0.11, v), pz = lerp(z + 0.12, z - 0.95, u); o.set(px, body.skinY(pz, Math.abs(px)) + off, pz); }, range(0, 1, 6), range(0, 1, 4), { flip });
+      const edge = V(x - 0.11, body.skinY(z - 0.4, Math.abs(x - 0.11)), z - 0.4), d = mk('Probe door', 'special', V(-0.6, 0.7, 0.4), edge); nCk.s('hole', at(0.014)); d.add('paint', at(0.024)); d.s('dark', at(0.018, true)); probeM.push({ node: d, axis: V(0, 0, 1), kind: 'door', side: 1 });
+    } else nCk.add('paint', ...new Loft([{ z: z + 0.1, x, y, w: 0.05, t: 0.05 }, { z: z - 0.15, x, y, w: 0.085, t: 0.085 }, { z: z - 0.9, x, y: body.skinY(z - 0.9, Math.abs(x)) - 0.03, w: 0.03, t: 0.03 }]).skin(range(z + 0.1, z - 0.9, 8), { na: 16 }));
     n.s('lgrey', bar(V(x, y, z - 0.3), V(x, y + 0.06, z + L * 0.82), 0.042, 12, 0.032)); n.s('steel', bar(V(x, y + 0.06, z + L * 0.82), V(x, y + 0.065, z + L * 0.94), 0.045, 12)); n.s('red', bar(V(x, y + 0.065, z + L * 0.94), V(x, y + 0.07, z + L), 0.036, 12, 0.02));
-    tip0 = V(x, y + 0.07, z + L); probeM.push({ node: n, axis: V(0, 0, 1), kind: 'probe', side: 1 });
+    tip0 = V(x, y + 0.07, z + L); probeM.push({ node: n, axis: V(0, 0, 1), kind: away ? 'away' : 'probe', side: 1 });
   }
 
   // ------------------------------------------------------------ twin fuselage: copy the body, join the pair with a centre wing and tailplane

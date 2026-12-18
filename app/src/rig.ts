@@ -24,7 +24,7 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
   const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : c.side * 1.45 * open);
   for (const c of ac.fold) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.fold * 1.95);
   for (const c of ac.hook) c.node.g.quaternion.setFromAxisAngle(c.axis, lerp(0.02, -0.85, s.hook));
-  for (const c of ac.probe) { c.node.g.scale.z = lerp(0.16, 1, s.probe); c.node.g.visible = s.probe > 0.01 || true; }
+  for (const c of ac.probe) if (c.kind === 'door') c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * 2 * smooth(0, 0.35, s.probe)); else if (c.kind === 'away') { const out = smooth(0.2, 1, s.probe); c.node.g.scale.z = lerp(0.12, 1, out); c.node.g.position.y -= (1 - out) * 0.14; c.node.g.visible = s.probe > 0.12; } else c.node.g.scale.z = lerp(0.16, 1, s.probe);
   for (const c of ac.bay) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'ramp' ? -0.56 * s.doors : c.kind === 'cargo' ? 1.85 * s.doors : c.side * 1.72 * s.doors);
   const gt = smooth(0, 1, s.gear);
   for (const c of ac.gear) { if (c.kind === 'fixed') continue; c.node.g.quaternion.copy(q.setFromAxisAngle(c.axis, gt * 1.5)); c.node.g.visible = s.gear < 0.97; c.node.g.scale.setScalar(1 - 0.35 * gt); }

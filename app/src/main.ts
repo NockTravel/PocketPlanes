@@ -26,10 +26,20 @@ const TABS: Record<'combat' | 'aerobatic' | 'delivery' | 'bomber', [Tab, string]
   bomber: [['engine', 'Engines'], ['cargo', 'Bombs'], ['defence', 'Guns'], ['special', 'Escort'], ['ops', 'Take-off'], ['paint', 'Paint']],
   delivery: [['engine', 'Engine'], ['cargo', 'Hold'], ['gear', 'Undercarriage'], ['paint', 'Paint']],
 };
-const state = { id: 'larrikin', tab: 'engine' as Tab, specs: {} as Record<string, Spec> };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ id: state.id, specs: state.specs })); } catch { /* fine without it */ } };
+/** A plane of your own: which stock one it started from, and what you call it. Its parts are kept in `state.specs`. */
+interface Own { id: string; base: string; name: string }
+const state = { id: 'larrikin', tab: 'engine' as Tab, specs: {} as Record<string, Spec>, mine: [] as Own[] };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ id: state.id, specs: Object.fromEntries(state.mine.map((m) => [m.id, state.specs[m.id]])), mine: state.mine })); } catch { /* fine without it */ } };
 const tabsOf = (p: { klass: Klass; spec: Spec }) => TABS[p.spec.kind === 'modular' ? (p.klass as 'combat' | 'aerobatic') : p.spec.kind];
-const preset = () => FLEET.find((p) => p.id === state.id)!;
+const own = (id = state.id) => state.mine.find((m) => m.id === id);
+const entry = (id: string) => { const m = own(id), p = FLEET.find((q) => q.id === (m?.base ?? id))!; return m ? { ...p, id, name: m.name, blurb: `Built on the ${p.name}` } : p; };
+const preset = () => entry(state.id);
+const stock = (id: string) => { const p = FLEET.find((q) => q.id === (own(id)?.base ?? id))!; return maxed ? top(p.spec) : p.spec; };
+/** Puts a new plane of your own in the hangar, named after the one it came from. */
+function adopt(base: string, spec: Spec, name = `My ${FLEET.find((p) => p.id === base)!.name}`) {
+  let n = 1, k = name; while (state.mine.some((m) => m.name === k)) k = `${name} ${++n}`;
+  let i = 1; while (state.mine.some((m) => m.id === 'own' + i)) i++; const m = { id: 'own' + i, base, name: k }; state.mine.unshift(m); state.specs[m.id] = spec; return m;
+}
 /** Testing switch: planes you haven't changed arrive fully upgraded. The engine, wings and paint that make each one itself stay put. */
 let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } catch { /* on by default */ }
 function top(s: Spec): Spec {
@@ -39,9 +49,12 @@ function top(s: Spec): Spec {
   const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true, mates: s.mates }; if (m.engine === 'vector' && m.crew === 'computer') m.agile = true; return m;
 }
 try { // builds saved before max level existed are brought up to it once
-  const now = localStorage.getItem(KEY), s = JSON.parse(now ?? localStorage.getItem('pocket-planes-1') ?? '{}'); for (const p of FLEET) if (s.specs?.[p.id]?.kind === p.spec.kind) { const q = { ...p.spec, ...s.specs[p.id] } as Spec; state.specs[p.id] = now || !maxed ? q : top(q); } if (FLEET.some((p) => p.id === s.id)) state.id = s.id;
+  const now = localStorage.getItem(KEY), s = JSON.parse(now ?? localStorage.getItem('pocket-planes-1') ?? '{}');
+  if (Array.isArray(s.mine)) for (const m of s.mine as Own[]) { const p = FLEET.find((q) => q.id === m.base), q = s.specs?.[m.id]; if (p && q?.kind === p.spec.kind) { state.mine.push({ id: String(m.id), base: m.base, name: String(m.name).slice(0, 24) }); state.specs[m.id] = { ...p.spec, ...q } as Spec; } }
+  else for (const p of FLEET.slice().reverse()) if (s.specs?.[p.id]?.kind === p.spec.kind) { const q = { ...p.spec, ...s.specs[p.id] } as Spec, m = adopt(p.id, now || !maxed ? q : top(q)); if (s.id === p.id) s.id = m.id; } // changes used to be kept on the stock plane itself
+  if (own(s.id) || FLEET.some((p) => p.id === s.id)) state.id = s.id;
 } catch { /* storage may be blocked */ }
-const spec = (): Spec => state.specs[state.id] ?? (maxed ? top(preset().spec) : preset().spec);
+const spec = (): Spec => state.specs[state.id] ?? stock(state.id);
 
 let view: Viewer;
 const wait = (p: number, t?: string) => { $('wait').style.setProperty('--p', p + '%'); if (t) $('waitText').textContent = t; return new Promise((r) => setTimeout(r, 16)); };
@@ -64,7 +77,7 @@ const LAYOUT: Record<string, string> = { tail1: 'Sits behind the pilot.', tail2:
 /** Where it can go today: how much room it needs against how much there is. */
 const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFrom(report, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : craftFromDelivery(s), L = c ? bases(s, c) : []; return L.length > 1 ? grp('Where it can go', `<div class="sites">${L.map((b) => `<div class="${b.ok ? '' : 'no'}"><b>${b.name}</b>${b.need ? `<div class="t"><i style="width:${Math.min(100, (b.need / b.have) * 100)}%"></i></div><em>${b.need < 5000 ? fmt(Math.round(b.need / 10) * 10) : 'over 5,000'} of ${fmt(b.have)} m</em>` : `<span></span><em>${b.ok ? (b.id === 'ship' && s.kind === 'modular' && s.ops === 'carrier' ? 'catapult and wires' : b.id === 'road' ? 'short run' : 'ready') : b.why}</em>`}</div>`).join('')}</div>`) : ''; };
 function options(raw: Spec, tab: Tab): string {
-  if (tab === 'paint') return paints(raw) + grp('Start again', `<div class="ch"><button id="reset" class="rs">Reset ${preset().name}</button></div>`);
+  if (tab === 'paint') { const m = own(); return paints(raw) + (m ? grp('This plane', `<input id="nm" type="text" maxlength="24" value="${esc(m.name)}" aria-label="Name" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="ch"><button data-do="copy">Make a copy</button><button class="rs">Reset</button><button data-do="scrap">Delete</button></div>`, `Reset puts it back to a stock ${entry(m.base).name}.`) : grp('This plane', `<div class="ch"><button data-do="copy">Make it my own</button></div>`, 'Change anything on a stock plane and your version is saved under My planes. The stock one stays as it is.')); }
   if (raw.kind === 'delivery') {
     const s = normaliseDelivery(raw), big = s.frame === 'hauler' || s.frame === 'freighter';
     if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.'); }
@@ -113,7 +126,7 @@ function options(raw: Spec, tab: Tab): string {
     return grp('Built for', pick1(s, 'ops', os), [needs(s, 'ops', os), s.ops === 'carrier' ? 'Adds a hook, a launch bar, tougher wheels and folding wings. The catapult throws you off the bow and wires stop you. The strong wheels can take a road too.' : s.ops === 'vertical' ? 'Adds a lift fan and a nozzle that swings down. They are heavy and take up fuel space. Flies from a pad, the forward base or the ship, straight up or with a short run, and from roads.' : s.ops === 'rough' ? 'Adds fat tyres, stronger legs, a mudguard, bigger flaps and reverse thrust. Off the ground in less room, and it stops in less. Flies from roads and dirt strips as well as the runway.' : 'Plenty of room to take off heavy.' + (s.body === 1 && !jet ? ' Warbirds are happy on roads and dirt as they are.' : '')].filter(Boolean).join(' ')) + sites(s)
       + (up && r && (s.ops === 'carrier' || s.ops === 'vertical') ? `<div class="grp lim ${over > 1 && !(r.mass <= r.dashMax) ? 'bad' : over > 0.93 ? 'warn' : ''}"><h2>Launch weight</h2><div class="t"><i style="width:${Math.min(100, over * 80)}%"></i><s></s></div><p>${fmt(r.mass, 1)} t of ${fmt(up, 1)} t${s.ops === 'vertical' ? ` straight up, or ${fmt(r.dashMax, 1)} t with a short run` : ''}. ${s.ops === 'carrier' ? 'Landing' : 'Setting down'} needs ${fmt(r.landMax, 1)} t or less.</p></div>` : '')
       + grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), s.ops === 'runway' || s.ops === 'rough' ? 'Less fuel is lighter, but you run dry sooner.' : 'Leave light, then top up in the air, where the weight matters less.')
-      + grp('Air refuelling', flag(s, [['probe', 'Refuelling probe']]), 'Lets you call a tanker while flying.');
+      + grp('Air refuelling', flag(s, [['probe', 'Refuelling probe']]), s.body === 3 && s.engine !== 'prop' ? 'Lets you call a tanker while flying. It folds away behind a door until you are near the hose.' : 'Lets you call a tanker while flying.');
   }
   if (tab === 'show') return grp('Display kit', flag(s, [['smoke', 'Smoke pods']]), 'Press Engine to see the smoke.');
   return grp('Second seat', chips('crew', s.crew, [['solo', 'Pilot only'], ['two', aero ? 'Passenger' : 'RIO / WSO'], ['computer', 'Flight computer']]), s.crew === 'computer' ? 'Tames a tail-heavy or forward-swept plane, drops iron bombs for you and follows 4 targets at once.' : s.crew === 'two' ? (aero ? 'Along for the ride.' : 'Follows 6 targets at once, watches behind you, calls them out and drops iron bombs for you. Heavier than the computer.') : 'On your own you follow one target at a time and time your own bomb drops.')
@@ -183,31 +196,39 @@ function panel() {
   const p = preset(), tabs = tabsOf(p);
   if (!tabs.some(([t]) => t === state.tab)) state.tab = 'engine';
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
-  stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
+  view.want.probe = state.tab === 'special' || state.tab === 'ops'; stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
   for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
 }
 let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
-function fleet() {
-  const kl = preset().klass, box = $('planes'), list = FLEET.filter((p) => p.klass === kl); box.textContent = '';
-  for (const p of list) { const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); box.append(b); }
-  box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden) { const c = thumbs.get(p.id)!; view.snap(maxed ? top(p.spec) : p.spec, c); c.dataset.ok = '1'; } setTimeout(next, 60); };
-  setTimeout(next, 350);
+function fleet(scroll = true) {
+  const kl = preset().klass, box = $('planes'), mine = state.mine.map((m) => entry(m.id)).filter((p) => p.klass === kl), list = [...mine, ...FLEET.filter((p) => p.klass === kl)]; box.textContent = '';
+  const head = (t: string, x = '') => { const h = document.createElement('h3'); h.textContent = t; if (x) { const i = document.createElement('small'); i.textContent = x; h.append(i); } box.append(h); };
+  for (const [i, p] of list.entries()) {
+    if (!i) head('My planes', mine.length ? '' : 'Change any stock plane and your version is kept here.'); if (i === mine.length) head('Stock planes');
+    const b = document.createElement('button'); b.dataset.id = p.id; b.setAttribute('aria-pressed', String(p.id === state.id)); const c = thumbs.get(p.id) ?? document.createElement('canvas'); if (!c.dataset.ok) { c.width = 320; c.height = 180; } thumbs.set(p.id, c); const s = document.createElement('span'); s.textContent = p.name; b.append(c, s); box.append(b);
+  }
+  if (scroll) box.querySelector('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  const job = ++thumbJob, next = () => { if (job !== thumbJob) return; const p = list.find((q) => !thumbs.get(q.id)!.dataset.ok); if (!p) return; if (!document.hidden && !cockpit) { const c = thumbs.get(p.id)!; view.snap(state.specs[p.id] ?? stock(p.id), c); c.dataset.ok = '1'; } setTimeout(next, 60); };
+  setTimeout(next, scroll ? 350 : 1500);
 }
+/** Its picture in the fleet is out of date. */
+function stale(id = state.id) { const c = thumbs.get(id); if (c) delete c.dataset.ok; if (!(window as any).__still && $('planes').offsetParent) fleet(false); }
 function load(reframe: boolean) { view.show(spec(), reframe); panel(); }
-function pick(id: string) { state.id = id; openRisk = ''; risksOpen = false; note([]); view.want.doors = true; $('bDoors').setAttribute('aria-pressed', 'true'); load(true); document.querySelectorAll<HTMLElement>('#fleet button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
-let undo: { id: string; spec: Spec | undefined } | null = null;
+function pick(id: string) { state.id = id; view.want.probe = false; openRisk = ''; risksOpen = false; note([]); view.want.doors = true; $('bDoors').setAttribute('aria-pressed', 'true'); load(true); document.querySelectorAll<HTMLElement>('#fleet button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id))); save(); }
+let undo: { id: string; specs: Record<string, Spec>; mine: Own[] } | null = null; const mark = () => { undo = { id: state.id, specs: { ...state.specs }, mine: state.mine.map((m) => ({ ...m })) }; };
+/** Before any change: a stock plane stays as it is, and yours carries on as a copy. Says so the first time. */
+function claim(): string[] { if (own() || state.specs[state.id]) return []; const was = preset().name, m = adopt(state.id, spec()); state.id = m.id; return [`This is now ${m.name}, under My planes. The stock ${was} hasn't changed.`]; }
 function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; }
 /** Applies one or more choices, letting the rules fit or remove whatever depends on them. */
 function apply(patch: Record<string, unknown>) {
   const s = spec();
-  if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } undo = { id: state.id, spec: state.specs[state.id] };
-  if (s.kind === 'modular') { const r = change(s, patch as Partial<Modular>); state.specs[state.id] = r.spec; load(false); note(r.notes); }
-  else if (s.kind === 'bomber') { const b = { ...s, ...patch } as Bomber, said: string[] = []; if (patch.load === 'guided' && !s.pod) { b.pod = true; said.push('Also fitted an aim pod, which laser bombs need.'); } if (patch.pod === false && s.load === 'guided') { b.load = 'iron'; said.push('Laser bombs need the aim pod, so iron bombs went on instead.'); } state.specs[state.id] = b; load(false); note(said); }
-  else { state.specs[state.id] = { ...s, ...patch } as Spec; load(false); note([]); }
-  save();
+  if ('twin' in patch || patch.loc === 'twin') { const m = normalise(s as Modular), on = patch.twin !== false; if (on === isTwin(m)) return; patch = { loc: on ? twinLayout(m) : isJet(m) ? 'tail1' : 'nose' }; } mark(); const own1 = claim();
+  if (s.kind === 'modular') { const r = change(s, patch as Partial<Modular>); state.specs[state.id] = r.spec; load(false); note([...own1, ...r.notes]); }
+  else if (s.kind === 'bomber') { const b = { ...s, ...patch } as Bomber, said: string[] = []; if (patch.load === 'guided' && !s.pod) { b.pod = true; said.push('Also fitted an aim pod, which laser bombs need.'); } if (patch.pod === false && s.load === 'guided') { b.load = 'iron'; said.push('Laser bombs need the aim pod, so iron bombs went on instead.'); } state.specs[state.id] = b; load(false); note([...own1, ...said]); }
+  else { state.specs[state.id] = { ...s, ...patch } as Spec; load(false); note(own1); }
+  save(); stale();
 }
 function set(k: string, v: unknown) { apply({ [k]: v }); const z = TABZ[state.tab]; if (z && k !== 'livery') view.flash(z); }
 const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapons: 'weapons', defence: 'defence', radar: 'radar', special: 'special', show: 'show', ops: 'special', cargo: 'cargo', gear: 'gear' };
@@ -256,7 +277,8 @@ async function boot() {
   $('sta').onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sta]'); if (!b) return; const i = [...$('sta').children].indexOf(b); sta = b.dataset.sta as Slot; panel(); ($('sta').children[i] as HTMLElement)?.focus({ preventScroll: true }); view.poke(); };
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.id === 'reset') return;
+    if (b.dataset.do === 'copy') { const m = own(), from = preset().name; mark(); const n = adopt(m?.base ?? state.id, spec(), m ? m.name.replace(/ \d+$/, '') : undefined); state.id = n.id; load(false); note([`${n.name} is a copy of ${from}. Changes go on this one.`]); save(); fleet(); return; }
+    if (b.dataset.do === 'scrap') { const m = own(); if (!m) return; mark(); state.mine = state.mine.filter((q) => q !== m); delete state.specs[m.id]; state.id = m.base; load(true); note([`${m.name} is deleted.`]); save(); fleet(); return; }
     if (b.dataset.mirror !== undefined) { mirror = !mirror; try { localStorage.setItem(KEY + '-mirror', mirror ? 'yes' : 'no'); } catch { /* fine */ } panel(); view.poke(); document.querySelector<HTMLElement>('[data-mirror]')?.focus({ preventScroll: true }); return; }
     if (b.dataset.arm !== undefined && sta) { // none, one, two, three, and round again
       const k = b.dataset.arm as StoreKey | '', m = normalise(spec() as Modular), had = m.pts![sta], p = points(m).find((q) => q.id === sta)!, n = k && had?.[0] === k ? (had[1] + 1) % (fits(p, k) + 1) : 1, top = $('opts').scrollTop; let pts: NonNullable<Modular['pts']> = { ...m.pts };
@@ -265,7 +287,7 @@ async function boot() {
     }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
-  $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'sweep') { const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };
+  $('opts').oninput = (e) => { const t = e.target as HTMLInputElement; if (t.id === 'nm') { const m = own(), v = t.value.trim().slice(0, 24); if (m && v) { m.name = v; $('pname').textContent = v; document.querySelector(`#planes [data-id="${m.id}"] span`)?.replaceChildren(v); save(); } } if (t.id === 'sweep') { const said = (mark(), claim()); if (said.length) { $('pname').textContent = preset().name; note(said); stale(); } const s = { ...spec(), sweep: +t.value } as Modular; state.specs[state.id] = s; view.spec = s; view.poke(); stats(); risks(); save(); } };
   $('stats').onclick = (e) => { if ((e.target as HTMLElement).id !== 'more') return; $('stats').classList.toggle('open'); stats(); $('more').focus({ preventScroll: true }); };
   $('risks').onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button'); if (!t) return;
@@ -274,21 +296,22 @@ async function boot() {
     if (t.dataset.risk) { openRisk = openRisk === t.dataset.risk ? '' : t.dataset.risk; risks(); document.querySelector<HTMLElement>(`[data-risk="${t.dataset.risk}"]`)?.focus(); return; }
     if (t.dataset.fix) { const [id, i] = t.dataset.fix.split(':'), f = report?.warns.find((w) => w.id === id)?.fixes[+i]; if (f) apply(f.patch); }
   };
-  $('undo').onclick = () => { if (!undo) return; if (undo.spec) state.specs[undo.id] = undo.spec; else delete state.specs[undo.id]; state.id = undo.id; undo = null; load(false); note([]); save(); };
+  $('undo').onclick = () => { if (!undo) return; const at = state.id; Object.assign(state, undo); undo = null; stale(at); load(false); note([]); save(); stale(); if (!(window as any).__still) fleet(); };
+  $('opts').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'nm') (e.target as HTMLElement).blur(); });
   for (const n of document.querySelectorAll<HTMLElement>('.classes')) n.onclick = (e) => { const k = (e.target as HTMLElement).dataset.class; if (!k || k === preset().klass) return; state.id = FLEET.find((p) => p.klass === k)!.id; state.tab = 'engine'; pick(state.id); fleet(); };
   const drawer = (on: boolean) => { $('app').classList.toggle('picking', on); $('plate').setAttribute('aria-expanded', String(on)); tools(false); if (on) fleet(); };
   $('plate').onclick = () => { if (small()) drawer(!$('app').classList.contains('picking')); };
-  $('planes').onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) { pick(id); drawer(false); } };
+  $('planes').onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) { undo = null; pick(id); drawer(false); } };
   $('bView').onclick = () => { const on = !$('stage').classList.contains('tools'); if (on) { note([]); openRisk = ''; risksOpen = false; risks(); } tools(on); };
   $('bFly').onclick = () => fly(mobile);
   $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
   const tog = (id: string, k: 'engine' | 'gearUp' | 'doors' | 'fold' | 'hover') => { $(id).setAttribute('aria-pressed', String(view.want[k])); $(id).onclick = () => { view.want[k] = !view.want[k]; $(id).setAttribute('aria-pressed', String(view.want[k])); view.poke(); }; };
   const showMax = () => $('bMax').setAttribute('aria-pressed', String(maxed)); showMax();
-  $('bMax').onclick = () => { maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } undo = { id: state.id, spec: state.specs[state.id] }; delete state.specs[state.id]; showMax(); thumbs.forEach((c) => delete c.dataset.ok); load(false); note([maxed ? `${preset().name} is fully upgraded.` : `${preset().name} is back to how it starts out.`]); fleet(); save(); };
+  $('bMax').onclick = () => { mark(); const m = own(); maxed = !maxed; try { localStorage.setItem(KEY + '-max', maxed ? 'yes' : 'no'); } catch { /* fine */ } if (m && maxed) state.specs[m.id] = top(spec()); showMax(); thumbs.forEach((c) => delete c.dataset.ok); load(false); if (!m) undo = null; note([m ? (maxed ? `${m.name} and the stock planes are fully upgraded.` : `The stock planes are back to how they start out. ${m.name} keeps its upgrades.`) : maxed ? 'The stock planes are fully upgraded.' : 'The stock planes are back to how they start out.']); fleet(); save(); };
   tog('bEngine', 'engine'); tog('bGear', 'gearUp'); tog('bDoors', 'doors'); tog('bFold', 'fold'); tog('bHover', 'hover');
   $('bXray').onclick = () => { view.xray(!view.want.xray); $('bXray').setAttribute('aria-pressed', String(view.want.xray)); };
-  $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const had = state.specs[state.id]; if (!had) { undo = null; note([`${preset().name} has no changes to reset.`]); return; } undo = { id: state.id, spec: had }; delete state.specs[state.id]; load(true); note([`${preset().name} is reset.`]); save(); });
-  $('bShuffle').onclick = () => { undo = { id: state.id, spec: state.specs[state.id] }; state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.']); save(); };
+  $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const m = own(); if (!m) { undo = null; note([`${preset().name} is a stock plane, so there is nothing to reset.`]); return; } mark(); state.specs[m.id] = stock(m.id); load(true); note([`${m.name} is back to a stock ${entry(m.base).name}.`]); save(); stale(); });
+  $('bShuffle').onclick = () => { mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
 }
 (window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
 (window as any).__land = { ground, height };
