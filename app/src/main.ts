@@ -16,6 +16,8 @@ import { Room } from './room';
 import { bill, buy, buyPlane, career, knows, owns, partFor, price, total } from './career';
 import type { Job } from './missions';
 import { front } from './front';
+import { HOME, pack, unpack } from './share';
+import { wx } from './weather';
 import type { Site } from './bases';
 import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, takeoffRun } from './sim';
 import { bases } from './bases';
@@ -93,7 +95,7 @@ const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFro
 /** What the engine gives away: its smoke, and how far off a heat-seeker can lock on. */
 const trail = (s: Spec) => { const p = plume(s), m = (n: string, v: number, w: string) => `<div class="s"><span>${n}</span><div class="t"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div><em>${w}</em></div>`; return grp('What gives it away', `<div class="sites">${m('Smoke', p.smoke, smokeWord(p))}${m('Heat', p.lit / 2.1, heatWord(p.lit))}</div>`, `${p.smoke > 0.28 ? `The trail shows you up from ${far(p.smoke * 7000)} away${p.clears ? ', but the afterburner burns most of it up' : ''}. ` : ''}Heat-seekers lock on from ${far(SEEK * Math.min(1.7, p.lit))}${p.lit > p.heat * 1.1 ? ` on afterburner, ${far(SEEK * p.heat)} without` : ''}. Throttling back helps shake them.`); };
 function options(raw: Spec, tab: Tab): string {
-  if (tab === 'paint') { const m = own(); return paints(raw) + (m ? grp('This plane', `<input id="nm" type="text" maxlength="24" value="${esc(m.name)}" aria-label="Name" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="ch"><button data-do="copy">Make a copy</button><button class="rs">Reset</button><button data-do="scrap">Delete</button></div>`, `Reset puts it back to a stock ${entry(m.base).name}.`) : grp('This plane', `<div class="ch"><button data-do="copy">Make it my own</button></div>`, 'Change anything on a stock plane and your version is saved under My planes. The stock one stays as it is.')); }
+  if (tab === 'paint') { const m = own(); return paints(raw) + (m ? grp('This plane', `<input id="nm" type="text" maxlength="24" value="${esc(m.name)}" aria-label="Name" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="ch"><button data-do="share">Send a link</button><button data-do="copy">Make a copy</button><button class="rs">Reset</button><button data-do="scrap">Delete</button></div>`, `Reset puts it back to a stock ${entry(m.base).name}.`) : grp('This plane', `<div class="ch"><button data-do="copy">Make it my own</button><button data-do="share">Send a link</button></div>`, 'Change anything on a stock plane and your version is saved under My planes. The stock one stays as it is.')); }
   if (raw.kind === 'delivery') {
     const s = normaliseDelivery(raw), big = s.frame === 'hauler' || s.frame === 'freighter';
     if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.') + trail(raw); }
@@ -262,7 +264,19 @@ function pick(id: string) { state.id = id; view.want.probe = false; openRisk = '
 let undo: { id: string; specs: Record<string, Spec>; mine: Own[] } | null = null; const mark = () => { undo = { id: state.id, specs: { ...state.specs }, mine: state.mine.map((m) => ({ ...m })) }; };
 /** Before any change: a stock plane stays as it is, and yours carries on as a copy. Says so the first time. */
 function claim(): string[] { if (own() || state.specs[state.id]) return []; const was = preset().name, m = adopt(state.id, spec()); state.id = m.id; return [`This is now ${m.name}, under My planes. The stock ${was} hasn't changed.`]; }
-function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; $('pay').hidden = true; }
+/** Hands the plane you're looking at to somebody else, as a link. */
+async function share() {
+  const m = own(), name = preset().name, url = `${HOME}#plane=${pack(m?.base ?? state.id, m ? m.name : name, spec())}`; undo = null;
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) try { await navigator.share({ title: name, text: `${name}, from Pocket Planes`, url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); note([`Link to ${name} copied. Whoever opens it gets the plane in their hangar.`]); } catch { note(['Copy this link and send it.']); document.getElementById('lnk')?.remove(); const i = document.createElement('input'); i.id = 'lnk'; i.type = 'text'; i.readOnly = true; i.value = url; i.setAttribute('aria-label', 'Link to this plane'); $('noteText').after(i); i.focus(); i.select(); }
+}
+/** Opens a plane somebody sent. Returns what to say about it. */
+function arrive(): string {
+  const c = /[#&]plane=([\w-]+)/.exec(location.hash)?.[1]; if (!c) return ''; try { history.replaceState(null, '', location.pathname + location.search); } catch { /* the link just stays in the address bar */ }
+  const got = unpack(c); if (!got) return 'That link to a plane is damaged, so nothing was added.'; const s = got.spec.kind === 'modular' ? change(got.spec, { livery: got.spec.livery }).spec : got.spec, have = state.mine.find((m) => m.name === got.name && JSON.stringify(state.specs[m.id]) === JSON.stringify(s));
+  const m = have ?? adopt(got.base, s, got.name); state.id = m.id; state.tab = 'engine'; return `${m.name} is ${have ? 'already ' : ''}in your hangar, under My planes.${!mineToFly(m.id) ? ' To fly it in a career, buy the stock plane it is built on.' : ''}`;
+}
+function note(lines: string[]) { $('note').hidden = !lines.length; $('noteText').textContent = lines.join(' '); $('undo').hidden = !undo; $('pay').hidden = true; document.getElementById('lnk')?.remove(); }
 const normaliseAny = (s: Spec): any => (s.kind === 'modular' ? normalise(s) : s);
 /** What the big button does: fly, or in a career first buy the plane or the parts this build uses. */
 function fare(): { text: string; cost: number; go: () => boolean } {
@@ -326,7 +340,8 @@ async function boot() {
   await wait(70, 'Bolting on the wings');
   view.onPick = (z) => { const t = (z === 'body' ? (spec().kind === 'modular' ? 'aero' : 'paint') : z) as Tab; if (tabsOf(preset()).some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
   const still = (window as any).__still; // tests drive frames by hand
-  load(true); if (!still) fleet();
+  const sent = arrive(); load(true); if (sent) { note([sent]); save(); } if (!still) fleet();
+  window.addEventListener('hashchange', () => { const t = cockpit ? '' : arrive(); if (t) { undo = null; load(true); note([t]); save(); fleet(); } });
   await wait(100);
   if (!still) view.start();
   const w = $('wait'); w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450);
@@ -337,6 +352,7 @@ async function boot() {
   $('opts').onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     if (b.dataset.do === 'copy') { const m = own(), from = preset().name; mark(); const n = adopt(m?.base ?? state.id, spec(), m ? m.name.replace(/ \d+$/, '') : undefined); state.id = n.id; load(false); note([`${n.name} is a copy of ${from}. Changes go on this one.`]); save(); fleet(); return; }
+    if (b.dataset.do === 'share') { void share(); return; }
     if (b.dataset.do === 'scrap') { scrap(state.id); return; }
     if (b.dataset.mirror !== undefined) { mirror = !mirror; try { localStorage.setItem(KEY + '-mirror', mirror ? 'yes' : 'no'); } catch { /* fine */ } panel(); view.poke(); document.querySelector<HTMLElement>('[data-mirror]')?.focus({ preventScroll: true }); return; }
     if (b.dataset.arm !== undefined && sta) { // none, one, two, three, and round again
@@ -375,7 +391,7 @@ async function boot() {
   $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const m = own(); if (!m) { undo = null; note([`${preset().name} is a stock plane, so there is nothing to reset.`]); return; } mark(); state.specs[m.id] = stock(m.id); load(true); note([`${m.name} is back to a stock ${entry(m.base).name}.`]); save(); stale(); });
   $('bShuffle').onclick = () => { if (career.on) { note(['Random builds are off in a career. Switch to everything unlocked under Missions, Record.']); return; } mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, pack, unpack, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, wx, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
 (window as any).__land = { ground, height };
 boot();
 export type { Delivery };

@@ -12,7 +12,7 @@ import { TAILS, type Tail } from './tails';
 const G = 9.81, RHO = 1.225, KMH = 3.6;
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export interface Craft { /** wheels that never fold away */ fixed?: boolean;
+export interface Craft { /** rain on the runway: the wheels grip less */ wet?: boolean; /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
   thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
   heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean; /** flies on its nozzles past the stall */ agile?: boolean; /** low-level kit */ low?: boolean; /** how the tail flies */ tail?: Tail; /** only reaches full speed in thin air, high up */ thin?: boolean;
@@ -234,7 +234,7 @@ export class Sim {
     if (i.brake || (i.throttle < 0.03 && this.airborneOnce)) this.down = true; // weight goes onto the wheels, so they can grip
     const lift = clamp((V0 / Vs) ** 2 * (this.down ? 0.18 : 0.7), 0, 1);
     if (g.kind === 'deck' && c.ops === 'carrier' && this.down && !this.trap && !this.missed && V0 > 12) { const w = this.wire?.(this.pos.x, this.pos.z) ?? 0; if (w > 0) { if (0.5 * m * V0 * V0 > WIRE * 1.12) { this.missed = true; this.event = 'snap'; } else { this.trap = (V0 * V0) / 150; this.event = 'trap' + w; } } else if (w < 0) { this.missed = true; this.event = 'bolter'; } }
-    const stop = this.trap ? 0 : i.brake ? 0.62 : i.throttle < 0.03 ? 0.25 : 0, res = this.trap + (rough + stop) * G * (1 - lift) + (this.cd * 1.5 * V0 * V0) / m + (this.reverse = i.brake && c.short && V0 > 8 && this.fuel > 0 ? Math.min(5, (0.42 * c.thrust) / m) : 0), push = this.trap ? 0 : (T * Math.cos((this.jet * Math.PI) / 2)) / m;
+    const stop = this.trap ? 0 : i.brake ? (c.wet ? 0.42 : 0.62) : i.throttle < 0.03 ? (c.wet ? 0.18 : 0.25) : 0, res = this.trap + (rough + stop) * G * (1 - lift) + (this.cd * 1.5 * V0 * V0) / m + (this.reverse = i.brake && c.short && V0 > 8 && this.fuel > 0 ? Math.min(5, (0.42 * c.thrust) / m) : 0), push = this.trap ? 0 : (T * Math.cos((this.jet * Math.PI) / 2)) / m;
     const V = Math.max(0, V0 + push * dt - Math.min(res * dt, V0 + push * dt)); if (this.trap && V < 0.5) { this.trap = 0; this.missed = true; }
     this.heading -= this.sx * 0.75 * clamp(V / 6) * (1 / (1 + V / 22)) * dt;
     // the tail comes up with speed on a taildragger; pulling back raises the nose once there is air over the wing

@@ -255,6 +255,18 @@ Off by default, so everything is unlocked for testing. Turn it on under Missions
 
 Hits leave holes where they land. Every so often something breaks: an engine (a twin keeps going on the other), a wing (pulls to one side, less g), the tail (wanders), a fuel tank (leaks), or the radar. It smokes, streams or burns from that spot, and the windscreen cracks. The corner of the screen lists what is broken and a green marker points at the nearest place to land. Rearming on the ground repairs it. Planes you shoot down trail smoke and fall instead of vanishing.
 
+### Time of day and weather (`weather.ts`)
+
+Pick day, dusk or night and clear, cloudy or rain on the start card. Missions get a forecast that stays the same until you fly the next one, and you choose the time of day in the briefing. `light()` holds every colour and brightness, and `Flight.weather()` can change it in the air.
+
+- **Night:** fighters notice you from 60% as far (dusk 88%). Runways, pads, the ship, farmhouses and wingtips light up, and you can see other planes' engines.
+- **Cloud** sits at 5,600 ft. Inside it fighters lose sight of you. Radar still sees you, including missile sites and their AWACS.
+- **Rain** comes with solid cloud. Heat-seekers reach 70% as far on both sides, and they, cameras and lasers can't see through the cloud. Fighters notice you from 75% as far. Brakes grip less.
+
+### Sending a plane (`share.ts`)
+
+**Paint, Send a link** makes a link holding what differs from the stock plane. Whoever opens it gets the plane under My planes. Every value in a link is checked against what the hangar can set, and anything else is dropped.
+
 ### Over the river (`war.ts`)
 
 Past the practice range are four missile sites, a bunker and two depots, with a carrier and two ships about 25 km from ours. They are hidden until somebody finds them, and what you find is kept on the **Map** (pause card) for later flights. "Start the war again" deals a new layout.

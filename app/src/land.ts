@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { V, M, Loft, ball, bar, box, merge, range, revolve, tube, type Geo } from './geo';
 import { solid, type Kit, type PalKey } from './materials';
-import { SKY } from './scene';
+import { DECK, SKY2, SKYFRAG, Sky, lamps, light, type Light, type When } from './weather';
 import type { Ground } from './sim';
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -51,7 +51,7 @@ const apron = (x: number, z: number) => (Math.abs(x) < 24 && Math.abs(z) < 905) 
 export const onPaved = (x: number, z: number) => apron(x, z - RUN) || (Math.abs(x - STRIPS.road.x) < (z > STRIPS.road.z0 && z < STRIPS.road.z1 ? STRIPS.road.w : 4.6)) || (Math.abs(x - FARP.x) < FARP.r && Math.abs(z - FARP.z) < FARP.r) || (built && Math.abs(x - FARP2.x) < FARP2.r && Math.abs(z - FARP2.z) < FARP2.r) || (Math.hypot(x - PAD.x, z - PAD.z) < 19);
 export const ground: Ground = (x, z) => { const d = shipAt(x, z); if (d) return { y: d, kind: 'deck' }; const h = height(x, z); return { y: Math.max(h, 0), kind: h < 0 ? 'water' : onPaved(x, z) ? 'runway' : dirt(x, z) ? 'dirt' : 'grass' }; };
 
-const NOISE = SKY.replace(/float n2\(vec2 p\)\{[\s\S]*$/, 'uniform sampler2D uN; float n2(vec2 p){return texture2D(uN,p/32.).g;} float f2(vec2 p){return texture2D(uN,p/32.).r;}');
+const NOISE = SKY2;
 function noiseMap() {
   const N = 512, P = 32, g = new Float32Array(P * 8 * P * 8), px = new Uint8Array(N * N * 4), cell = (x: number, y: number, n: number) => g[((y % n) + n) % n * 256 + (((x % n) + n) % n)]; let s = 7; for (let i = 0; i < g.length; i++) { s = (s * 48271) % 2147483647; g[i] = s / 2147483647; }
   const val = (x: number, y: number, n: number) => { const i = Math.floor(x), j = Math.floor(y); let f = x - i, h = y - j; f = f * f * (3 - 2 * f); h = h * h * (3 - 2 * h); const a = cell(i, j, n), b = cell(i + 1, j, n), c = cell(i, j + 1, n), d = cell(i + 1, j + 1, n); return a + (b - a) * f + (c - a) * h + (a - b - c + d) * f * h; };
@@ -66,7 +66,7 @@ export class Land {
   private u: Record<string, THREE.IUniform>; private ter: THREE.Mesh; private trees: THREE.InstancedMesh; private tc = V(1e9, 0, 1e9); private clouds: THREE.Sprite[] = []; private papi: { m: THREE.MeshBasicMaterial; dir: number; a: number; z: number; y: number; x: number }[] = []; private sock: THREE.Object3D;
   constructor(kit: Kit, mobile: boolean, /** the strip by the river is there */ river2 = false) {
     built = river2;
-    const uN = { value: noiseMap() }; this.u = { uN, uO: { value: new THREE.Vector2() }, uSun: { value: this.sunDir }, uT: { value: 0 }, uB2: { value: river2 ? 1 : 0 }, uPl: { value: new THREE.Vector4(0, 0, 0, 1e4) }, uPs: { value: new THREE.Vector2(10, 10) } };
+    const uN = { value: noiseMap() }; this.u = { uN, uO: { value: new THREE.Vector2() }, uSun: { value: this.sunDir }, uHz: { value: V() }, uZn: { value: V() }, uSc: { value: V() }, uAmb: { value: V() }, uRay: { value: V() }, uLum: { value: 1 }, uVis: { value: 11500 }, uStar: { value: 0 }, uOver: { value: 0 }, uT: { value: 0 }, uB2: { value: river2 ? 1 : 0 }, uPl: { value: new THREE.Vector4(0, 0, 0, 1e4) }, uPs: { value: new THREE.Vector2(10, 10) } };
     // ---- ground: one grid, fine underneath and coarse far away
     const n = mobile ? 66 : 90, line: number[] = []; for (let i = -n; i <= n; i++) line.push(Math.sign(i) * 24 * Math.abs(i) * (1 + Math.pow(Math.abs(i) / (n * 0.42), 2.2)));
     const W = line.length, pos = new Float32Array(W * W * 3), idx: number[] = [];
@@ -77,13 +77,13 @@ export class Land {
       vertexShader: `uniform vec2 uO; varying vec3 vW; varying vec3 vN; varying float vH; ${H_GLSL}
         void main(){ vec2 p=position.xz+uO; float h=H(p); float e=10.+length(position.xz)*.03; vN=normalize(vec3(H(p-vec2(e,0.))-H(p+vec2(e,0.)),2.*e,H(p-vec2(0.,e))-H(p+vec2(0.,e)))); vH=h; vec3 w=vec3(p.x,max(h,0.),p.y); vW=w; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
       fragmentShader: NOISE + V_GLSL + /* glsl */ `
-        varying vec3 vW; varying vec3 vN; varying float vH; uniform float uT,uB2; uniform vec4 uPl; uniform vec2 uPs;
+        varying vec3 vW; varying vec3 vN; varying float vH; uniform float uT,uB2,uLum,uVis,uOver; uniform vec3 uAmb,uRay; uniform vec4 uPl; uniform vec2 uPs;
         float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; float w=max(fwidth(p.x)+fwidth(p.y),.02); return 1.-smoothstep(-w,w,max(d.x,d.y)); }
         float pw2(vec2 p){ return max(fwidth(p.x)+fwidth(p.y),.05); }
         void main(){ vec2 p=vW.xz; vec3 V=vW-cameraPosition; float D=length(V); V/=D; vec3 n=normalize(vN); vec3 c; float spec=0.;
          vec2 m=p;
          float rd=VD(p)+(n2(p*.02)-.5)*9.; bool wet=vH<.0||(rd<38.&&vH<40.); if(wet){ float dp=max(clamp(-vH/34.,0.,1.),smoothstep(38.,8.,rd)*.3); vec2 w=m*.03; float a=n2(w*1.7+uT*.35)-n2(w*1.7+3.-uT*.3), b=n2(w.yx*1.9-uT*.33)-n2(w.yx*1.9+5.+uT*.28); float nr=smoothstep(260.,20.,D); a+=nr*.3*(n2(w*9.+uT*.9)-n2(w*9.+7.-uT*.8)); b+=nr*.3*(n2(w.yx*10.-uT*.85)-n2(w.yx*10.+3.+uT*.8)); float fl=1./(1.+D*.0012); n=normalize(vec3(a*.28*fl,1.,b*.28*fl));
-           c=mix(vec3(.10,.36,.36),vec3(.018,.10,.16),dp); float fr=pow(1.-max(dot(-V,n),0.),4.); vec3 r=reflect(V,n); r.y=abs(r.y); c=mix(c,sky(r),.08+.6*fr); spec=pow(max(dot(r,uSun),0.),240.)*.9; c=mix(vec3(.72,.74,.70),c,smoothstep(.0,.06,dp+ (n2(m*.06+uT*.12)-.5)*.05)); 
+           c=mix(vec3(.10,.36,.36),vec3(.018,.10,.16),dp)*uLum; float fr=pow(1.-max(dot(-V,n),0.),4.); vec3 r=reflect(V,n); r.y=abs(r.y); c=mix(c,sky(r),.08+.6*fr); spec=pow(max(dot(r,uSun),0.),240.)*.9; c=mix(vec3(.72,.74,.70)*uLum,c,smoothstep(.0,.06,dp+ (n2(m*.06+uT*.12)-.5)*.05)); 
          } else {
            float a=f2(m*.0042), b=f2(m*.021+9.), d=n2(m*.31); c=mix(vec3(.115,.135,.050),vec3(.235,.205,.095),smoothstep(.34,.66,a)); c*=.78+.44*b; c*=.9+.2*d*smoothstep(900.,60.,D); float gr=D<220.?(n2(m*2.3)-.5)*smoothstep(220.,15.,D):0.; c*=1.+gr*.5;
            vec2 fc=floor((p+vec2(60.*sin(p.y*.002),0.))/vec2(330.,250.)); float fh=h2(fc+3.); vec2 fe=abs(fract((p+vec2(60.*sin(p.y*.002),0.))/vec2(330.,250.))-.5); float farm=smoothstep(.52,.60,f2(m*.0011+20.))*smoothstep(.80,.93,n.y)*step(120.,abs(p.x)); // paddocks
@@ -106,17 +106,17 @@ export class Land {
          }
          // the plane's own shadow
          vec2 q=p-(uPl.xy+vec2(0.)-uSun.xz/uSun.y*uPl.w); float ch=cos(uPl.z),sh=sin(uPl.z); vec2 l=vec2(q.x*ch-q.y*sh,q.x*sh+q.y*ch); float so=1.+uPl.w*.02; float fz=max(1.-length(l/vec2(uPs.x*.07*so,uPs.x*.5*so)),1.-length(l/vec2(uPs.y*.5*so,uPs.x*.13*so))); float shd=smoothstep(0.,.35*so,fz)*.62/(1.+uPl.w*.012);
-         float dl=max(dot(n,uSun),0.); if(!wet) c*=vec3(.42,.50,.60)*.9+vec3(1.5,1.34,1.08)*1.75*dl*(1.-shd); else c*=1.-shd*.5; c+=spec*vec3(1.,.9,.7);
-         float f=1.-exp(-pow(D/11500.,1.7)); vec3 hz=sky(normalize(vec3(V.x,.012,V.z))); c=mix(c,hz,f);
+         float dl=max(dot(n,uSun),0.); shd*=1.-uOver; if(!wet) c*=uAmb+uRay*dl*(1.-shd); else c*=1.-shd*.5; c+=spec*uSc*(1.-uOver);
+         float f=1.-exp(-pow(D/uVis,1.7)); vec3 hz=sky(normalize(vec3(V.x,.012,V.z))); c=mix(c,hz,f);
          gl_FragColor=vec4(c,1.);
          #include <tonemapping_fragment>
          #include <colorspace_fragment>
         }`,
     }));
     this.ter.frustumCulled = false;
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uN, uSun: { value: this.sunDir } }, vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: NOISE + `void main(){ vec3 d=normalize(vD); vec3 c=sky(d); if(d.y>.01){ vec2 q=d.xz/(d.y+.10)*1.3; float k=smoothstep(.50,.78,f2(q))*smoothstep(.01,.22,d.y); c=mix(c,vec3(.97),k*.6); } gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: this.u, vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: SKYFRAG }));
     this.sky.frustumCulled = false; this.sky.renderOrder = -10;
-    this.group.add(this.sky, this.ter);
+    this.sky2 = new Sky(this.u, mobile); this.group.add(this.sky, this.ter, this.sky2.group);
 
     // ---- gum trees, scattered around the plane as it moves
     const tree = merge([solid(bar(V(0, -0.5, 0), V(0.3, 5, 0.1), 0.22, 5, 0.13), 'lgrey'), solid(ball(2.6, V(0.4, 6.6, 0), V(1, 0.72, 1), 7), 'gum'), solid(ball(1.9, V(-1.5, 5.2, 0.8), V(1, 0.7, 1), 6), 'gum2'), solid(ball(1.7, V(1.5, 5.4, -1.2), V(1, 0.7, 1), 6), 'gum')]);
@@ -142,12 +142,28 @@ export class Land {
     for (let i = 0; i < 26; i++) { const a = 64 + (hash(i, 1) - 0.5) * 66, b = 70 + (hash(i, 2) - 0.5) * 34, r = 14 + hash(i, 3) * 22, q = x.createRadialGradient(a, b, 0, a, b, r); q.addColorStop(0, 'rgba(255,255,255,.3)'); q.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = q; x.fillRect(0, 0, 128, 128); }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     for (let i = 0; i < (mobile ? 16 : 30); i++) { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.82, depthWrite: false, fog: false })); p.position.set((hash(i, 5) - 0.5) * 12000, 950 + hash(i, 6) * 900, (hash(i, 7) - 0.5) * 12000); p.scale.set(520 + hash(i, 8) * 700, 220 + hash(i, 9) * 220, 1); this.clouds.push(p); this.group.add(p); }
+    this.night = lamps(this.bulbs(kit)); this.night.visible = false; this.group.add(this.night); this.weather({ hour: 'day', air: 'clear' });
+  }
+  /** what it's like outside */ when: When = { hour: 'day', air: 'clear' }; /** the light right now */ now!: Light; private sky2: Sky; private night: THREE.Points; private was = -1;
+  weather(w: When) { this.when = { ...w }; this.was = -1; this.shade(0); }
+  /** up: 0 under the cloud layer, 1 above it */
+  private shade(up: number) {
+    if (up === this.was) return; this.was = up; const l = (this.now = light(this.when, up)), u = this.u, set = (k: string, v: number[]) => (u[k].value as THREE.Vector3).set(v[0], v[1], v[2]); this.sunDir.copy(l.sun); set('uHz', l.hz); set('uZn', l.zn); set('uSc', l.disc); set('uAmb', l.amb); set('uRay', l.ray); u.uLum.value = l.lum; u.uVis.value = l.vis; u.uStar.value = l.stars; u.uOver.value = l.over;
+    const dark = this.when.hour !== 'day' || this.when.air === 'rain', m = this.night.material as THREE.ShaderMaterial; this.night.visible = dark && !(this.when.air === 'rain' && up > 0.5); m.uniforms.uA.value = this.when.hour === 'night' ? 1 : 0.8; m.uniforms.uV.value = l.vis; const c = new THREE.Color().setScalar(0.94 * Math.max(0.07, l.lum)); if (this.when.hour === 'dusk') c.multiply(new THREE.Color(1.25, 0.92, 0.82)); for (const p of this.clouds) { p.visible = this.when.air !== 'rain'; p.material.color.copy(c); }
+  }
+  /** Where the lights go: runways, pads, the ship, and farmhouses here and there. */
+  private bulbs(_: Kit) {
+    const P: { p: THREE.Vector3; c: number; s?: number }[] = [], W = 0xfff0c8, G = 0x58ff86, R = 0xff3a1c, B = 0x5a8cff, add = (x: number, y: number, z: number, c = W, s = 1.5) => P.push({ p: V(x, y, z), c, s }), y = FIELD + 0.8;
+    for (let z = -900; z <= 900; z += 60) for (const e of [1, -1]) { add(e * 23.6, y, RUN + z, Math.abs(z) > 899 ? (z * 1 > 0 ? R : G) : W); if (z > -800 && z < 800) add(83 + e * 10, y, RUN + z, B, 0.9); } for (let i = 1; i < 10; i++) for (const e of [1, -1]) for (const x of [-7, 0, 7]) add(x, y, RUN + e * (900 + i * 30), W, 2); for (let x = -18; x <= 18; x += 6) { add(x, y, RUN - 900, G); add(x, y, RUN + 900, G); } add(232, FIELD + 28, RUN + 60, R, 3); for (const z of [-130, -70, -10]) add(218, FIELD + 6, RUN + z, 0xffd08a, 3);
+    for (const q of built ? [STRIPS.road, STRIPS.dirt, STRIPS.river] : [STRIPS.road, STRIPS.dirt]) for (let z = q.z0; z <= q.z1; z += 80) for (const e of [1, -1]) add(q.x + e * (q.w + 2), y, z, 0xffb45a, 1.1); for (const f of [PAD, FARP, ...(built ? [FARP2] : [])]) for (const a of [-1, 1]) for (const b of [-1, 1]) add(f.x + a * 12, y, f.z + b * 12, G, 1.1);
+    const X = SHIP.x, Y = SHIP.y + 0.6, Z = SHIP.z, st = SHIP.strip; for (let z = -140; z <= 138; z += 20) { for (const e of [1, -1]) add(X + st + e * 13.6, Y, Z + z, W, 1); if (z <= 60) add(X + st, Y, Z + z, 0x9fd0ff, 1); } for (let i = 0; i < 6; i++) add(X + st, Y - 2.2 - i * 2.1, Z - 142, R, 1.4); add(X - 27, Y + 33, Z + 37, R, 3); for (const [a, b] of [[46, 12], [36, 12], [26, 8], [43, 17]]) add(X - 22, Y + b, Z + a, 0xffd08a, 2);
+    for (let i = 0; i < 70; i++) { const x = (hash(i, 31) - 0.5) * 15000, z = -6500 + hash(i, 32) * 17000, h = height(x, z); if (h < 12 || h > 260 || (Math.abs(x) < 400 && z < 0)) continue; for (let k = 0; k < 1 + hash(i, 33) * 6; k++) { const a = x + (hash(i, k + 40) - 0.5) * 220, b = z + (hash(i, k + 50) - 0.5) * 220; add(a, Math.max(h, height(a, b)) + 4, b, k % 3 ? 0xffc072 : 0xffe9c4, 2.2); } } return P;
   }
   /** p: plane position, agl: height above ground. */
-  update(p: THREE.Vector3, cam: THREE.Vector3, heading: number, agl: number, size: { len: number; span: number }, t: number) {
+  update(p: THREE.Vector3, cam: THREE.Vector3, heading: number, agl: number, size: { len: number; span: number }, t: number, eye?: THREE.Camera, vel = V(), dt = 0) {
     this.u.uT.value = t; (this.u.uO.value as THREE.Vector2).set(Math.round(cam.x / 48) * 48, Math.round(cam.z / 48) * 48);
     (this.u.uPl.value as THREE.Vector4).set(p.x, p.z, heading, Math.max(0, agl)); (this.u.uPs.value as THREE.Vector2).set(size.len, size.span);
-    this.sky.position.copy(cam);
+    this.sky.position.copy(cam); if (this.when.air !== 'clear') this.shade(Math.round(THREE.MathUtils.smoothstep(cam.y, DECK - 60, DECK + 60) * 24) / 24); if (eye) this.sky2.update(this.when, eye, vel, dt, this.now.lum);
     for (const c of this.clouds) { for (const k of ['x', 'z'] as const) { const d = c.position[k] - cam[k]; if (d > 6000) c.position[k] -= 12000; else if (d < -6000) c.position[k] += 12000; } }
     for (const q of this.papi) { const d = (q.z - p.z) * q.dir, a = (Math.atan2(p.y - q.y, Math.max(d, 1)) * 180) / Math.PI; q.m.color.set(d > 0 && a > q.a ? 0xffffff : 0xff2a14); }
     this.sock.rotation.y = 0.5 + Math.sin(t * 0.7) * 0.15;

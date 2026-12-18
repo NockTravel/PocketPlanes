@@ -76,9 +76,9 @@ export class War {
 
   // ---------------------------------------------------------------- camera
   photo() {
-    const f = this.f, s = f.sim; if (this.shutter > 0) return; if (f.spec.kind === 'modular' && s.agl() > 1500) { f.say('Too high for this camera. Get below 5,000 ft', 2.5); return; } this.shutter = 1.2; this.flash = 1; const fresh: string[] = [], ids: string[] = []; let old = 0; const ahead = s.vel.clone().setY(0).normalize();
-    for (const t of this.sites) { const g = t.pos.clone().sub(s.pos), d = g.length(); if (t.dead > 0 || d > this.see || (d > 2500 && g.setY(0).normalize().dot(ahead) < 0.1) || !f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos)) continue; ids.push(t.site!); if (t.found) old++; else { this.reveal(t); fresh.push(t.name.toLowerCase()); } } f.sortie?.photo(ids);
-    const n = [...new Set(fresh)].map((q) => { const c = fresh.filter((x) => x === q).length; return c > 1 ? `${c} ${q}s` : q; }).join(', '); f.say(fresh.length ? `Photo: ${n}. ${this.found} of ${this.total} on the map` : old ? 'Photo: nothing new in this one' : 'Photo: nothing there', 3.5);
+    const f = this.f, s = f.sim; if (this.shutter > 0) return; if (f.spec.kind === 'modular' && s.agl() > 1500) { f.say('Too high for this camera. Get below 5,000 ft', 2.5); return; } this.shutter = 1.2; this.flash = 1; const fresh: string[] = [], ids: string[] = []; let old = 0, murk = false; const ahead = s.vel.clone().setY(0).normalize();
+    for (const t of this.sites) { const g = t.pos.clone().sub(s.pos), d = g.length(); if (t.dead > 0 || d > this.see || (d > 2500 && g.setY(0).normalize().dot(ahead) < 0.1) || !f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos)) continue; if (f.veil(t.pos, s.pos)) { murk = true; continue; } ids.push(t.site!); if (t.found) old++; else { this.reveal(t); fresh.push(t.name.toLowerCase()); } } f.sortie?.photo(ids);
+    const n = [...new Set(fresh)].map((q) => { const c = fresh.filter((x) => x === q).length; return c > 1 ? `${c} ${q}s` : q; }).join(', '); f.say(fresh.length ? `Photo: ${n}. ${this.found} of ${this.total} on the map` : old ? 'Photo: nothing new in this one' : murk ? 'Photo: only cloud. Get below it, under 5,200 ft' : 'Photo: nothing there', 3.5);
   }
 
   // ---------------------------------------------------------------- hunting the submarine
