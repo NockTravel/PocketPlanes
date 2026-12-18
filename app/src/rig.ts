@@ -19,8 +19,8 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
     c.node.g.quaternion.setFromAxisAngle(c.axis, a);
   }
   for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.sweep * 0.84);
-  for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, s.pitch * 0.24 - s.roll * 0.08 * c.side);
-  for (const c of ac.swivel) c.node.g.quaternion.setFromAxisAngle(c.axis, -1.5 * s.jet + (c.kind === 'vector' ? s.pitch * 0.24 * (1 - s.jet) : 0));
+  for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, s.pitch * 0.24 - s.roll * 0.2 * c.side);
+  for (const c of ac.swivel) c.node.g.quaternion.setFromAxisAngle(c.axis, -1.5 * s.jet + (c.kind === 'vector' ? (s.pitch * 0.24 - s.roll * 0.2 * c.side) * (1 - s.jet) : 0));
   const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : c.side * 1.45 * open);
   for (const c of ac.fold) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.fold * 1.95);
   for (const c of ac.hook) c.node.g.quaternion.setFromAxisAngle(c.axis, lerp(0.02, -0.85, s.hook));

@@ -27,7 +27,7 @@ const STORE: Partial<Record<StoreKey, { label: string; mode: 'air' | 'lock' | 'f
   iron: { label: 'Bombs', mode: 'fall', blast: 62 }, guided: { label: 'Laser', mode: 'lock', range: 7000, cone: 0.65, time: 0.7, blast: 55 }, glide: { label: 'Glide', mode: 'lock', range: 14000, cone: 0.7, time: 0.8, blast: 40 }, rockets: { label: 'Rockets', mode: 'rocket', blast: 20 }, tank: { label: 'Tanks', mode: 'drop', blast: 14 },
 };
 const GUN = { none: null, mg: { rate: 22, dmg: 1, spread: 0.004, v: 820 }, cannon: { rate: 12, dmg: 3, spread: 0.003, v: 880 }, rotary: { rate: 34, dmg: 2, spread: 0.0045, v: 1000 } };
-const G = 9.81, clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const G = 9.81, lerp = (a: number, b: number, t: number) => a + (b - a) * t, clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 
 /** One ring buffer of soft puffs for fire, smoke, dust and trails. Motion runs on the GPU. */
 class Puffs {
@@ -195,7 +195,9 @@ export class Flight {
   /** Nobody picks a fight with you here. */
   private get safe() { const s = this.sim, k = this.tanker; return this.calm || !!s.end || s.onGround || !this.armed || this.grace > 0 || (this.input.gearDown && this.home.distanceTo(s.pos) < 5000) || !!(k && (k.link || k.join)); }
   /** Drones coming for you right now. */ get hunters() { return this.targets.filter((t) => t.job && t.dead <= 0); }
-  /** How far off you are noticed at the moment, m. Half as far while they have no radar plane. */ get notice() { return this.spot * (this.gap > 0 ? 0.5 : 1); }
+  /** How far off you are noticed at the moment, m. Half as far while they have no radar plane. */ get notice() { return this.spot * (this.gap > 0 ? 0.5 : 1) * lerp(1, this.sim.c.low ? 0.2 : 0.28, this.low); }
+  /** 1 down in the clutter under 80 m, 0 above 450 m. */ get low() { const s = this.sim; return s.onGround ? 1 : 1 - smooth(80, 450, s.agl()); }
+  /** Nothing but air between two points. */ private sees(a: THREE.Vector3, b: THREE.Vector3) { for (let k = 1; k < 12; k++) { const t = k / 12, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (a.y + (b.y - a.y) * t < height(x, z) + 1) return false; } return true; }
   private clock(t: Target) { const s = this.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock, ${(g.length() / 1000).toFixed(1)} km`; }
   /** Who is after you. Their radar plane lets more of them come at once, and from further off. */
   private hunt(dt: number) {
@@ -430,7 +432,7 @@ export class Flight {
   private scan() {
     const A = this.aware, s = this.sim, f = this.fwd(), L: { t: Target; d: number; w: number; rank: number }[] = [];
     for (const t of this.targets) { if (t.dead > 0) continue; const g = t.pos.clone().sub(s.pos), d = g.length(), a = g.angleTo(f), eyes = d < (A.crew === 'two' ? 5000 : 3500) && (a < 1.2 || A.crew === 'two'); if (!eyes && !t.job && t !== this.awacs && !(A.radar > 0 ? d < A.range && (A.round || a < A.cone) : d < 6500 && a < 0.7)) continue; L.push({ t, d, w: d * (1.9 - 0.9 * Math.cos(a)) * (this.want === 'any' || t.kind === this.want ? 1 : 3), rank: 0 }); }
-    L.sort((a, b) => a.w - b.w); L.forEach((q, i) => (q.rank = i)); this.seen = L; this.spotted = !s.onGround && this.targets.some((t) => t.dead <= 0 && (t.kind === 'air' || t.name === 'Radar' || t.name === 'Ship') && t.pos.distanceTo(s.pos) < this.notice * (t === this.awacs ? 1.3 : 1));
+    L.sort((a, b) => a.w - b.w); L.forEach((q, i) => (q.rank = i)); this.seen = L; this.spotted = !s.onGround && this.targets.some((t) => t.dead <= 0 && (t.kind === 'air' || t.name === 'Radar' || t.name === 'Ship') && t.pos.distanceTo(s.pos) < (t === this.awacs ? this.spot * 1.3 * (1 - 0.45 * this.low) : this.notice) && this.sees(t.pos.clone().setY(t.pos.y + 4), s.pos));
   }
   /** The back-seater talks. */
   private chatter(dt: number) {

@@ -247,16 +247,11 @@ function wholeNozzle(kind: JetKind, stage: 1 | 2 | 3, R: number): Nozzle {
   }
   if (kind === 'vector') {
     burner();
-    if (stage === 1) { // three external paddles
-      petals(0.6, R * 0.82, 14, 'hot', 'steel');
-      for (let i = 0; i < 3; i++) {
-        const a = Math.PI / 2 + (i * Math.PI * 2) / 3, q = new Pre();
-        q.fade('hot', 'alu', -1.55, -0.7, grid((u, v, o) => { const b = (v - 0.5) * 0.95 * lerp(1, 0.8, u); const r = R * lerp(1.06, 0.98, u) + 0.03 * Math.sin(u * 3.1); o.set(Math.sin(b) * r, Math.cos(b) * r, lerp(-0.72, -1.5, u)); }, range(0, 1, 6), range(0, 1, 8)));
-        q.s('steel', strut(V(-0.16, R * 1.02, 0.1), V(-0.12, R * 1.14, -0.95), 0.06, 0.05), strut(V(0.16, R * 1.02, 0.1), V(0.12, R * 1.14, -0.95), 0.06, 0.05), bar(V(0, R * 1.05, -0.1), V(0, R * 1.16, -0.75), 0.035, 8), box(0.4, 0.05, 0.1, V(0, R * 1.12, -0.9)));
-        p.place(q, M(V(), [0, 0, a - Math.PI / 2]));
-      }
-      f.place(flameCone(-0.75, R * 0.74, 4), M()).place(glowDisc(0.6, R * 0.8), M());
-      return { pre: p, flame: f, len: 1.5 };
+    if (stage === 1) { // round nozzle in a swivelling ring
+      p.s('dark', revolve([[0.05, R * 1.01], [-0.1, R * 1.01], [-0.11, R * 0.96]], 40)); p.s('steel', revolve([[-0.1, R * 1.0], [-0.13, R * 1.03], [-0.25, R * 1.03], [-0.28, R * 0.99]], 40));
+      petals(0.62, R * 0.8, 14, 'hot', 'steel', R * 0.99, -0.28); for (let i = 0; i < 4; i++) { const a = ((i + 0.5) / 4) * 6.2832; p.s('alu', box(0.07, 0.05, 0.14, V(Math.cos(a) * R * 1.03, Math.sin(a) * R * 1.03, -0.19), [0, 0, a + Math.PI / 2])); }
+      f.place(flameCone(-0.95, R * 0.72, 4), M()).place(glowDisc(0.6, R * 0.8), M());
+      return { pre: p, flame: f, len: 1.0 };
     }
     if (stage === 2) { // ball-joint round nozzle
       p.s('dark', revolve([[0.05, R * 1.0], [-0.06, R * 1.0], [-0.07, R * 0.9]], 40));
@@ -266,19 +261,20 @@ function wholeNozzle(kind: JetKind, stage: 1 | 2 | 3, R: number): Nozzle {
       f.place(flameCone(-1.0, R * 0.72, 4.4), M()).place(glowDisc(0.6, R * 0.8), M());
       return { pre: p, flame: f, len: 1.05 };
     }
-    // flat two-dimensional nozzle
-    const W = R * 1.0, H = R * 0.42, L = 1.25;
-    const lf = new Loft([{ z: 0.05, w: R, t: R, n: 2 }, { z: -0.35, w: W * 1.02, t: R * 0.82, n: 3.4 }, { z: -0.75, w: W * 1.02, t: R * 0.6, n: 7 }]);
-    p.fade('steel', 'dark', -0.75, 0, ...lf.skin(range(0.05, -0.75, 8)));
+    // flat nozzle: the round duct squares off smoothly into two long flaps with closed sides, each ending in one shallow point
+    const W = R * 0.98, z1 = -0.62, z2 = -1.3, H1 = R * 0.66, H2 = R * 0.36, y = (z: number) => lerp(H1, H2, smooth(0, 1, (z1 - z) / (z1 - z2)) * 0.5 + ((z1 - z) / (z1 - z2)) * 0.5), end = (u: number) => z2 - 0.2 * (1 - Math.abs(u * 2 - 1));
+    const lf = new Loft([{ z: 0.05, w: R, t: R, n: 2 }, { z: -0.2, w: R, t: R * 0.97, n: 2.2 }, { z: -0.45, w: R * 0.99, t: R * 0.78, n: 4.5 }, { z: z1, w: W, t: H1, n: 12 }]);
+    p.fade('steel', 'dark', z1 - 0.2, 0.1, ...lf.skin(range(0.05, z1, 12), { na: 56 }));
     for (const s of [1, -1]) {
-      const tooth = (u: number) => 0.16 * Math.abs(((u * 3) % 1) * 2 - 1);
-      const plate = (off: number) => grid((u, v, o) => o.set((u - 0.5) * 2 * W, s * (lerp(R * 0.6, H * 0.62, v) - off), lerp(-0.75, -L - tooth(u), v)), range(0, 1, 24), [0, 0.5, 1], { flip: s < 0 });
-      p.fade('hot', 'steel', -L, -0.75, plate(0)); p.fade('ceramic', 'burnt', -L, -0.6, plate(0.06));
-      p.s('steel', box(0.06, R * 0.95, 0.62, V(s * W, 0, -1.02)), box(0.05, R * 0.5, 0.2, V(s * W, 0, -1.4)));
+      const flap = (off: number, flip: boolean) => grid((v, u, o) => { const z = lerp(z1, end(u), v); o.set((u * 2 - 1) * (W - off), s * (y(Math.max(z, z2)) - off * 0.8), z); }, range(0, 1, 8), range(0, 1, 16), { flip });
+      p.fade('hot', 'steel', z2 - 0.15, z1 - 0.15, flap(0, s > 0)); p.fade('ceramic', 'burnt', z2 - 0.1, z1, flap(0.045, s < 0));
+      p.s('steel', grid((v, u, o) => { const z = end(u); o.set((u * 2 - 1) * W, s * (H2 - v * 0.036), z - 0.001); }, [0, 1], range(0, 1, 16), { flip: s > 0 })); // trailing edge
+      for (const u of [0.25, 0.5, 0.75]) p.s('dark', grid((v, t, o) => { const z = lerp(z1 - 0.06, end(u) + 0.05, v); o.set((u * 2 - 1) * W + (t - 0.5) * 0.014, s * (y(Math.max(z, z2)) + 0.003), z); }, range(0, 1, 5), [0, 1], { flip: s > 0 })); // seams
+      for (const [off, flip] of [[0, s > 0], [0.04, s < 0]] as const) p.fade('burnt', 'steel', z2, z1, grid((v, t, o) => { const z = lerp(z1, z2, v), h = y(z); o.set(s * (W - off), lerp(-h, h, t), z); }, range(0, 1, 6), [0, 0.5, 1], { flip: !flip })); // closed sides
     }
-    p.fade('black', 'burnt', -0.75, 0.4, ...new Loft([{ z: 1.3, w: R * 0.84, t: R * 0.84 }, { z: 0, w: R * 0.84, t: R * 0.8, n: 2.4 }, { z: -0.75, w: W * 0.97, t: R * 0.54, n: 7 }]).skin(range(1.3, -0.75, 10)));
-    f.place(flameCone(-L, R * 0.95, 4.2, 1, 0.3), M()).place(glowDisc(0.6, R * 0.8), M());
-    return { pre: p, flame: f, len: L + 0.15 };
+    p.fade('black', 'burnt', z1, 0.4, ...new Loft([{ z: 1.3, w: R * 0.84, t: R * 0.84 }, { z: 0, w: R * 0.84, t: R * 0.82, n: 2.4 }, { z: z1, w: W * 0.95, t: H1 * 0.92, n: 8 }]).skin(range(1.3, z1, 10)));
+    f.place(flameCone(z2, R * 0.92, 4.2, 1, 0.34), M()).place(glowDisc(0.6, R * 0.8), M());
+    return { pre: p, flame: f, len: 1.5 };
   }
   // ramjet: plain bell with a plug
   const L = 0.85 + stage * 0.12, e = R * (1.04 + stage * 0.05);

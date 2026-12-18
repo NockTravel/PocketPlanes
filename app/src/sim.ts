@@ -12,10 +12,10 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (
 export interface Craft { /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
   thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
-  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean;
+  heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean; /** flies on its nozzles past the stall */ agile?: boolean; /** low-level kit */ low?: boolean;
 }
 type Lean = Omit<Report, 'run' | 'warns' | 'launchMax' | 'landMax' | 'dashMax'>;
-export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough' });
+export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough', agile: r.agile, low: r.low });
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
   return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
@@ -78,8 +78,9 @@ export class Sim {
   place(x: number, z: number, y: number | null, heading: number, v: number, fuel = this.c.fuel0) {
     const g = this.ground(x, z); this.onGround = y === null; this.pos.set(x, y === null ? g.y + this.h0 : y, z); this.heading = heading; this.fuel = fuel; this.weigh();
     this.vel.set(Math.sin(heading) * v, 0, Math.cos(heading) * v); this.q.setFromAxisAngle(Y, heading); this.nose = this.onGround ? this.sit : 0; this.alpha = this.nose; this.airborneOnce = !this.onGround;
-    Object.assign(this, { keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
+    Object.assign(this, { post: 0, following: false, keep: 0, loop: false, slip: 0, n: 1, rr: 0, hot: 0.3, stress: 0, fire: 0, shake: 0, end: null, touch: null, stalled: false, down: false, jet: 0, cat: null, hold: false, slab: 0, trap: 0, event: '', heavy: false, sx: 0, sy: 0, yr: 0, wash: 0, missed: false });
   }
+  /** how far past the stall it is hanging on its nozzles, 0 to 1 */ post = 0; /** riding the shape of the ground */ following = false;
   /** climb angle to hold once the stick is let go */ private keep = 0; private loop = false; private slip = 0;
   /** slowing on reverse thrust, m/s2 */ reverse = 0;
   crash(title: string, text: string) { if (!this.end) this.end = { title, text }; }
@@ -90,7 +91,9 @@ export class Sim {
     if (load > 1 && c.heatSeconds < 1e6) this.hot += ((0.7 / c.heatSeconds) * dt * (load - 1)) / (c.heat - 1);
     else this.hot = Math.max(0.3 + 0.55 * load, this.hot - (1.02 - load) * 0.09 * dt);
     if (this.hot > 1.12) { this.fire += dt; if (this.fire > 8) this.crash('Engine fire', 'It ran past its heat limit for too long. Ease the throttle when the heat bar turns red.'); } else this.fire = Math.max(0, this.fire - dt);
-    this.fuel = Math.max(0, this.fuel - (Math.max(s, 0.04) * c.burn * dt) / c.fuelKg);
+    // thick air down low costs fuel, an afterburner most of all. The low-level kit halves the penalty
+    const h = this.pos.y, thirst = lerp(1.4, 0.62, clamp(h / 6000)) * (c.burner && s > 0.68 ? 1 + 0.5 * clamp(1 - h / 3000) : 1);
+    this.fuel = Math.max(0, this.fuel - (Math.max(s, 0.04) * c.burn * dt * (c.low && thirst > 1 ? 1 + (thirst - 1) * 0.5 : thirst)) / c.fuelKg);
     return this.fuel > 0 ? (this.hot > 1 ? 0.6 : 1) : 0;
   }
 
@@ -111,8 +114,10 @@ export class Sim {
     const T = this.thrustAt(this.power, V) * this.engine(dt, this.share(this.power)) * (1 - c.blank * clamp((this.n - 3) / 3)); if (this.end) return;
 
     // ---- lift. The stick asks for a push in some direction, the plane banks to point its wings that way, and the air decides how much there is
-    const Vs = this.stall(), avail = (V / Vs) ** 2, F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
-    const cosG = Math.sqrt(Math.max(0, 1 - F.y * F.y)), rate = ((Math.min(c.roll, 220) * Math.PI) / 180) * clamp(V / (Vs * 2), 0.3, 1);
+    const Vs = this.stall(), avail = (V / Vs) ** 2 + (c.agile ? ((0.6 * T) / (this.mass * G)) * clamp((230 - V) / 90) : 0), F = this.vel.clone().normalize(), U = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), bank = this.bank(), x = this.sx, y = this.sy, pow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
+    const cosG = Math.sqrt(Math.max(0, 1 - F.y * F.y)), rate = ((Math.min(c.roll, 220) * Math.PI) / 180) * clamp(V / (Vs * 2), c.agile ? 0.7 : 0.3, 1);
+    // low-level kit: below 400 m it looks ahead and rides the shape of the ground
+    let tfr: number | null = null; if (c.low && !i.gearDown && V > Vs * 1.3 && this.agl() < (this.following ? 480 : 400)) { const over = 48 + V * 0.08, top = this.ground(this.pos.x, this.pos.z).y + over - this.pos.y; tfr = top / (V * (top > 0 ? 1.6 : 3)); for (const t of [0.5, 1, 1.6, 2.3, 3.1, 4, 5, 6.2, 7.6, 9.2]) tfr = Math.max(tfr, (this.ground(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t).y + over - this.pos.y) / (V * Math.max(0.5, t - 0.7))); tfr = clamp(tfr, -0.17, 0.7); } this.following = tfr !== null;
     let want: number, ask: number, slip = 0;
     if (!i.free) this.keep = F.y;
     if (i.easy || i.free) {
@@ -120,9 +125,9 @@ export class Sim {
       if (over) { want = cosG * U.y + pow(y, 1.25) * (top - 0.5); ask = x * rate * 0.6; }
       else {
         if (i.free && (this.keep < 0.05 || V < Vs * 1.6)) this.keep *= Math.exp(-dt * 1.4); // let go: a climb carries on while there is speed for it, a dive levels out
-        const path = i.gearDown ? clamp(F.y, -0.06, 0.05) : Math.max(clamp(this.keep, -0.3, 0.42), this.agl() < 160 && V > Vs * 1.3 ? 0.07 : -1); let up = cosG, side = 0;
-        if (i.free) up += clamp((path - F.y) * 2, F.y > 0 && this.agl() < 80 ? 0 : -1.2, 2.2);
-        else { up += y >= 0 ? pow(y, 1.25) * Math.max(0, top - cosG) : -pow(-y, 1.25) * Math.min(2.2, 0.55 * top + 0.5); side = pow(x, 1.3) * 0.88 * Math.sqrt(Math.max(0.12, top * top - 1)); }
+        const path = tfr !== null ? tfr : i.gearDown ? clamp(F.y, -0.06, 0.05) : Math.max(clamp(this.keep, -0.3, 0.42), this.agl() < 160 && V > Vs * 1.3 ? 0.07 : -1); let up = cosG, side = 0;
+        if (tfr !== null && (i.free || Math.abs(y) < 0.1)) up += clamp(((tfr - F.y) * V) / (G * 0.9), -1.2, Math.max(0.5, Math.min(5, top - cosG))); else if (i.free) up += clamp((path - F.y) * 2, F.y > 0 && this.agl() < 80 ? 0 : -1.2, 2.2);
+        if (!i.free) { up += y >= 0 ? pow(y, 1.25) * Math.max(0, top - cosG) : -pow(-y, 1.25) * Math.min(2.2, 0.55 * top + 0.5); side = pow(x, 1.3) * 0.88 * Math.sqrt(Math.max(0.12, top * top - 1)); }
         const l = Math.hypot(up, side); if (l > top) { up *= top / l; side *= top / l; }
         const tilt = Math.atan2(side, Math.max(up, 0.3)); let gap = tilt - bank; if (gap > Math.PI) gap -= 2 * Math.PI; if (gap < -Math.PI) gap += 2 * Math.PI;
         ask = clamp(gap * (i.free ? 3.6 : 4.8), -rate, rate); want = up * Math.cos(bank) + side * Math.sin(bank); if (V > Vs * 1.25) slip = clamp(side - this.n * Math.sin(bank), -1.6, 1.6) * 0.6; // rudder: the nose starts round while the wings are still rolling
@@ -132,18 +137,20 @@ export class Sim {
       want = y >= 0 ? lerp(hold, top, pow(y, 1.35)) : lerp(hold, -Math.min(3, avail * 0.6), pow(-y, 1.35)); ask = pow(x, 1.5) * rate - c.lean * 0.5 * clamp((2 * Vs) / V) ** 2; // a lopsided load pulls, less so at speed
     }
     ask = clamp(ask, -rate * (1 + 0.45 * Math.min(0, c.lean)), rate * (1 - 0.45 * Math.max(0, c.lean)));
-    this.stalled = V < Vs * 1.22 && (want > avail * 0.96 || avail < 1); want = clamp(want, -avail * 0.7, avail);
+    // past the stall on the nozzles: slow down, pull right back, and the nose swings round ahead of the path
+    const ps = c.agile && !i.free && this.fuel > 0 && V > 15 ? clamp((y - 0.8) / 0.18) * clamp((200 - V) / 45) : 0; this.post = lerp(this.post, ps, 1 - Math.exp(-dt * (ps > this.post ? 3.4 : 4.2)));
+    this.stalled = !c.agile && V < Vs * 1.22 && (want > avail * 0.96 || avail < 1); want = clamp(want, -avail * 0.7, avail);
     const heavy = Math.max(0, -c.balance - 0.2), twitch = Math.max(0, c.balance - 0.2);
     this.n = lerp(this.n, want * (1 + twitch * 0.1 * Math.sin(this.time * 9)), 1 - Math.exp(-dt / ((0.085 * (1 + heavy * 2.5)) / (1 + twitch))));
 
     // ---- drag: tuned so full throttle settles at the speed shown in the hangar. Throttle shut opens the airbrakes a little, the brake all the way, easing off before it can stall
-    const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2);
+    const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2) + this.post * this.post * 0.55 * V * V * c.area;
     this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, (T - D) / this.mass); this.slip = lerp(this.slip, slip, 1 - Math.exp(-dt * 14)); if (Math.abs(this.slip) > 0.01) { const l = Math.hypot(F.x, F.z) || 1; this.a.x -= (F.z / l) * this.slip * G; this.a.z += (F.x / l) * this.slip * G; }
     this.vel.addScaledVector(this.a, dt);
     const nF = this.a.copy(this.vel).normalize(); this.q.premultiply(tmpQ.setFromUnitVectors(F.set(0, 0, 1).applyQuaternion(this.q), nF)); // keep the frame lined up with the path
     this.rr = lerp(this.rr, ask, 1 - Math.exp(-dt / 0.1));
     this.q.premultiply(tmpQ.setFromAxisAngle(nF, this.rr * dt)).normalize();
-    this.alpha = lerp(this.alpha, clamp((this.n / Math.max(avail, 0.2)) * 0.23, -0.14, 0.32) + (this.stalled ? 0.04 : 0), 1 - Math.exp(-dt * 9));
+    this.alpha = lerp(this.alpha, clamp((this.n / Math.max(avail, 0.2)) * 0.23, -0.14, 0.32) + (this.stalled ? 0.04 : 0) + this.post * 1.12, 1 - Math.exp(-dt * 9));
     this.heading = Math.atan2(nF.x, nF.z); this.jet = 0;
     this.pos.addScaledVector(this.vel, dt);
 

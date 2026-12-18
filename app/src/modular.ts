@@ -22,7 +22,7 @@ export interface Modular {
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
-  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; stealth: boolean; supercruise: boolean; smoke: boolean;
+  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
@@ -47,6 +47,7 @@ export function normalise(a: Modular): Modular {
   const s = { ...a };
   if (s.role === 'aerobatic') Object.assign(s, { gun: 'none', missile: 'none', bomb: 'none', tanks: false, armour: false, flares: false, jammer: false, turret: false, radar: 0, stealth: false });
   if (!['carrier', 'vertical', 'rough'].includes(s.ops)) s.ops = 'runway';
+  s.agile = !!s.agile; s.low = !!s.low && s.role !== 'aerobatic';
   s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || (s.crew === 'solo' && s.loc !== 'boom') ? 'wingman' : 'ai');
   s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
@@ -251,26 +252,28 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
       if (s.engine === 'ramjet' || (s.engine === 'afterburner' && s.stage === 1)) n.s('dark', revolve([[zi + 0.62, 0.005], [zi - 0.1, out * 0.8], [zi - 0.9, out * 0.7]], 24, 0, 6.2832, 1).translate(sd * (q.w + 0.03), yc, 0));
 n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
-    if (s.intake === 'chin') {
-      const n = mk('Chin intake', 'aero', V(0, -1.1, 0.3)), w = 0.56 * big * (0.92 + s.stage * 0.04), h = 0.27 * big, y = q.y - q.b - h - 0.07, f = s.stealth ? 0.8 : 0;
-      const lf = new Loft([{ z: zi + 0.3, y, w, t: h, b: h * 1.15, n: 3.4, nb: 2.6, f }, { z: zi - 1.2, y: y + 0.03, w: w * 1.06, t: h, b: h * 1.25, n: 3.2, nb: 2.7, f }, { z: along(0.6), y: y + 0.22 * F.T.cs, w: w * 1.04, t: h, b: h * 1.35, n: 3, nb: 2.6, f }, { z: D[0] - 0.8 * k, y: y + 0.5 * F.T.cs, w: w * 0.8, t: h * 0.8, b: h * 0.9, n: 2.4, f: f * 0.5 }]);
-      mouth(lf, zi + 0.3, n, (o) => rake * (o.y - y) * 1.1, D[0] - 0.8 * k);
-      n.s('steel', box(w * 1.7, 0.02, 0.6, V(0, y + h + 0.03, zi + 0.35))); n.s('dark', box(w * 0.5, 0.09, 0.9, V(0, y + h + 0.05, zi - 0.1)));
-      if (w > 0.4) n.s('steel', box(0.03, h * 2, 0.8, V(0, y - 0.02, zi - 0.25)));
-    }
-    if (s.intake === 'shoulder') for (const sd of [1, -1]) { // a pair along the top of the body, either side of the spine, hidden from below
-      const n = mk('Shoulder intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 0.7, 1.0, 0.2)), st = s.stealth, z0 = c2 + 0.1 * k, zE = lerp(z0, F.zT, 0.8), size = big * (0.9 + s.stage * 0.05), w = 0.33 * size, h = 0.25 * size, spot = (z: number) => Math.max(body.at(z).w * 0.63, w + 0.16), off = (z: number) => lerp(spot(z0), spot(z), smooth(1.4, 5, z0 - z)); // straight behind the lip, so the dark end of the duct stays inside
-      const x0 = off(z0), slope = (body.skinY(z0, x0 + 0.12) - body.skinY(z0, x0 - 0.12)) / 0.24 * 0.75, sit = (z: number, wk: number, hk: number): Sta => ({ z, x: sd * off(z), y: body.skinY(z, off(z)) + h * (hk - 0.55), w: w * wk, t: h * hk, b: h * (hk + 0.5), n: st ? 4.6 : 3, f: st ? 0.35 : 0 });
-      const lf = new Loft([sit(z0, 1, 1), sit(z0 - 0.7, 1.06, 1.06), sit(z0 - 1.45, 1.08, 1.04), sit(lerp(z0 - 1.5, zE, 0.3), 1.02, 0.9), sit(lerp(z0 - 1.5, zE, 0.68), 0.84, 0.52), sit(zE, 0.5, 0.05)]);
-      mouth(lf, z0, n, (o) => -(st ? 0.75 : 0.3) * (o.x * sd - x0) - rake * 0.7 * (o.y - body.skinY(z0, x0)), zE, (o) => { o.y += slope * (o.x * sd - x0); });
-      n.add('paint', ball(1, V(sd * x0, body.skinY(z0 + 0.35, x0) - 0.03, z0 + 0.3), V(w * 0.86, 0.1 * size, 0.55), 20)); n.add('decal', lf.decal(z0 - 0.45, 0.5, 0.06, 0.2, sd, R('intake')));
-    }
-    if (s.intake === 'dorsal') {
-      const z0 = Math.min(c2 + 0.05, F.T.zi - 0.9 * k), zE = Math.min(F.zT + 1.1 * k, z0 - 1.6), q0 = { ...body.at(z0) }, n = mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), w = 0.46 * big * (0.92 + s.stage * 0.04), h = 0.24 * big, y = q0.y + q0.t + h + 0.04, f = s.stealth ? 0.8 : 0;
-      const lf = new Loft([{ z: z0, y, w, t: h * 1.1, b: h, n: 2.6, nb: 3.4, f }, { z: z0 - 1.2, y: y - 0.02, w: w * 1.05, t: h * 1.2, b: h, n: 2.5, f }, { z: Math.min(lerp(z0, zE, 0.66), z0 - 1.35), y: y - 0.14, w: w * 0.95, t: h * 1.05, b: h, n: 2.3, f: f * 0.6 }, { z: zE, y: body.at(zE).y + body.at(zE).t - 0.1, w: w * 0.6, t: h * 0.35, b: h, n: 2 }]);
-      mouth(lf, z0, n, (o) => -rake * (o.y - y) * 0.9, zE);
-      n.s('steel', box(w * 1.6, 0.02, 0.5, V(0, y - h - 0.02, z0 + 0.1)));
-    }
+    /** A duct that is a swelling of the body's own skin: it follows the curves underneath, its edges melt into them and it fades out towards the tail.
+     *  aC and aW say where round the body it sits and half how far it reaches, H how tall the mouth is, lead moves the lip fore and aft across its width. */
+    const conform = (n: Node, aC: number, aW: number, z0: number, zE: number, H: number, lead: (v: number, h: number) => number, split = false) => {
+      const st = s.stealth, P = V(), Q = V(), N = V(), raise = (z: number, a: number, h: number, o: V3) => { body.p(z, (a + 1) % 1, o); body.p(z, (a + 1.03) % 1, P); body.p(z, (a + 0.97) % 1, Q); N.set(P.y - Q.y, Q.x - P.x, 0).normalize(); o.addScaledVector(N, h); };
+      const A = (v: number) => lerp(aC - aW, aC + aW, v), shape = (v: number, u: number) => { const e = lerp(st ? 0.2 : 0.16, 0.5, smooth(0, 0.8, u)); return smooth(0, e, v) * smooth(0, e, 1 - v); }, tall = (u: number) => H * (u < 0.16 ? 1 + 0.4 * u : 1.064 * (1 - smooth(0.16, 1, u) ** 0.9)), zm = (v: number) => z0 + lead(v, H * shape(v, 0));
+      const inH = (v: number, back: number, f: number) => { const z = zm(v) - back, u = clamp((zm(v) - z) / (zm(v) - zE)); return Math.max(0, Math.min(H * shape(v, 0) * f, tall(u) * shape(v, u) - 0.02)); };
+      const vs = range(0, 1, 30), us = range(0, 1, 30).map((t) => t ** 1.25);
+      n.add('paint', grid((u, v, o) => raise(lerp(zm(v), zE, u), A(v), 0.005 + tall(u) * shape(v, u), o), us, vs));
+      n.add('paint', grid((u, v, o) => { const h = H * shape(v, 0); raise(zm(v) + Math.sin(u * Math.PI) * 0.035 * Math.min(1, h * 8), A(v), 0.005 + h * lerp(0.9, 1, u), o); }, range(0, 1, 4), vs)); // rounded lip
+      n.fade('black', 'duct', z0 - 1.1, z0 + 0.1, grid((u, v, o) => raise(zm(v) - u * 1.02, A(v), 0.005 + inH(v, u * 1.02, lerp(0.9, 0.84, u)), o), range(0, 1, 6), vs, { flip: true }), grid((u, v, o) => raise(zm(v) + 0.02 - u * 1.02, A(v), 0.008, o), range(0, 1, 5), range(0.06, 0.94, 22)));
+      for (const flip of [true, false]) n.s('hole', grid((u, v, o) => raise(zm(v) - 0.98, A(v), 0.005 + inH(v, 0.98, 0.88) * u, o), [0, 1], vs, { flip }));
+      if (st) n.add('paint', grid((u, v, o) => { const z = lerp(0.85, -0.5, u); raise(zm(0.5) + z, A(lerp(0.12, 0.88, v)), 0.003 + H * 0.42 * Math.exp(-((z - 0.02) ** 2) / 0.1) * Math.sin(v * Math.PI) ** 1.5, o); }, range(0, 1, 14), range(0, 1, 16))); // a bump ahead of the lip turns the slow air aside, with no gap to bounce radar
+      else { const pl = (h: number, flip: boolean) => grid((u, v, o) => raise(lerp(zm(v) + 0.2, z0 - 0.7, u), A(lerp(0.1, 0.9, v)), h, o), range(0, 1, 4), range(0, 1, 18), { flip }); n.s('steel', pl(0.05, false), pl(0.04, true)); n.s('dark', pl(0.006, false)); }
+      if (split) { const o = V(), q = V(); raise(zm(0.5) - 0.3, aC, H * 0.9, o); raise(zm(0.5) - 0.3, aC, 0, q); n.s('steel', box(0.03, Math.abs(o.y - q.y), 0.6, V(0, (o.y + q.y) / 2, o.z))); }
+      { const a = aC + aW * 0.45, o = V(), q = V(), z = zm(0.7) - 0.45; raise(z, a, H, o); body.p(z, a, q); n.add('decal', grid((u, v, w) => raise(z + 0.13 - u * 0.26, a + (v - 0.5) * 0.045, H * 1.03 + 0.012, w), [0, 0.5, 1], [0, 0.5, 1], { uv: (u, v) => { const r = R('intake'); return [lerp(r[0], r[2], aC > 0.5 ? 1 - v : v), lerp(r[3], r[1], u)]; } })); void o; void q; }
+      // what the rest of the plane needs to know: how far it stands off the body along the middle
+      const up = aC < 0.5; if (Math.abs(aC - (up ? 0.25 : 0.75)) < 0.01) duct.push(new Loft(range(z0, zE, 7).map((z) => { const q2 = { ...body.at(z) }, h = Math.max(0.005, tall(clamp((z0 - z) / (z0 - zE)))); return { z, y: q2.y + (up ? q2.t : -q2.b), w: q2.w * 0.62, t: up ? h : 0.2, b: up ? 0.2 : h, n: 3 }; })));
+    };
+    if (s.intake === 'chin') conform(mk('Chin intake', 'aero', V(0, -1.1, 0.3)), 0.75, s.stealth ? 0.165 : 0.15, zi + 0.3, D[0] - 1.0 * k, (s.stealth ? 0.34 : 0.4) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 1.2 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0), !s.stealth);
+    if (s.intake === 'shoulder') for (const sd of [1, -1]) // a pair along the top of the body, either side of the spine, hidden from below
+      conform(mk('Shoulder intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 0.7, 1.0, 0.2)), sd > 0 ? 0.146 : 0.354, 0.07, c2 + 0.1 * k, lerp(c2, F.zT, 0.82), (s.stealth ? 0.2 : 0.23) * big * (0.9 + s.stage * 0.05), (v, h) => -(s.stealth ? 0.7 : 0.3) * (sd > 0 ? 1 - v : v) - rake * h);
+    if (s.intake === 'dorsal') { const z0 = Math.min(c2 + 0.05, F.T.zi - 0.9 * k); conform(mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), 0.25, 0.115, z0, Math.min(F.zT + 0.9 * k, z0 - 1.8), (s.stealth ? 0.27 : 0.31) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 0.9 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0)); }
     if (noseIn) { // open nose with the radar in the centre cone
       const n = mk('Nose intake', 'aero', V(0, 0, 3.0)), z0 = F.zN + 1.1 * k, q1 = { ...body.at(F.zN) }, r = q1.w * 0.8 * (0.94 + s.stage * 0.03), y = q1.y;
       const lf = new Loft([{ z: z0, y, w: r, t: r }, { z: z0 - 0.4, y, w: r * 1.1, t: r * 1.1 }, { z: F.zN, y, w: q1.w, t: q1.t }]);
@@ -322,14 +325,22 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   const rear = F.ne && push ? mk('Rear engine', 'engine', V(0, 0, -2.6)) : eng;
   if (tailJet && !push) {
     const pitch2 = s.engine === 'vector';
-    F.ex.forEach(([x, y], i) => {
+    F.ex.forEach(([x, y]) => {
       const at = V(x, y, F.zT), nz = nozzle(jk, s.stage, F.re), h = eng.child('nozzle', at.clone().add(V(0, 0, HINGE)), 'engine');
       h.place(nz.pre, M(at)); eng.place(nz.core, M(at)); addFlame(nz.flame, h, at, M(at));
-      if (vert) swivel.push({ node: h, axis: V(1, 0, 0), kind: pitch2 ? 'vector' : 'nozzle', side: i ? -1 : 1 });
-      if (pitch2) nozzles.push({ node: h, axis: V(1, 0, 0), kind: 'nozzle', side: i ? -1 : 1 });
+      if (vert) swivel.push({ node: h, axis: V(1, 0, 0), kind: pitch2 ? 'vector' : 'nozzle', side: Math.sign(x) });
+      if (pitch2) nozzles.push({ node: h, axis: V(1, 0, 0), kind: 'nozzle', side: Math.sign(x) });
       eng.place(core(F.re * 0.96, (F.wb ? 2.5 : 3.0) * k, s.stage), M(V(x, y, F.zT + 0.35)));
     });
-    nAft.s('black', cap(body.ring(F.zT + 0.01, 40), V(0, 0, -1)));
+    if (vert || s.stealth && s.loc === 'stack') nAft.s('black', cap(body.ring(F.zT + 0.01, 40), V(0, 0, -1)));
+    else { // a short boat-tail closes the body down onto the nozzles, so no gap shows round them
+      const q0 = { ...body.at(F.zT) }, ex = F.ex, xm = Math.max(...ex.map((e) => Math.abs(e[0]))), ya = Math.max(...ex.map((e) => e[1])), yb = Math.min(...ex.map((e) => e[1])), r = F.re * 1.045, yc = (ya + yb) / 2, tl = new Loft([{ z: F.zT + 0.02, x: q0.x, y: q0.y, w: q0.w, t: q0.t, b: q0.b, n: q0.n, nb: q0.nb, f: q0.f }, { z: F.zT - 0.17, y: yc, w: Math.min(q0.w, xm + r), t: Math.min(q0.y + q0.t - yc, (ya - yb) / 2 + r), b: Math.min(q0.b - q0.y + yc, (ya - yb) / 2 + r), n: xm > 0.1 || ya - yb > 0.1 ? 3.4 : 2 }]);
+      nAft.add('paint', ...tl.skin(range(F.zT + 0.02, F.zT - 0.17, 4), { na: 48 })); nAft.s('burnt', cap(tl.ring(F.zT - 0.165, 44), V(0, 0, -1)));
+      if (s.loc === 'tail2') for (const sg of [1, -1]) { // skin carried back between the two, so the engines sit in the body instead of on the end of it
+        const over = (x: number) => { const d = Math.abs(Math.abs(x) - xm); return d < r ? Math.sqrt(r * r - d * d) : 0; }, Y = (x: number) => Math.max(over(x), r * 0.42), top = range(-xm, xm, 18).map((x) => ({ x, y0: Math.abs(tl.skinY(F.zT - 0.16, x, sg > 0) - yc) })), L = F.re * 2.1, fn = (off: number) => (u: number, i: number, o: V3) => { const i0 = Math.min(17, Math.max(0, Math.floor(i))), q = { x: lerp(top[i0].x, top[i0 + 1].x, i - i0), y0: lerp(top[i0].y0, top[i0 + 1].y0, i - i0) }, t = smooth(0, 1, u); o.set(q.x * (1 - 0.1 * u), yc + sg * (lerp(Math.max(q.y0, over(q.x)), Y(q.x), t) + 0.012 - off * u), F.zT - 0.15 - u * L * (1 - 0.94 * (Math.abs(q.x) / Math.max(xm, 0.01)) ** 1.2)); };
+        nAft.add('paint', grid(fn(0), range(0, 1, 8), range(0, 18, 18), { flip: sg < 0 })); nAft.s('dark', grid(fn(0.02), range(0, 1, 8), range(0, 18, 18), { flip: sg > 0 }));
+      }
+    }
   } else if (push) {
     nAft.s('dark', cap(body.ring(F.zT, 40), V(0, 0, -1)));
     rear.place(core(F.wb ? 0.3 : 0.36, 1.7, s.stage), M(V(0, 0, F.zT + 0.5)));

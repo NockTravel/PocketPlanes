@@ -32,6 +32,7 @@ const lifter: Need = { say: 'an engine that runs at a standstill', got: 'a turbo
 const flatPack: Need = { say: 'one engine or two side by side', got: 'a single engine', ok: (s) => s.loc === 'tail1' || s.loc === 'tail2', fit: () => ({ loc: 'tail1' }) };
 const clearTop: Need = { say: 'an intake that leaves room for the lift fan', got: 'cheek intakes', ok: (s) => s.intake !== 'dorsal' && s.intake !== 'shoulder', fit: () => ({ intake: 'cheek' }) };
 const seatFwd: Need = { say: 'the pilot up front, with the lift fan behind', got: 'a forward seat', ok: (s) => s.seat === 'fwd', fit: () => ({ seat: 'fwd' }) };
+const nozzly: Need = { say: 'a vectoring engine', got: 'a vectoring engine', ok: (s) => s.engine === 'vector', fit: (s) => ({ engine: 'vector', loc: inTail(s) ? s.loc : 'tail1' }) };
 const tailed: Need = { say: 'a tail', got: 'a V-tail', ok: (s) => s.fins !== 'none', fit: () => ({ fins: 'vtail' }) };
 const boss: Need = { say: 'a second seat or flight computer to direct them', got: 'a flight computer', ok: (s) => s.crew !== 'solo' || s.loc === 'boom', fit: () => ({ crew: 'computer' }) };
 const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar >= 1, fit: () => ({ radar: 1 }) };
@@ -47,6 +48,8 @@ export const LOCKS: Lock[] = [
   { key: 'engine', value: 'vector', name: 'Vectoring', needs: [tail], drop: () => ({ engine: 'afterburner' }) },
   { key: 'stealth', value: true, name: 'Stealth', needs: [modern, inside, one], drop: () => ({ stealth: false }) },
   { key: 'supercruise', value: true, name: 'Supercruise', needs: [strong, slick], drop: () => ({ supercruise: false }) },
+  { key: 'agile', value: true, name: 'Super-manoeuvring', needs: [nozzly, brain], drop: () => ({ agile: false }) },
+  { key: 'low', value: true, name: 'The low-level kit', needs: [dish], drop: () => ({ low: false }) },
   { key: 'fins', value: 'tailless', name: 'The fin-only tail', needs: [deltaish], drop: () => ({ fins: 'single' }) },
   { key: 'fins', value: 'none', name: 'The tailless layout', needs: [blend, brain], drop: (s) => ({ fins: s.wing === 'diamond' || s.wing === 'lambda' ? 'vtail' : 'single' }) },
   { key: 'ventral', value: true, name: 'Belly strakes', needs: [tailed], drop: () => ({ ventral: false }) },

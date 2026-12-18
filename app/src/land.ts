@@ -8,19 +8,28 @@ import type { Ground } from './sim';
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const FIELD = 12;
+/** River valleys to hide in: one runs up the east side and one crosses it behind the targets. */
+export const river = (z: number) => 2350 + 560 * Math.sin(z * 0.00092 + 0.6) + 190 * Math.sin(z * 0.0029), crossing = (x: number) => 9200 + 620 * Math.sin(x * 0.00081 + 1) + 170 * Math.sin(x * 0.0026);
+/** Metres to the middle of the nearest valley. */
+export const valley = (x: number, z: number) => Math.min(Math.abs(x - river(z)) / Math.hypot(1, 0.515 * Math.cos(z * 0.00092 + 0.6) + 0.551 * Math.cos(z * 0.0029)), Math.abs(z - crossing(x)) / Math.hypot(1, 0.502 * Math.cos(x * 0.00081 + 1) + 0.442 * Math.cos(x * 0.0026)));
 export function height(x: number, z: number) {
   const s = Math.sin, u = x + 260 * s(z * 0.0011 + 1.3) + 90 * s(z * 0.0037 + x * 0.0013), v = z + 260 * s(x * 0.0009 + 0.7) + 90 * s(x * 0.0031 - z * 0.0017);
   let h = 45 + 110 * s(u * 0.00052 + 0.4) * s(v * 0.00047 + 1.9) + 66 * s(u * 0.0012 + v * 0.0009) + 34 * s(u * 0.0023 - v * 0.0029 + 1) + 15 * s(u * 0.0061 + v * 0.0047) * s(v * 0.0053) + 5 * s(u * 0.013) * s(v * 0.011);
   h += ss(2400, 9000, x) * 420 * (0.5 + 0.5 * s(u * 0.0009 + v * 0.0007));
+  const d = valley(x, z), k = 1 - ss(95, 430, d), rim = ss(170, 520, d) * (1 - ss(720, 1500, d)); const near = 1 - ss(600, 1100, d); h = (h + (Math.max(h, 16) - h) * near + 190 * rim) * (1 - k) + (d < 26 ? -3 : -3 + 12 * ss(26, 60, d)) * k;
   const sea = ss(2500, 3700, -x + 420 * s(z * 0.0009)); h = h * (1 - sea) - 40 * sea;
   const flat = (1 - ss(420, 1300, Math.abs(x))) * (1 - ss(6300, 7600, Math.abs(z)));
   return h * (1 - flat) + FIELD * flat;
 }
-const H_GLSL = /* glsl */ `
+const V_GLSL = /* glsl */ `
+ float VD(vec2 p){ float x=p.x,z=p.y; return min(abs(x-(2350.+560.*sin(z*.00092+.6)+190.*sin(z*.0029)))/length(vec2(1.,.515*cos(z*.00092+.6)+.551*cos(z*.0029))), abs(z-(9200.+620.*sin(x*.00081+1.)+170.*sin(x*.0026)))/length(vec2(1.,.502*cos(x*.00081+1.)+.442*cos(x*.0026)))); }`;
+const H_GLSL = V_GLSL + /* glsl */ `
  float ss(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
  float H(vec2 p){ float x=p.x,z=p.y; float u=x+260.*sin(z*.0011+1.3)+90.*sin(z*.0037+x*.0013), v=z+260.*sin(x*.0009+.7)+90.*sin(x*.0031-z*.0017);
   float h=45.+110.*sin(u*.00052+.4)*sin(v*.00047+1.9)+66.*sin(u*.0012+v*.0009)+34.*sin(u*.0023-v*.0029+1.)+15.*sin(u*.0061+v*.0047)*sin(v*.0053)+5.*sin(u*.013)*sin(v*.011);
-  h+=ss(2400.,9000.,x)*420.*(.5+.5*sin(u*.0009+v*.0007)); float sea=ss(2500.,3700.,-x+420.*sin(z*.0009)); h=h*(1.-sea)-40.*sea;
+  h+=ss(2400.,9000.,x)*420.*(.5+.5*sin(u*.0009+v*.0007)); float d=VD(p);
+  float k=1.-ss(95.,430.,d), rim=ss(170.,520.,d)*(1.-ss(720.,1500.,d)); h=(mix(h,max(h,16.),1.-ss(600.,1100.,d))+190.*rim)*(1.-k)+(d<26.?-3.:-3.+12.*ss(26.,60.,d))*k;
+  float sea=ss(2500.,3700.,-x+420.*sin(z*.0009)); h=h*(1.-sea)-40.*sea;
   float fl=(1.-ss(420.,1300.,abs(x)))*(1.-ss(6300.,7600.,abs(z))); return h*(1.-fl)+12.*fl; }`;
 
 /** The carrier: anchored west of the field, bow to +z. Deck outline is half-width to port and starboard at a few stations. */
@@ -55,7 +64,7 @@ export class Land {
   constructor(kit: Kit, mobile: boolean) {
     const uN = { value: noiseMap() }; this.u = { uN, uO: { value: new THREE.Vector2() }, uSun: { value: this.sunDir }, uT: { value: 0 }, uPl: { value: new THREE.Vector4(0, 0, 0, 1e4) }, uPs: { value: new THREE.Vector2(10, 10) } };
     // ---- ground: one grid, fine underneath and coarse far away
-    const n = mobile ? 52 : 68, line: number[] = []; for (let i = -n; i <= n; i++) line.push(Math.sign(i) * 24 * Math.abs(i) * (1 + Math.pow(Math.abs(i) / (n * 0.34), 2.15)));
+    const n = mobile ? 66 : 90, line: number[] = []; for (let i = -n; i <= n; i++) line.push(Math.sign(i) * 24 * Math.abs(i) * (1 + Math.pow(Math.abs(i) / (n * 0.42), 2.2)));
     const W = line.length, pos = new Float32Array(W * W * 3), idx: number[] = [];
     for (let i = 0; i < W; i++) for (let j = 0; j < W; j++) { pos[(i * W + j) * 3] = line[j]; pos[(i * W + j) * 3 + 2] = line[i]; if (i < W - 1 && j < W - 1) { const a = i * W + j; idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
@@ -63,13 +72,13 @@ export class Land {
       uniforms: this.u,
       vertexShader: `uniform vec2 uO; varying vec3 vW; varying vec3 vN; varying float vH; ${H_GLSL}
         void main(){ vec2 p=position.xz+uO; float h=H(p); float e=10.+length(position.xz)*.03; vN=normalize(vec3(H(p-vec2(e,0.))-H(p+vec2(e,0.)),2.*e,H(p-vec2(0.,e))-H(p+vec2(0.,e)))); vH=h; vec3 w=vec3(p.x,max(h,0.),p.y); vW=w; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
-      fragmentShader: NOISE + /* glsl */ `
+      fragmentShader: NOISE + V_GLSL + /* glsl */ `
         varying vec3 vW; varying vec3 vN; varying float vH; uniform float uT; uniform vec4 uPl; uniform vec2 uPs;
         float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; float w=max(fwidth(p.x)+fwidth(p.y),.02); return 1.-smoothstep(-w,w,max(d.x,d.y)); }
         float pw2(vec2 p){ return max(fwidth(p.x)+fwidth(p.y),.05); }
         void main(){ vec2 p=vW.xz; vec3 V=vW-cameraPosition; float D=length(V); V/=D; vec3 n=normalize(vN); vec3 c; float spec=0.;
          vec2 m=p;
-         if(vH<.0){ float dp=clamp(-vH/34.,0.,1.); vec2 w=m*.03; float a=n2(w*1.7+uT*.35)-n2(w*1.7+3.-uT*.3), b=n2(w.yx*1.9-uT*.33)-n2(w.yx*1.9+5.+uT*.28); float nr=smoothstep(260.,20.,D); a+=nr*.3*(n2(w*9.+uT*.9)-n2(w*9.+7.-uT*.8)); b+=nr*.3*(n2(w.yx*10.-uT*.85)-n2(w.yx*10.+3.+uT*.8)); float fl=1./(1.+D*.0012); n=normalize(vec3(a*.28*fl,1.,b*.28*fl));
+         float rd=VD(p)+(n2(p*.02)-.5)*9.; bool wet=vH<.0||(rd<38.&&vH<40.); if(wet){ float dp=max(clamp(-vH/34.,0.,1.),smoothstep(38.,8.,rd)*.3); vec2 w=m*.03; float a=n2(w*1.7+uT*.35)-n2(w*1.7+3.-uT*.3), b=n2(w.yx*1.9-uT*.33)-n2(w.yx*1.9+5.+uT*.28); float nr=smoothstep(260.,20.,D); a+=nr*.3*(n2(w*9.+uT*.9)-n2(w*9.+7.-uT*.8)); b+=nr*.3*(n2(w.yx*10.-uT*.85)-n2(w.yx*10.+3.+uT*.8)); float fl=1./(1.+D*.0012); n=normalize(vec3(a*.28*fl,1.,b*.28*fl));
            c=mix(vec3(.10,.36,.36),vec3(.018,.10,.16),dp); float fr=pow(1.-max(dot(-V,n),0.),4.); vec3 r=reflect(V,n); r.y=abs(r.y); c=mix(c,sky(r),.08+.6*fr); spec=pow(max(dot(r,uSun),0.),240.)*.9; c=mix(vec3(.72,.74,.70),c,smoothstep(.0,.06,dp+ (n2(m*.06+uT*.12)-.5)*.05)); 
          } else {
            float a=f2(m*.0042), b=f2(m*.021+9.), d=n2(m*.31); c=mix(vec3(.115,.135,.050),vec3(.235,.205,.095),smoothstep(.34,.66,a)); c*=.78+.44*b; c*=.9+.2*d*smoothstep(900.,60.,D); float gr=D<220.?(n2(m*2.3)-.5)*smoothstep(220.,15.,D):0.; c*=1.+gr*.5;
@@ -92,7 +101,7 @@ export class Land {
          }
          // the plane's own shadow
          vec2 q=p-(uPl.xy+vec2(0.)-uSun.xz/uSun.y*uPl.w); float ch=cos(uPl.z),sh=sin(uPl.z); vec2 l=vec2(q.x*ch-q.y*sh,q.x*sh+q.y*ch); float so=1.+uPl.w*.02; float fz=max(1.-length(l/vec2(uPs.x*.07*so,uPs.x*.5*so)),1.-length(l/vec2(uPs.y*.5*so,uPs.x*.13*so))); float shd=smoothstep(0.,.35*so,fz)*.62/(1.+uPl.w*.012);
-         float dl=max(dot(n,uSun),0.); if(vH>=0.) c*=vec3(.42,.50,.60)*.9+vec3(1.5,1.34,1.08)*1.75*dl*(1.-shd); else c*=1.-shd*.5; c+=spec*vec3(1.,.9,.7);
+         float dl=max(dot(n,uSun),0.); if(!wet) c*=vec3(.42,.50,.60)*.9+vec3(1.5,1.34,1.08)*1.75*dl*(1.-shd); else c*=1.-shd*.5; c+=spec*vec3(1.,.9,.7);
          float f=1.-exp(-pow(D/11500.,1.7)); vec3 hz=sky(normalize(vec3(V.x,.012,V.z))); c=mix(c,hz,f);
          gl_FragColor=vec4(c,1.);
          #include <tonemapping_fragment>
