@@ -16,6 +16,7 @@ export function bases(spec: Spec, c: Craft): Base[] {
   const there = (id: Site) => out.push({ id, name: SITE[id], need: 0, have: 0, ok: true, why: '' });
   if (spec.kind === 'delivery') { if (spec.gear === 'floats') return out; add('field', 'field'); if (spec.frame !== 'freighter') { add('road', 'road'); add('dirt', 'dirt'); } return out; }
   if (spec.kind === 'bomber') { add('field', 'field'); return out; }
+  if (spec.kind === 'patrol') { if (c.ops === 'carrier') there('ship'); add('field', 'field'); if (spec.frame === 'deck') add('road', 'road'); return out; }
   const s = normalise(spec), dusty = isJet(s) && inTail(s) && s.intake === 'chin';
   if (s.ops === 'vertical') { there('pad'); out.push({ id: 'field', name: SITE.field, need: 0, have: 0, ok: true, why: '' }); there('ship'); there('road'); there('farp'); return out; }
   if (s.ops === 'carrier') there('ship'); add('field', 'field');

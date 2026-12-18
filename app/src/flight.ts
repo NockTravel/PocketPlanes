@@ -9,22 +9,25 @@ import { ease, rig, stance } from './rig';
 import { analyse } from './systems';
 import { bases, SITE, type Base, type Site } from './bases';
 import { FARP, FIELD, Land, PAD, SHIP, STRIPS, ground, height, shipAt, wire } from './land';
+import { normalisePatrol, patrolStats } from './patrol';
 import { STRING, bomberStats, ghostly, normaliseBomber } from './bomber';
 import { Cab } from './cab';
 import { Mirrors } from './mirrors';
 import { Friends } from './wing';
-import { Sim, craftFrom, craftFromBomber, craftFromDelivery, launchMax, type Input } from './sim';
+import { War, type Sam } from './war';
+import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, type Input } from './sim';
 import { FLEET, type Spec } from './specs';
 
 export type Start = 'takeoff' | 'air' | 'approach';
 export type { Site } from './bases';
 export interface Tanker { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; heading: number; speed: number; t: number; /** taking fuel */ link: boolean; /** flying itself to the hose */ join: boolean; leaving: boolean; tug: number; hose: THREE.Line; cone: THREE.Object3D; tip: THREE.Vector3 }
 type Kind = 'air' | 'ground';
-export interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number; /** coming after you */ job: boolean; /** seconds to its next burst, below zero while firing */ gun: number }
-interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number; /** dropped by the crew on this */ goal?: Target; /** fired at you */ foe?: boolean; /** fired by a friend, and how hard it can turn, g */ by?: unknown; pull?: number }
-const STORE: Partial<Record<StoreKey, { label: string; mode: 'air' | 'lock' | 'fall' | 'rocket' | 'drop'; range?: number; cone?: number; time?: number; blast?: number }>> = {
+export interface Target { o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; r: number; hp: number; max: number; kind: Kind; name: string; dead: number; seed: number; /** seconds left of running from you */ alert: number; bank: number; /** coming after you */ job: boolean; /** seconds to its next burst, below zero while firing */ gun: number; /** has a radar that can be heard and homed on */ emit?: boolean; /** hidden until found: its name in the saved map */ site?: string; found?: boolean; sam?: Sam; /** under water */ deep?: boolean }
+interface Shot { key: StoreKey | 'rocket'; o: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Target | null; life: number; /** dropped by the crew on this */ goal?: Target; /** fired at you */ foe?: boolean; /** fired by a friend, and how hard it can turn, g */ by?: unknown; pull?: number; /** the missile site steering it */ site?: Target }
+const STORE: Partial<Record<StoreKey, { label: string; mode: 'air' | 'lock' | 'fall' | 'rocket' | 'drop' | 'shoot' | 'buoy'; /** only homes on radars */ emit?: boolean; /** has a rocket motor */ motor?: boolean; range?: number; cone?: number; time?: number; blast?: number }>> = {
   heat: { label: 'Heat', mode: 'air', range: 3800, cone: 0.42, time: 0.7, blast: 16 }, radar: { label: 'Radar', mode: 'air', range: 9000, cone: 0.5, time: 1.1, blast: 18 }, long: { label: 'Long', mode: 'air', range: 16000, cone: 0.55, time: 1.5, blast: 22 },
   iron: { label: 'Bombs', mode: 'fall', blast: 62 }, guided: { label: 'Laser', mode: 'lock', range: 7000, cone: 0.65, time: 0.7, blast: 55 }, glide: { label: 'Glide', mode: 'lock', range: 14000, cone: 0.7, time: 0.8, blast: 40 }, rockets: { label: 'Rockets', mode: 'rocket', blast: 20 }, tank: { label: 'Tanks', mode: 'drop', blast: 14 },
+  arm: { label: 'Anti-radar', mode: 'lock', emit: true, motor: true, range: 15000, cone: 0.9, time: 0.9, blast: 34 }, torp: { label: 'Torpedo', mode: 'fall', blast: 20 }, camera: { label: 'Photo', mode: 'shoot' }, buoy: { label: 'Buoy', mode: 'buoy' },
 };
 const GUN = { none: null, mg: { rate: 22, dmg: 1, spread: 0.004, v: 820 }, cannon: { rate: 12, dmg: 3, spread: 0.003, v: 880 }, rotary: { rate: 34, dmg: 2, spread: 0.0045, v: 1000 } };
 const G = 9.81, lerp = (a: number, b: number, t: number) => a + (b - a) * t, clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -52,7 +55,7 @@ export class Flight {
   paused = false; mode: Start = 'takeoff'; hits = 0; note = { text: '', t: 0 }; gunOn = false; ammo = 0;
   /** weapon types still on the racks, and which one the button fires */ types: { key: StoreKey; left: number }[] = []; pick = 0; lock: { t: Target | null; k: number } = { t: null, k: 0 };
   site: Site = 'field'; /** vertical planes: take a short run instead of going straight up */ dash = false; inside = false; tanker: Tanker | null = null; /** targets you know about, most pressing first */ seen: { t: Target; d: number; rank: number }[] = []; private cab: Cab | null = null; /** two small mirrors at the top corners of the cockpit view */ mirrors: Mirrors | null = null; private eye = V(); private hide: THREE.Object3D[] = []; private camR = new THREE.Quaternion(); private pull = 0; private vLast = 0; private motes!: THREE.LineSegments; private moteP: THREE.Vector3[] = []; private call = 6; private told = new Set<Target>(); private limits: { up: number; down: number } | null = null;
-  private land: Land; private sun = new THREE.DirectionalLight(0xfff1dc, 3.3); private puffs: Puffs; private t = 0; private camQ = new THREE.Quaternion(); private cz = 0; private st = { hook: 0, probe: 0, gear: 0, doors: 0, droop: 0, flap: 0, burn: 0, r: 0, p: 0 };
+  private land: Land; private sun = new THREE.DirectionalLight(0xfff1dc, 3.3); puffs: Puffs; private t = 0; private camQ = new THREE.Quaternion(); private cz = 0; private st = { hook: 0, probe: 0, gear: 0, doors: 0, droop: 0, flap: 0, burn: 0, r: 0, p: 0 };
   // ---- enemies
   /** they only fly about, and never come for you */ calm = false; /** what is left of the plane, percent */ hp = 100; /** seconds left of the hole in their radar cover */ gap = 0; /** flares left */ flares = 0; /** red flash after a hit */ ouch = 0; private grace = 8; private lostT = 0; private nextT = 0; private foeT = 14; private flareT = 0; private laserT = 0; private zap: [THREE.Vector3, THREE.Vector3, number] | null = null; private flak: { p: THREE.Vector3; v: THREE.Vector3; t: number }[] = []; private tracer2!: THREE.LineSegments; private awacs!: Target; private ours!: THREE.Object3D; private hint = 22;
   private me: Target = { o: new THREE.Object3D(), pos: V(), vel: V(), r: 5, hp: 1, max: 1, kind: 'air', name: 'You', dead: 0, seed: 0, alert: 0, bank: 0, job: false, gun: 0 };
@@ -70,7 +73,7 @@ export class Flight {
     const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(62 * 6), 3).setUsage(THREE.DynamicDrawUsage)); this.tracer2 = new THREE.LineSegments(g2, new THREE.LineBasicMaterial({ color: new THREE.Color(3, 0.5, 0.35), transparent: true, opacity: 0.95, fog: false })); this.tracer2.frustumCulled = false; this.scene.add(this.tracer2);
     this.rocketG = merge([solid(tube(0.06, 0.8, -0.8, 8), 'lgrey'), solid(revolve([[1.15, 0], [0.8, 0.06]], 8), 'yellow')]);
     { const g = new THREE.BufferGeometry(), n = mobile ? 34 : 60; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < n; i++) this.moteP.push(V(rnd(70), rnd(45), rnd(110))); this.motes = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, fog: false, depthWrite: false })); this.motes.frustumCulled = false; this.scene.add(this.motes); }
-    this.build(); this.populate(); this.friends = new Friends(this, spec.kind === 'modular' ? normalise(spec).mates! : spec.kind === 'bomber' ? normaliseBomber(spec).mates! : 'none', () => { DETAIL.lite = true; try { if (spec.kind === 'bomber') return this.make(FLEET.find((q) => q.id === (spec.frame === 'fortress' ? 'larrikin' : ghostly(spec) ? 'nightjar' : 'brumby'))!.spec); const a = this.make(this.spec); a.body.position.copy(this.ac.body.position); return a; } finally { DETAIL.lite = false; } }, this.quiet); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.places = bases(this.spec, this.sim.c); this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : this.ops === 'rough' ? (['dirt', 'road'] as Site[]).find((q) => this.places.find((b) => b.id === q)?.ok) ?? 'field' : 'field'; this.start('takeoff');
+    this.build(); this.populate(); this.friends = new Friends(this, spec.kind === 'modular' ? normalise(spec).mates! : spec.kind === 'bomber' ? normaliseBomber(spec).mates! : spec.kind === 'patrol' ? normalisePatrol(spec).mates! : 'none', () => { DETAIL.lite = true; try { if (spec.kind === 'patrol') return this.make(FLEET.find((q) => q.id === (spec.ops === 'carrier' ? 'seaeagle' : 'brumby'))!.spec); if (spec.kind === 'bomber') return this.make(FLEET.find((q) => q.id === (spec.frame === 'fortress' ? 'larrikin' : ghostly(spec) ? 'nightjar' : 'brumby'))!.spec); const a = this.make(this.spec); a.body.position.copy(this.ac.body.position); return a; } finally { DETAIL.lite = false; } }, this.quiet); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.places = bases(this.spec, this.sim.c); this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : this.ops === 'rough' ? (['dirt', 'road'] as Site[]).find((q) => this.places.find((b) => b.id === q)?.ok) ?? 'field' : 'field'; this.start('takeoff');
   }
 
   // ---------------------------------------------------------------- the plane
@@ -88,8 +91,8 @@ export class Flight {
   /** everywhere this plane is built for, worked out at take-off weight */ places: Base[] = [];
   /** a spot to set down on rather than a strip to run along */ private get spotty() { return this.ops === 'vertical' && ['pad', 'farp', 'ship'].includes(this.site); }
   private get strip() { return STRIPS[this.site === 'road' || this.site === 'dirt' ? this.site : 'field']; }
-  get ops() { const s = this.spec; return s.kind === 'modular' ? normalise(s).ops : 'runway'; }
-  get canTank() { const s = this.spec; return s.kind === 'modular' && normalise(s).probe && !!this.ac.tip; }
+  get ops() { const s = this.spec; return s.kind === 'modular' ? normalise(s).ops : s.kind === 'patrol' ? normalisePatrol(s).ops : 'runway'; }
+  get canTank() { const s = this.spec; return !!this.ac.tip && (s.kind === 'patrol' ? s.probe : s.kind === 'modular' && normalise(s).probe); }
   /** Lowest place on screen where the world can be seen, 0 to 1. */ get floor() { return this.inside && this.cab && !this.lost ? this.cab.edge() : 1; }
   get time() { return this.t; } get sunDir() { return this.land.sunDir; }
   /** Where to head for a landing. */
@@ -99,7 +102,7 @@ export class Flight {
   get tooHeavy() { return this.limits && (this.site === 'ship' || this.spotty) ? Math.max(0, this.sim.mass / 1000 - this.limits.down) : 0; }
   /** What radar and crew let you know about: how far, how wide, and how many targets you can follow at once. */
   get aware() {
-    const s = this.spec; if (s.kind === 'bomber') return { radar: 2, range: 12000, cone: 0.85, tracks: 6, round: true, crew: 'two' as const };
+    const s = this.spec; if (s.kind === 'bomber') return { radar: 2, range: 12000, cone: 0.85, tracks: 6, round: true, crew: 'two' as const }; if (s.kind === 'patrol') return { radar: s.role === 'radar' ? 3 : 2, range: patrolStats(s).see * 1000, cone: 1.1, tracks: s.role === 'radar' ? 8 : 4, round: true, crew: 'two' as const };
     const m = s.kind === 'modular' ? normalise(s) : null, r = m ? Math.max(0, m.radar - (this.power > 1.6 ? 1 : 0)) : 0, two = m?.crew === 'two' || m?.loc === 'boom', cpu = m?.crew === 'computer';
     return { radar: r, range: [4000, 7000, 12000, 20000][r], cone: [0.6, 0.6, 0.85, 1.1][r], tracks: two ? 6 : cpu ? 4 : 1, round: r > 0 && (r === 3 || cpu || two), crew: two ? ('two' as const) : cpu ? ('computer' as const) : ('solo' as const) };
   }
@@ -110,8 +113,8 @@ export class Flight {
   get armed() { return this.hasGun || this.types.length > 0; }
   get hasGun() { return this.gunKind() !== 'none' && this.ac.muzzles.length > 0; }
   /** how far off enemies notice you, m, and whether any have */ spot = 12000; spotted = false; private sw = 0; private swSet = 0; private swV = 0;
-  private craft() { const s0 = this.spec; const fixed = this.ac.fixedGear; if (s0.kind === 'delivery') return { ...craftFromDelivery(s0), fixed }; if (s0.kind === 'bomber') { this.spot = bomberStats(s0).spot * 1000; return craftFromBomber(s0, this.ac.rack.filter((q) => !q.node.g.userData.gone).length, this.ac.swing.length ? (this.swSet = this.sw) : 0); } const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, on = hanging(this.ac), r = analyse(s, this.stores, on.wing, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length, on.lean); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return { ...craftFrom(r, normalise(s).engine === 'prop'), fixed }; }
-  private count() { const m = new Map<StoreKey, number>(); for (const r of this.ac.rack) if (!r.node.g.userData.gone && STORE[r.key]) m.set(r.key, (m.get(r.key) ?? 0) + (r.key === 'rockets' ? 1 : 1)); const was = this.types[this.pick]?.key; this.types = (['heat', 'radar', 'long', 'guided', 'glide', 'iron', 'rockets', 'tank'] as StoreKey[]).filter((k) => m.has(k)).map((key) => ({ key, left: m.get(key)! })); this.pick = Math.max(0, this.types.findIndex((t) => t.key === was)); }
+  private craft() { const s0 = this.spec; const fixed = this.ac.fixedGear; if (s0.kind === 'delivery') return { ...craftFromDelivery(s0), fixed }; if (s0.kind === 'patrol') { this.spot = patrolStats(s0).spot * 1000; return craftFromPatrol(s0, this.ac.rack.filter((q) => !q.node.g.userData.gone).length); } if (s0.kind === 'bomber') { this.spot = bomberStats(s0).spot * 1000; return craftFromBomber(s0, this.ac.rack.filter((q) => !q.node.g.userData.gone).length, this.ac.swing.length ? (this.swSet = this.sw) : 0); } const s = s0.wing === 'swing' ? { ...s0, sweep: (this.swSet = this.sw) } : s0, on = hanging(this.ac), r = analyse(s, this.stores, on.wing, true, this.ac.rack.filter((q) => q.out && !q.node.g.userData.gone).length, on.lean); this.power = r.power; this.spot = r.spot * 1000; this.st.droop = clamp((r.wing - 0.7) * 1.5); return { ...craftFrom(r, normalise(s).engine === 'prop'), fixed }; }
+  private count() { const m = new Map<StoreKey, number>(); for (const r of this.ac.rack) if (!r.node.g.userData.gone && STORE[r.key]) m.set(r.key, (m.get(r.key) ?? 0) + (r.key === 'rockets' ? 1 : 1)); const was = this.types[this.pick]?.key; const role = this.spec.kind === 'patrol' ? this.spec.role : ''; if (role === 'camera') m.set('camera', 1); if (role === 'sub') m.set('buoy', this.war?.stock ?? 1); this.types = (['camera', 'buoy', 'torp', 'heat', 'radar', 'long', 'arm', 'guided', 'glide', 'iron', 'rockets', 'tank'] as StoreKey[]).filter((k) => m.has(k)).map((key) => ({ key, left: m.get(key)! })); this.pick = Math.max(0, this.types.findIndex((t) => t.key === was)); }
   label(i = this.pick) { const t = this.types[i]; return t ? { name: STORE[t.key]!.label, left: t.key === 'rockets' ? t.left * 4 - this.pods : t.left } : null; }
   swap() { if (this.types.length) { this.pick = (this.pick + 1) % this.types.length; this.lock = { t: null, k: 0 }; } }
 
@@ -133,7 +136,7 @@ export class Flight {
       s.gear = 0; s.flap = 1; s.power = i.throttle;
     }
     this.st.gear = s.gear; this.st.hook = 0; this.camQ.copy(s.q); this.camR.copy(s.q); this.vLast = s.speed; this.pull = 0; this.shots.forEach((q) => this.scene.remove(q.o)); this.shots = []; this.bullets = []; this.lock = { t: null, k: 0 }; this.salvo = 0; this.hits = 0; for (const t of this.targets) { t.dead = 0; t.hp = t.max; t.o.visible = true; }
-    this.friends.reset(m === 'air'); this.more = 0; this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.lost = false; this.refresh(); this.scan();
+    this.friends.reset(m === 'air'); this.more = 0; this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.war.reset(); this.count(); this.lost = false; this.refresh(); this.scan();
   }
   /** Wings stowed for the crowded deck: above 1 they wait a moment, then 1 to 0 as they spread. */ private spread = 0;
   private ready() { this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
@@ -150,7 +153,7 @@ export class Flight {
     const mk = (parts: [PalKey, Geo][]) => { const m = new THREE.Mesh(merge(parts.map(([k, g]) => solid(g, k))), this.kit.solidMat); this.scene.add(m); return m; };
     const add = (o: THREE.Object3D, p: THREE.Vector3, r: number, hp: number, kind: Kind, name: string) => { o.position.copy(p); this.targets.push({ o, pos: o.position, vel: V(), r, hp, max: hp, kind, name, dead: 0, seed: this.targets.length * 1.7, alert: 0, bank: 0, job: false, gun: 2 + (this.targets.length % 3) }); };
     const drone = (): [PalKey, Geo][] => [['orange', revolve([[4.6, 0], [4, 0.35], [2.5, 0.62], [-3, 0.55], [-4.4, 0.36], [-4.4, 0]], 14)], ['orange', box(9, 0.14, 1.7, V(0, 0, -0.3))], ['white', box(1.6, 0.16, 1.72, V(3.7, 0, -0.3))], ['white', box(1.6, 0.16, 1.72, V(-3.7, 0, -0.3))], ['orange', box(3.4, 0.12, 1, V(0, 0.1, -3.8))], ['white', box(0.14, 1.7, 1.2, V(0, 0.9, -3.8))], ['burnt', revolve([[-4.4, 0.34], [-4.8, 0.3], [-4.8, 0]], 12)]];
-    for (let i = 0; i < 5; i++) add(mk(drone()), V(0, 500, 3000), 6.5, 5, 'air', 'Drone');
+    for (let i = 0; i < 7; i++) add(mk(drone()), V(0, 500, 3000), 6.5, 5, 'air', 'Drone');
     // a big jet with a radar dish on its back: one of theirs, and one of ours
     const eye = (body: PalKey, mark: PalKey): THREE.Object3D => { const W = (q: number): Geo => { const a = new THREE.BufferGeometry(), P = [[0, 6], [q * 20, -5], [q * 20, -7.4], [0, -1]], v: number[] = []; for (const t of [[0, 1, 2], [0, 2, 3]]) for (const up of [0.35, -0.2]) { const o = (up > 0) === q > 0 ? [t[0], t[2], t[1]] : t; for (const k of o) v.push(P[k][0], up - 0.3 + Math.abs(P[k][0]) * 0.07, P[k][1]); } a.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); a.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((v.length / 3) * 2), 2)); a.setIndex([...Array(v.length / 3).keys()]); a.computeVertexNormals(); return a; };
       const q: [PalKey, Geo][] = [[body, revolve([[19, 0], [18.2, 1], [16, 1.9], [12, 2.2], [-8, 2.2], [-16, 1.1], [-19, 0.2]], 18)], ['visor', box(2.2, 0.7, 1.2, V(0, 1.2, 16.6), [0.5, 0, 0])], [mark, revolve([[-10.4, 2.06], [-11.6, 1.88]], 18).scale(1.03, 1.03, 1)], [body, W(1)], [body, W(-1)], [body, box(13, 0.25, 2.6, V(0, 0.9, -16.6))], [body, box(0.35, 6, 3.4, V(0, 4, -16), [-0.35, 0, 0])], [mark, box(0.37, 1.3, 2.9, V(0, 6.4, -16.9), [-0.35, 0, 0])], ['dark', box(0.4, 4, 1, V(1.6, 4, -3.4), [0, 0, 0.35])], ['dark', box(0.4, 4, 1, V(-1.6, 4, -3.4), [0, 0, -0.35])]];
@@ -161,11 +164,10 @@ export class Flight {
     const tank = (): [PalKey, Geo][] => [['tan', box(3.3, 1.1, 6.6, V(0, 1.1, 0))], ['tyre', box(3.8, 0.9, 6.8, V(0, 0.5, 0))], ['tan', box(2.4, 0.9, 3, V(0, 2.05, -0.3))], ['dark', bar(V(0, 2.1, 1), V(0, 2.3, 5.6), 0.12, 8)]];
     const fuel = (): [PalKey, Geo][] => [['white', revolve([[5, 0], [5, 5], [-5, 5], [-5, 0]], 20).rotateX(-Math.PI / 2).translate(0, 5, 0)], ['red', revolve([[0.5, 5.05], [-0.5, 5.05]], 20).rotateX(-Math.PI / 2).translate(0, 7, 0)]];
     const dish = (): [PalKey, Geo][] => [['lgrey', box(5, 3, 5, V(0, 1.5, 0))], ['dark', bar(V(0, 3, 0), V(0, 6, 0), 0.4, 8)], ['white', revolve([[1.4, 3.6], [0.3, 2], [0, 0.1]], 18).applyMatrix4(new THREE.Matrix4().makeRotationX(-0.4).setPosition(0, 7, 0))]];
-    const ship = (): [PalKey, Geo][] => [['grey', box(11, 5, 62, V(0, 2, 0))], ['grey', bar(V(0, 2, 31), V(0, 3.2, 44), 5.4, 4, 0.4)], ['lgrey', box(8, 7, 16, V(0, 8, -6))], ['lgrey', box(5, 5, 8, V(0, 14, -5))], ['dark', bar(V(0, 15, -6), V(0, 27, -6), 0.35, 6)], ['red', box(11.1, 1, 62.1, V(0, 0, 0))]];
     const G0 = (x: number, z: number, o: THREE.Object3D, r: number, hp: number, n: string) => add(o, V(x, Math.max(0, height(x, z)), z), r, hp, 'ground', n);
     for (let i = 0; i < 5; i++) G0(-60 + i * 22, 3300 + i * 7, mk(truck()), 4.5, 3, 'Truck'); for (let i = 0; i < 4; i++) G0(110 + (i % 2) * 34, 4100 + i * 26, mk(tank()), 5, 12, 'Tank');
     for (let i = 0; i < 3; i++) G0(-190 + i * 16, 4700, mk(fuel()), 8, 8, 'Fuel'); G0(40, 5200, mk(dish()), 7, 8, 'Radar'); G0(-230, 3700, mk(dish()), 7, 8, 'Radar');
-    for (let i = 0; i < 3; i++) G0(-5100 - i * 420, 1800 + i * 900, mk(ship()), 30, 40, 'Ship');
+    for (const t of this.targets) if (t.name === 'Radar') t.emit = true; this.war = new War(this); this.war.place((parts, at, r, hp, n) => { add(mk(parts), at, r, hp, 'ground', n); return this.targets[this.targets.length - 1]; });
     // aiming circle on the range
     const ring = new THREE.Mesh(new THREE.RingGeometry(26, 29, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe9e4d4, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })); ring.position.set(0, FIELD + 0.4, 3900); this.scene.add(ring); this.moveTargets(0);
   }
@@ -176,8 +178,8 @@ export class Flight {
       if (t === this.awacs) { // wide circles at the back, watching for everyone else
         const a = this.t * 0.062 + 1, R = 2000; t.pos.set(700 + Math.cos(a) * R, 2150, 8600 + Math.sin(a) * R); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * 0.062); t.o.lookAt(t.pos.clone().add(t.vel)); t.o.rotateZ(0.22); t.o.getObjectByName('dish')!.rotation.y = this.t * 1.1;
       } else if (t.kind === 'air') { // circles on patrol, comes for you when told where you are, and breaks away when you get the drop on it
-        const me = this.sim, w = 0.028 + i * 0.004, a = this.t * w + t.seed * 2, R = 1500 + i * 260, at = V(Math.cos(a) * R, 420 + i * 130 + Math.sin(this.t * 0.2 + t.seed) * 50, 3600 + Math.sin(a) * R); i++;
-        const to = me.pos.clone().sub(t.pos), d = to.length(), mine = this.fwd().dot(to) < -d * 0.9, threat = !me.end && !me.onGround && t.dead <= 0 && ((this.lock.t === t && this.lock.k >= 1 && d < 3500) || (mine && d < 900) || this.shots.some((q) => q.target === t) || this.friends.list.some((m) => m.goal === t && m.pos.distanceTo(t.pos) < 1500)); t.alert = threat ? (t.job ? 2.2 : 5) : Math.max(0, t.alert - dt); if (!dt || t.pos.distanceTo(at) > 14000) { t.pos.copy(at); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * w); }
+        const me = this.sim, w = 0.028 + i * 0.004, a = this.t * w + t.seed * 2, R = 1500 + i * 260, at = V(Math.cos(a) * R, 420 + i * 130 + Math.sin(this.t * 0.2 + t.seed) * 50, 3600 + Math.sin(a) * R); if (i > 4) at.set(this.war.home.x + Math.cos(a) * 1900, 700 + i * 60, this.war.home.z + Math.sin(a) * 1900); i++; // the last two guard their carrier
+        const to = me.pos.clone().sub(t.pos), d = to.length(), mine = this.fwd().dot(to) < -d * 0.9, threat = !me.end && !me.onGround && t.dead <= 0 && ((this.lock.t === t && this.lock.k >= 1 && d < 3500) || (mine && d < 900) || this.shots.some((q) => q.target === t) || this.friends.list.some((m) => m.goal === t && m.pos.distanceTo(t.pos) < 1500)); t.alert = threat ? (t.job ? 2.2 : 5) : Math.max(0, t.alert - dt); if (!dt || (t.pos.distanceTo(at) > 14000 && d > 9000)) { t.pos.copy(at); t.vel.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(R * w); }
         else {
           const run = t.alert > 0 && d < 3500, hunt = t.job && !run, top = clamp(me.c.vMax * 0.96, 95, 300), my = me.vel.clone(), tail = my.clone().normalize();
           const aim = hunt ? (d > 1300 ? me.pos.clone().addScaledVector(my, clamp(d / (top + my.length()), 0, 7)) : me.pos.clone().addScaledVector(tail, d > 420 ? 0 : -230).addScaledVector(my, clamp(d / 900))).sub(t.pos) : null;
@@ -189,16 +191,15 @@ export class Flight {
         }
         t.o.lookAt(t.pos.clone().add(t.vel)); t.o.rotateZ(-t.bank);
       }
-      else if (t.name === 'Ship') { t.vel.set(0, 0, 4); t.pos.z += 4 * dt; if (t.pos.z > 6000) t.pos.z = -3000; t.o.position.y = Math.sin(this.t * 0.5 + t.seed) * 0.4 - 0.4; }
     }
   }
   /** Nobody picks a fight with you here. */
-  private get safe() { const s = this.sim, k = this.tanker; return this.calm || !!s.end || s.onGround || !this.armed || this.grace > 0 || (this.input.gearDown && this.home.distanceTo(s.pos) < 5000) || !!(k && (k.link || k.join)); }
+  get safe() { const s = this.sim, k = this.tanker; return this.calm || !!s.end || s.onGround || !this.armed || this.grace > 0 || (this.input.gearDown && this.home.distanceTo(s.pos) < 5000) || !!(k && (k.link || k.join)); }
   /** Drones coming for you right now. */ get hunters() { return this.targets.filter((t) => t.job && t.dead <= 0); }
   /** How far off you are noticed at the moment, m. Half as far while they have no radar plane. */ get notice() { return this.spot * (this.quiet && this.ac.bay.length && this.st.doors > 0.3 ? 3 : 1) * (this.gap > 0 ? 0.5 : 1) * lerp(1, this.sim.c.low ? 0.2 : 0.28, this.low); }
   /** Built for stealth. */ private get quiet() { const s = this.spec; return s.kind === 'bomber' ? ghostly(s) : s.kind === 'modular' && s.stealth; }
   /** 1 down in the clutter under 80 m, 0 above 450 m. */ get low() { const s = this.sim; return s.onGround ? 1 : 1 - smooth(80, 450, s.agl()); }
-  /** Nothing but air between two points. */ private sees(a: THREE.Vector3, b: THREE.Vector3) { for (let k = 1; k < 12; k++) { const t = k / 12, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (a.y + (b.y - a.y) * t < height(x, z) + 1) return false; } return true; }
+  /** Nothing but air between two points. */ sees(a: THREE.Vector3, b: THREE.Vector3) { for (let k = 1; k < 12; k++) { const t = k / 12, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (a.y + (b.y - a.y) * t < height(x, z) + 1) return false; } return true; }
   private clock(t: Target) { const s = this.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock, ${(g.length() / 1000).toFixed(1)} km`; }
   /** Who is after you. Their radar plane lets more of them come at once, and from further off. */
   private hunt(dt: number) {
@@ -212,8 +213,11 @@ export class Flight {
       if (q && q.pos.distanceTo(s.pos) < 11000) { q.job = true; q.gun = 2; this.nextT = 5; if (this.note.t <= 0.5) this.say(`Overwatch: drone on you, ${this.clock(q)}`, 3.5); }
     }
     if (!safe && this.gap <= 0 && (this.hint -= dt) < 0 && this.note.t <= 0) { this.hint = 1e9; this.say(`Overwatch: their radar plane is at your ${this.clock(A)}. Without it they see half as far`, 6); }
-    this.guard();
+    this.guard(); this.war.update(dt);
   }
+  war!: War;
+  /** A missile site lets one go at you. */
+  sam(t: Target) { const o = new THREE.Mesh(this.rocketG, this.kit.solidMat), g = this.sim.pos.clone().sub(t.pos).normalize(); o.scale.setScalar(2.6); o.position.copy(t.pos).add(V(0, 7, 0)); this.scene.add(o); this.shots.push({ key: 'radar', o, pos: o.position, vel: g.multiplyScalar(70).add(V(0, 60, 0)), t: 0, target: this.me, life: 17, foe: true, pull: 15, site: t }); for (let i = 0; i < 14; i++) this.puffs.add(t.pos.clone().add(V(rnd(5), 1, rnd(5))), V(rnd(14), 3, rnd(14)), 2.2, 4, 12, [0.8, 0.75, 0.65], [0.7, 0.66, 0.6]); this.say(`Missile launch, ${this.clock(t)}. Turn hard`, 3); }
   /** The nearest missile coming at you. */ get incoming() { const p = this.sim.pos; let b: { d: number; pos: THREE.Vector3 } | null = null; for (const q of this.shots) if (q.foe && q.target && !this.sim.end) { const d = q.pos.distanceTo(p); if (!b || d < b.d) b = { d, pos: q.pos }; } return b; }
   /** A friend lets one go. */
   launch(from: THREE.Vector3, vel: THREE.Vector3, t: Target, key: 'heat' | 'glide', guides: boolean, pull: number, by: unknown) { const o = new THREE.Mesh(this.rocketG, this.kit.solidMat), f = vel.clone().normalize(); o.scale.setScalar(1.6); o.position.copy(from).addScaledVector(f, 5).add(V(0, -1, 0)); this.scene.add(o); if (!guides) f.add(V(rnd(0.08), rnd(0.05), rnd(0.08))).normalize(); this.shots.push({ key, o, pos: o.position, vel: f.multiplyScalar(vel.length() + 10), t: 0, target: guides ? t : null, life: key === 'heat' ? 14 : 40, by, pull: key === 'heat' ? pull : pull * 0.3 }); }
@@ -241,16 +245,16 @@ export class Flight {
     const s = this.sim, sp = this.spec; if (s.end || this.calm) return; this.hp -= d * (sp.kind === 'bomber' ? (sp.frame === 'dart' ? 0.7 : ghostly(sp) ? 0.9 : 0.45) : sp.kind === 'modular' && sp.armour ? 0.5 : 1); this.ouch = 0.35;
     if (this.hp <= 0) { this.hp = 0; s.crash('Shot down', `${sp.kind === 'modular' && !sp.armour ? 'Armour plate halves the damage. ' : ''}${sp.kind === 'modular' && !sp.flares ? 'Flares throw off missiles. ' : ''}Turn hard when they get behind you, or take out their radar plane so they lose sight of you.`); } else if (this.hp < 40 && this.hp + d >= 40) this.say('Badly hit. Head home or shake them off', 4);
   }
-  private boom(p: THREE.Vector3, size: number, wet = false) {
+  boom(p: THREE.Vector3, size: number, wet = false) {
     const n = this.mobile ? 0.6 : 1;
     for (let i = 0; i < 12 * n; i++) this.puffs.add(p.clone().add(V(rnd(size * 0.1), rnd(size * 0.06) + size * 0.06, rnd(size * 0.1))), V(rnd(size * 0.8), Math.random() * size * 0.9, rnd(size * 0.8)), 0.7 + Math.random() * 0.8, size * 0.25, size * 0.75, wet ? [0.9, 0.95, 1] : [3.2, 1.6, 0.45], wet ? [0.8, 0.86, 0.9] : [0.5, 0.12, 0.03]);
     for (let i = 0; i < 12 * n; i++) this.puffs.add(p.clone().add(V(rnd(size * 0.15), size * 0.1, rnd(size * 0.15))), V(rnd(size * 0.45), Math.random() * size * 0.6, rnd(size * 0.45)), 2.5 + Math.random() * 3, size * 0.3, size * 1.1, wet ? [0.85, 0.9, 0.93] : [0.07, 0.065, 0.06], wet ? [0.7, 0.78, 0.82] : [0.24, 0.23, 0.22]);
   }
   /** Damage everything inside a blast. */
   private blast(p: THREE.Vector3, rad: number, dmg: number) {
-    for (const t of this.targets) if (t.dead <= 0) { const d = t.pos.distanceTo(p) - t.r; if (d < rad) this.hurt(t, dmg * (1 - 0.6 * clamp(d / rad))); }
+    for (const t of this.targets) if (t.dead <= 0 && !t.deep) { const d = t.pos.distanceTo(p) - t.r; if (d < rad) this.hurt(t, dmg * (1 - 0.6 * clamp(d / rad))); }
   }
-  private hurt(t: Target, d: number) { if (t === this.me) { this.harm(Math.min(d, 20)); return; } t.hp -= d; if (t.kind === 'air') t.alert = Math.max(t.alert, 1.5); if (t.hp > 0 || t.dead > 0) return; t.dead = t === this.awacs ? 100 : 25; t.job = false; t.o.visible = false; this.hits++; this.boom(t.pos.clone().add(V(0, 2, 0)), t.name === 'Ship' || t === this.awacs ? 60 : t.kind === 'air' ? 26 : 30); if (t === this.awacs) { for (const q of this.targets) q.job = false; this.say("Their radar plane is down. For 100 seconds they can only see you from half as far", 6); } else this.say(`${t.name} destroyed`, 2.5); if (this.lock.t === t) this.lock = { t: null, k: 0 }; }
+  hurt(t: Target, d: number) { if (t === this.me) { this.harm(Math.min(d, 34)); return; } t.hp -= d; if (t.kind === 'air') t.alert = Math.max(t.alert, 1.5); if (t.hp > 0 || t.dead > 0) return; t.dead = t === this.awacs ? 100 : t.site || t.deep ? 150 : 25; if (t.site) t.found = true; t.job = false; t.o.visible = false; this.hits++; this.boom(t.pos.clone().add(V(0, 2, 0)), t.name === 'Carrier' ? 110 : t.name === 'Ship' || t.deep || t === this.awacs ? 60 : t.kind === 'air' ? 26 : 30); if (t === this.awacs) { for (const q of this.targets) q.job = false; this.say("Their radar plane is down. For 100 seconds they can only see you from half as far", 6); } else this.say(`${t.name} destroyed`, 2.5); if (this.lock.t === t) this.lock = { t: null, k: 0 }; }
 
   // ---------------------------------------------------------------- weapons
   private world(p: THREE.Vector3) { return this.ac.body.localToWorld(p.clone()); }
@@ -285,13 +289,13 @@ export class Flight {
   }
   /** Computer or back-seater: pick the next target yourself. */
   get canSwitch() { const A = this.aware; return A.tracks > 1 && this.choices().length > 1; }
-  private choices() { const w = this.types[this.pick] && STORE[this.types[this.pick].key]!, kind = this.want, A = this.aware; return this.seen.filter((q) => (kind === 'any' || q.t.kind === kind) && (!w?.range || q.d < w.range * 1.3)).slice(0, A.tracks); }
+  private choices() { const w = this.types[this.pick] && STORE[this.types[this.pick].key]!, kind = this.want, A = this.aware; return this.seen.filter((q) => (kind === 'any' || q.t.kind === kind) && (!w?.emit || q.t.emit) && (w?.label !== 'Torpedo' || q.t.deep) && (w?.label === 'Torpedo' || !q.t.deep) && (!w?.range || q.d < w.range * 1.3)).slice(0, A.tracks); }
   nextTarget() { const L = this.choices(); if (this.aware.tracks < 2 || !L.length) return; const at = L.findIndex((q) => q.t === (this.chosen ?? this.lock.t ?? this.seen[0]?.t)); this.chosen = L[(at + 1) % L.length].t; if (this.lock.t !== this.chosen) this.lock = { t: null, k: 0 }; this.chose = 12; }
   /** the target picked by hand; let go of once it's gone or after a while out of sight */ chosen: Target | null = null; private chose = 0;
   private seek(dt: number) {
     const c = this.chosen; if (c) { if (c.dead > 0 || (this.want !== 'any' && c.kind !== this.want)) this.chosen = null; else if (c.pos.clone().sub(this.sim.pos).angleTo(this.fwd()) > 1.1) { if ((this.chose -= dt) < 0) this.chosen = null; } else this.chose = this.bomber ? 45 : 12; }
     const t = this.types[this.pick], w = t && STORE[t.key]; if (!w || (w.mode !== 'air' && w.mode !== 'lock')) { this.lock = { t: null, k: 0 }; return; }
-    const f = this.fwd(), A = this.aware, busy = (q: Target) => A.tracks > 1 && this.shots.some((h) => h.target === q), ok = (q: Target) => { if (q.dead > 0 || busy(q) || q.kind !== (w.mode === 'air' ? 'air' : 'ground')) return 9; const d = q.pos.clone().sub(this.sim.pos), L = d.length(); if (L > w.range!) return 9; const a = d.angleTo(f); return a < w.cone! ? a + L / 40000 : 9; };
+    const f = this.fwd(), A = this.aware, busy = (q: Target) => A.tracks > 1 && this.shots.some((h) => h.target === q), ok = (q: Target) => { if (q.dead > 0 || busy(q) || q.deep || (w.emit && !q.emit) || !this.war.known(q) || q.kind !== (w.mode === 'air' ? 'air' : 'ground')) return 9; const d = q.pos.clone().sub(this.sim.pos), L = d.length(); if (L > w.range!) return 9; const a = d.angleTo(f); return a < w.cone! ? a + L / 40000 : 9; };
     if (this.lock.t && ok(this.lock.t) === 9) this.lock = { t: null, k: 0 };
     if (this.chosen) { if (this.lock.t !== this.chosen) this.lock = ok(this.chosen) < 9 ? { t: this.chosen, k: 0 } : { t: null, k: 0 }; }
     else if (!this.lock.t) { let best = 9; for (const q of this.targets) { const a = ok(q); if (a < best) { best = a; this.lock = { t: q, k: 0 }; } } }
@@ -302,7 +306,7 @@ export class Flight {
   /** What the target button does right now. */
   get picker(): 'pick' | 'next' | 'cancel' | '' { if (!this.armed || this.sim.onGround || this.input.gearDown) return ''; if (this.canSwitch) return this.bomber && !this.chosen ? 'pick' : 'next'; return this.bomber ? (this.chosen ? 'cancel' : this.choices().length ? 'pick' : '') : ''; }
   pickTarget() { const k = this.picker; if (k === 'cancel') { this.chosen = null; this.say('Drop cancelled', 2); } else if (k === 'pick') { this.chosen = this.choices()[0].t; this.chose = 45; } else if (k) this.nextTarget(); if (this.bomber && this.chosen && k !== 'cancel') this.say(`${this.voice}Fly down the line. I'll drop on the ${this.chosen.name.toLowerCase()}`.replace("I'll drop", this.voice ? "I'll drop" : 'It drops'), 4); }
-  private get voice() { return this.spec.kind === 'bomber' ? 'Bomb aimer: ' : this.aware.crew === 'two' ? 'RIO: ' : ''; }
+  private get voice() { return this.spec.kind === 'bomber' ? 'Bomb aimer: ' : this.spec.kind === 'patrol' ? 'Crew: ' : this.aware.crew === 'two' ? 'RIO: ' : ''; }
   /** The bomb run: metres still to go, metres the target sits right of the line, seconds to the drop. */ run: { t: Target; go: number; off: number; s: number; ok: boolean } | null = null; private lastGo = -1;
   private bombRun() {
     const s = this.sim, t = this.chosen; this.run = null; if (!this.bomber || !t || t.kind !== 'ground' || s.onGround || s.end || this.input.gearDown || this.shots.some((q) => q.goal === t)) { this.lastGo = -1; return; }
@@ -324,8 +328,9 @@ export class Flight {
   fire(goal?: Target) {
     const t = this.types[this.pick], s = this.sim; if (!t || s.end || this.paused) return; const w = STORE[t.key]!;
     if (s.onGround) { this.say('Take off first', 2); return; }
+    if (w.mode === 'shoot') { this.war.photo(); return; } if (w.mode === 'buoy') { this.war.drop(); this.count(); return; }
     if (w.mode === 'rocket') { this.salvo = Math.min(4, this.salvo + 4); return; }
-    if ((w.mode === 'air' || w.mode === 'lock') && (!this.lock.t || this.lock.k < 1)) { this.say(this.lock.t ? 'Locking on. Hold it there' : w.mode === 'air' ? 'No target. Point at a drone' : 'No target. Point at the ground range', 2); return; }
+    if ((w.mode === 'air' || w.mode === 'lock') && (!this.lock.t || this.lock.k < 1)) { this.say(this.lock.t ? 'Locking on. Hold it there' : w.mode === 'air' ? 'No target. Point at a drone' : w.emit ? 'No radar heard. Point at a missile site, a radar or a ship' : 'No target. Point at the ground range', 2); return; }
     if (t.key === 'guided' && this.beam && this.beam.t !== this.lock.t) { this.say('The laser is busy. Wait for the hit', 2.5); return; }
     if (this.spec.kind === 'bomber' && w.mode === 'fall') { if (this.more > 0) return; this.more = this.string; this.moreT = 0; this.moreGoal = goal; this.bayT = 3; return; }
     this.release(goal);
@@ -349,17 +354,18 @@ export class Flight {
   private flyShots(dt: number) {
     const d = V(), z = V(0, 0, 1);
     this.shots = this.shots.filter((s) => {
-      s.t += dt; const w = s.key === 'rocket' ? STORE.rockets! : STORE[s.key]!, sp = s.vel.length(), dir = d.copy(s.vel).normalize().clone(), powered = s.key === 'rocket' ? s.t < 1.1 : w.mode === 'air' && s.t > 0.35 && s.t < 7;
+      s.t += dt; const w = s.key === 'rocket' ? STORE.rockets! : STORE[s.key]!, sp = s.vel.length(), dir = d.copy(s.vel).normalize().clone(), fast = w.mode === 'air' || !!w.motor, powered = s.key === 'rocket' ? s.t < 1.1 : fast && s.t > 0.35 && s.t < (s.site ? 11 : 7);
       if (powered) { s.vel.addScaledVector(dir, (s.key === 'rocket' ? 520 : sp < (s.foe ? 620 : 1050) ? 260 : 0) * dt); for (let j = 0; j < 2; j++) this.puffs.add(s.pos.clone().addScaledVector(dir, -1.8 - j * sp * dt * 0.5), dir.clone().multiplyScalar(-6).add(V(rnd(1), rnd(1), rnd(1))), s.key === 'rocket' ? 1.3 : 3.2, 1.1, s.key === 'rocket' ? 3.4 : 7, [2.4, 2.1, 1.7], [0.93, 0.94, 0.95]); this.puffs.add(s.pos.clone().addScaledVector(dir, -1.9), s.vel, 0.06, 2.4, 1.6, [5, 2.6, 0.8], [4, 1.6, 0.4]); }
       if (s.target && s.target.dead > 0) s.target = null;
       if (s.target && s.t > 0.35 && (s.key !== 'guided' || this.beam?.ok)) { // steer at where it will be
-        const to = s.target.pos.clone().sub(s.pos), L = to.length(), lead = to.addScaledVector(s.target.vel, L / Math.max(sp, 120)); if (w.mode === 'lock') lead.y += (s.key === 'glide' ? 0.055 : 0.02) * L * clamp(L / 900);
-        lead.normalize(); const turn = ((s.pull ? s.pull : s.foe ? 17 : w.mode === 'air' ? 42 : s.key === 'glide' ? 4.5 : 6) * G * dt) / sp, a = dir.angleTo(lead); if (a > 1e-4) { const k = Math.min(1, turn / a); const v = s.vel.length(); s.vel.copy(dir.lerp(lead, k).normalize().multiplyScalar(v)); }
-        if (s.target.pos.distanceTo(s.pos) < s.target.r + (w.mode === 'air' ? 9 : 4)) { this.boom(s.pos, w.blast! * 0.9); this.hurt(s.target, 60); this.blast(s.pos, w.blast!, 12); this.scene.remove(s.o); return false; }
+        const to = s.target.pos.clone().sub(s.pos), L = to.length(), lead = to.addScaledVector(s.target.vel, L / Math.max(sp, 120)); if (w.mode === 'lock' && !w.motor) lead.y += (s.key === 'glide' ? 0.055 : 0.02) * L * clamp(L / 900);
+        lead.normalize(); const turn = ((s.pull ? s.pull : s.foe ? 17 : w.mode === 'air' ? 42 : w.motor ? 20 : s.key === 'glide' ? 4.5 : 6) * G * dt) / sp, a = dir.angleTo(lead); if (a > 1e-4) { const k = Math.min(1, turn / a); const v = s.vel.length(); s.vel.copy(dir.lerp(lead, k).normalize().multiplyScalar(v)); }
+        if (s.target.pos.distanceTo(s.pos) < s.target.r + (w.mode === 'air' ? 9 : 4)) { this.boom(s.pos, w.blast! * 0.9); this.hurt(s.target, s.foe ? (s.site ? 34 : 20) : 60); this.blast(s.pos, w.blast!, 12); this.scene.remove(s.o); return false; }
       }
-      s.vel.y -= (w.mode === 'air' && s.t > 0.35 ? 0.6 : s.key === 'glide' ? 2.2 : s.key === 'rocket' ? 3 : G) * dt; if (w.mode === 'fall' || w.mode === 'drop') s.vel.multiplyScalar(1 - 0.02 * dt);
+      s.vel.y -= (fast && s.t > 0.35 ? 0.6 : s.key === 'glide' ? 2.2 : s.key === 'rocket' ? 3 : G) * dt; if (w.mode === 'fall' || w.mode === 'drop') s.vel.multiplyScalar(1 - 0.02 * dt);
       s.pos.addScaledVector(s.vel, dt); s.o.quaternion.slerp(new THREE.Quaternion().setFromUnitVectors(z, d.copy(s.vel).normalize()), Math.min(1, dt * 3));
       const gy = height(s.pos.x, s.pos.z), hit = s.pos.y < Math.max(0, gy), near = s.key === 'rocket' && this.targets.some((t) => t.dead <= 0 && t.pos.distanceTo(s.pos) < t.r + 3);
+      if (hit && s.key === 'torp' && gy < -2) { this.boom(s.pos.clone().setY(0.5), 10, true); this.war.splash(s.o, s.pos, s.vel); return false; }
       if (hit || near) { if (hit) s.pos.y = Math.max(0, gy) + 0.5; this.boom(s.pos, w.blast! * (s.key === 'iron' ? 1 : 0.9), hit && gy < 0); this.blast(s.pos, w.blast!, w.mode === 'drop' ? 6 : s.key === 'rocket' ? 8 : 60); if (s.goal && s.goal.dead <= 0 && this.more <= 0 && !this.shots.some((q) => q !== s && q.goal === s.goal && q.t < s.t)) this.say(`${this.voice}Missed. Come round again`, 3); this.scene.remove(s.o); return false; }
       if (s.t > s.life) { this.scene.remove(s.o); return false; } return true;
     });
@@ -432,13 +438,13 @@ export class Flight {
   // ---------------------------------------------------------------- who is where
   private scan() {
     const A = this.aware, s = this.sim, f = this.fwd(), L: { t: Target; d: number; w: number; rank: number }[] = [];
-    for (const t of this.targets) { if (t.dead > 0) continue; const g = t.pos.clone().sub(s.pos), d = g.length(), a = g.angleTo(f), eyes = d < (A.crew === 'two' ? 5000 : 3500) && (a < 1.2 || A.crew === 'two'); if (!eyes && !t.job && t !== this.awacs && !(A.radar > 0 ? d < A.range && (A.round || a < A.cone) : d < 6500 && a < 0.7)) continue; L.push({ t, d, w: d * (1.9 - 0.9 * Math.cos(a)) * (this.want === 'any' || t.kind === this.want ? 1 : 3), rank: 0 }); }
-    L.sort((a, b) => a.w - b.w); L.forEach((q, i) => (q.rank = i)); this.seen = L; this.spotted = !s.onGround && this.targets.some((t) => t.dead <= 0 && (t.kind === 'air' || t.name === 'Radar' || t.name === 'Ship') && t.pos.distanceTo(s.pos) < (t === this.awacs ? this.spot * 1.3 * (1 - 0.45 * this.low) : this.notice) && this.sees(t.pos.clone().setY(t.pos.y + 4), s.pos));
+    for (const t of this.targets) { if (t.dead > 0 || !this.war.known(t)) continue; const g = t.pos.clone().sub(s.pos), d = g.length(), a = g.angleTo(f), eyes = d < (A.crew === 'two' ? 5000 : 3500) && (a < 1.2 || A.crew === 'two'); if (!eyes && !t.job && t !== this.awacs && !(t.found && d < 24000) && !(A.radar > 0 ? d < A.range && (A.round || a < A.cone) : d < 6500 && a < 0.7)) continue; L.push({ t, d, w: d * (1.9 - 0.9 * Math.cos(a)) * (this.want === 'any' || t.kind === this.want ? 1 : 3), rank: 0 }); }
+    L.sort((a, b) => a.w - b.w); L.forEach((q, i) => (q.rank = i)); this.seen = L; this.spotted = !s.onGround && this.targets.some((t) => t.dead <= 0 && (t.kind === 'air' || (t.emit && !t.site)) && t.pos.distanceTo(s.pos) < (t === this.awacs ? this.spot * 1.3 * (1 - 0.45 * this.low) : this.notice) && this.sees(t.pos.clone().setY(t.pos.y + 4), s.pos));
   }
   /** The back-seater talks. */
   private chatter(dt: number) {
-    const A = this.aware, s = this.sim; this.call -= dt; if (A.crew !== 'two' || this.call > 0 || this.note.t > 0 || s.onGround || s.end || this.input.gearDown || this.tanker) return; const m = this.seen.find((q) => q.t.kind === (this.want === 'ground' ? 'ground' : 'air') && !this.told.has(q.t) && q.d < 7000); if (!m) { this.call = 4; if (this.told.size) this.told.clear(); return; }
-    this.told.add(m.t); this.call = 8; const g = m.t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z), h = (Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1, e = g.y / m.d; this.say(`${this.spec.kind === 'bomber' ? 'Navigator' : 'RIO'}: ${m.t.name.toLowerCase()}, ${h} o'clock${e > 0.12 ? ' high' : e < -0.12 ? ' low' : ''}, ${(m.d / 1000).toFixed(1)} km`, 3.5);
+    const A = this.aware, s = this.sim; this.call -= dt; if (A.crew !== 'two' || this.call > 0 || this.note.t > 0 || s.onGround || s.end || this.input.gearDown || this.tanker) return; const sea = this.spec.kind === 'patrol' && this.spec.role === 'sub', m = this.seen.find((q) => (sea ? q.t.job : q.t.kind === (this.want === 'ground' ? 'ground' : 'air')) && !this.told.has(q.t) && q.d < 7000); if (!m) { this.call = 4; if (this.told.size) this.told.clear(); return; }
+    this.told.add(m.t); this.call = 8; const g = m.t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z), h = (Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1, e = g.y / m.d; this.say(`${this.spec.kind === 'bomber' ? 'Navigator' : this.spec.kind === 'patrol' ? 'Crew' : 'RIO'}: ${m.t.name.toLowerCase()}, ${h} o'clock${e > 0.12 ? ' high' : e < -0.12 ? ' low' : ''}, ${(m.d / 1000).toFixed(1)} km`, 3.5);
   }
   /** Everything that only depends on where the plane is now. */
   private refresh(dt = 0) {
@@ -503,7 +509,7 @@ export class Flight {
   /** Where to point the guns so the rounds arrive with the target. */
   lead(t: Target) { const g = GUN[this.gunKind()]!, d = this.range(t), k = d / g.v; return t.pos.clone().addScaledVector(t.vel.clone().sub(this.sim.vel), k).add(V(0, 0.5 * G * k * k - 0.004 * d, 0)); }
   range(t: Target) { return t.pos.distanceTo(this.sim.pos); }
-  dispose() { this.dismiss(true); this.cab?.dispose(); this.mirrors?.dispose(); this.friends.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
+  dispose() { this.dismiss(true); this.war.dispose(); this.cab?.dispose(); this.mirrors?.dispose(); this.friends.dispose(); this.land.dispose(); this.ac.dispose(); this.env.dispose(); this.rocketG.dispose(); this.scene.traverse((o: any) => { if (o.geometry) o.geometry.dispose(); }); }
 }
 const FLIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, 0, 0)));
 const SEAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));

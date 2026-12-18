@@ -12,18 +12,20 @@ import { analyse, type Report, type Tab } from './systems';
 import { BODIES, ENGINES, FINS, FLEET, INTAKES, INTAKE_NOTE, WINGS, deliveryStats, type Klass, type Spec } from './specs';
 import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
-import { Sim, craftFrom, craftFromBomber, craftFromDelivery, takeoffRun } from './sim';
+import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, takeoffRun } from './sim';
 import { bases } from './bases';
 import { GUNS, STRING, ghostly, bombs, bomberStats, normaliseBomber, type Bomber } from './bomber';
+import { TORPS, normalisePatrol, patrolStats } from './patrol';
 import { ground, height } from './land';
 import type { Zone } from './parts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const KEY = 'pocket-planes-2';
-const TABS: Record<'combat' | 'aerobatic' | 'delivery' | 'bomber', [Tab, string][]> = {
+const TABS: Record<'combat' | 'aerobatic' | 'delivery' | 'bomber' | 'patrol', [Tab, string][]> = {
   combat: [['engine', 'Engine'], ['aero', 'Shape'], ['weapons', 'Weapons'], ['defence', 'Defences'], ['radar', 'Radar'], ['special', 'Special'], ['ops', 'Take-off'], ['paint', 'Paint']],
   aerobatic: [['engine', 'Engine'], ['aero', 'Shape'], ['ops', 'Take-off'], ['show', 'Display kit'], ['special', 'Crew'], ['paint', 'Paint']],
   bomber: [['engine', 'Engines'], ['cargo', 'Bombs'], ['defence', 'Guns'], ['special', 'Escort'], ['ops', 'Take-off'], ['paint', 'Paint']],
+  patrol: [['engine', 'Engines'], ['cargo', 'Mission kit'], ['defence', 'Defences'], ['special', 'Escort'], ['ops', 'Take-off'], ['paint', 'Paint']],
   delivery: [['engine', 'Engine'], ['cargo', 'Hold'], ['gear', 'Undercarriage'], ['paint', 'Paint']],
 };
 /** A plane of your own: which stock one it started from, and what you call it. Its parts are kept in `state.specs`. */
@@ -45,6 +47,7 @@ let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } c
 function top(s: Spec): Spec {
   if (s.kind === 'delivery') return { ...s, engine: 3, hold: 3, winglets: true };
   if (s.kind === 'bomber') return { ...s, engine: s.frame === 'fortress' || s.frame === 'strato' ? 2 : 3, bay: 3, guns: GUNS[s.frame], flares: true }; // the two old ones keep the engines they are known for
+  if (s.kind === 'patrol') return { ...s, engine: s.role === 'cargo' || s.role === 'radar' ? 2 : 3, kit: 3, probe: s.frame === 'deck', flares: true, jammer: true };
   if (s.role === 'aerobatic') return { ...s, stage: 3, probe: true };
   const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true, mates: s.mates }; if (m.engine === 'vector' && m.crew === 'computer') m.agile = true; return m;
 }
@@ -75,7 +78,7 @@ const paints = (s: Spec) => grp('Paint', `<div class="paint">${Object.entries(LI
 
 const LAYOUT: Record<string, string> = { tail1: 'Sits behind the pilot.', tail2: 'Set closer or wider apart to suit the body and wing.', stack: 'One above the other: slim from the front, tall from the side, and hot.', wing: 'Runs cool and leaves the nose free, but rolls slower.', dorsal: 'High and clear of the dirt. Good for rough strips.', boom: 'Two bodies share a centre wing. Carries a lot, rolls slowly. The second pilot can aim guided bombs.', pushpull: 'One pulls, one pushes. Two engines with the drag of one.' };
 /** Where it can go today: how much room it needs against how much there is. */
-const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFrom(report, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : craftFromDelivery(s), L = c ? bases(s, c) : []; return L.length > 1 ? grp('Where it can go', `<div class="sites">${L.map((b) => `<div class="${b.ok ? '' : 'no'}"><b>${b.name}</b>${b.need ? `<div class="t"><i style="width:${Math.min(100, (b.need / b.have) * 100)}%"></i></div><em>${b.need < 5000 ? fmt(Math.round(b.need / 10) * 10) : 'over 5,000'} of ${fmt(b.have)} m</em>` : `<span></span><em>${b.ok ? (b.id === 'ship' && s.kind === 'modular' && s.ops === 'carrier' ? 'catapult and wires' : b.id === 'road' ? 'short run' : 'ready') : b.why}</em>`}</div>`).join('')}</div>`) : ''; };
+const sites = (s: Spec) => { const c = s.kind === 'modular' ? report && craftFrom(report, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : s.kind === 'patrol' ? craftFromPatrol(s) : craftFromDelivery(s), L = c ? bases(s, c) : []; return L.length > 1 ? grp('Where it can go', `<div class="sites">${L.map((b) => `<div class="${b.ok ? '' : 'no'}"><b>${b.name}</b>${b.need ? `<div class="t"><i style="width:${Math.min(100, (b.need / b.have) * 100)}%"></i></div><em>${b.need < 5000 ? fmt(Math.round(b.need / 10) * 10) : 'over 5,000'} of ${fmt(b.have)} m</em>` : `<span></span><em>${b.ok ? (b.id === 'ship' && s.kind === 'modular' && s.ops === 'carrier' ? 'catapult and wires' : b.id === 'road' ? 'short run' : 'ready') : b.why}</em>`}</div>`).join('')}</div>`) : ''; };
 function options(raw: Spec, tab: Tab): string {
   if (tab === 'paint') { const m = own(); return paints(raw) + (m ? grp('This plane', `<input id="nm" type="text" maxlength="24" value="${esc(m.name)}" aria-label="Name" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="ch"><button data-do="copy">Make a copy</button><button class="rs">Reset</button><button data-do="scrap">Delete</button></div>`, `Reset puts it back to a stock ${entry(m.base).name}.`) : grp('This plane', `<div class="ch"><button data-do="copy">Make it my own</button></div>`, 'Change anything on a stock plane and your version is saved under My planes. The stock one stays as it is.')); }
   if (raw.kind === 'delivery') {
@@ -83,6 +86,15 @@ function options(raw: Spec, tab: Tab): string {
     if (tab === 'engine') { const t = { hopper: ['Flat six, wooden prop', 'Tuned six, three blades', 'Turboprop, five blades'], courier: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], hauler: ['Three-blade turboprops', 'Four-blade turboprops', 'Six-blade scimitars'], freighter: ['Small turbofans', 'Bigger fans', 'High bypass with chevrons'] }[s.frame]; return grp('Engine stage', chips('engine', s.engine, MK), t[s.engine - 1]) + grp('Wingtips', flag(s, [['winglets', 'Winglets']]), 'Adds range.'); }
     if (tab === 'cargo') return grp('Hold size', chips('hold', s.hold, [[1, 'Standard'], [2, big ? 'Upper hold' : 'Belly pod'], [3, 'Stretched, both']]), 'A bigger hold carries more but costs speed and runway.');
     return grp('Undercarriage', chips('gear', s.gear, [['wheels', 'Wheels'], ['tundra', 'Tundra tyres', s.frame === 'freighter' ? 'Too heavy for tundra tyres' : ''], ['floats', 'Floats', big ? 'Small planes only' : ''], ['skis', 'Skis', big ? 'Small planes only' : '']]), big ? 'Floats and skis only fit the two smaller planes.' : 'Tundra tyres take off shorter. Floats open water stops.') + sites(s);
+  }
+  if (raw.kind === 'patrol') {
+    const s = normalisePatrol(raw), a = patrolStats(s), deck = s.frame === 'deck', c = craftFromPatrol(s), up = launchMax(c), t = a.empty + a.fuel + a.load;
+    if (tab === 'engine') return grp('Engine stage', chips('engine', s.engine, MK), { deck: ['Two turboprops, four blades', 'Two turboprops, eight swept blades', 'Two quiet fans: faster, and nothing turning in front of the wing'], needle: ['Two huge afterburners behind spikes', 'Bigger throats', 'Most thrust, three times the speed of sound and more'], soar: ['One turbojet', 'Newer core, more thrust', 'Biggest engine, best climb'] }[s.frame][s.engine - 1]);
+    if (tab === 'cargo') return (deck ? grp('Fitted out for', chips('role', s.role, [['cargo', 'Cargo'], ['radar', 'Radar plane'], ['sub', 'Sub hunter']]), { cargo: 'Carries stores and mail out to the ship.', radar: 'The turning dish sees planes and ground targets all round, far past what a fighter can.', sub: 'Drop sonar buoys on the sea, listen for a submarine, then drop a torpedo on it.', camera: '' }[s.role]) : '')
+      + grp(s.role === 'sub' ? 'Torpedoes and buoys' : s.role === 'radar' ? 'Dish' : s.role === 'camera' ? 'Cameras' : 'Hold', chips('kit', s.kit, s.role === 'sub' ? [[1, '2 torpedoes'], [2, '4'], [3, '6']] : s.role === 'cargo' ? [[1, 'Standard'], [2, 'Belly pannier'], [3, 'Long pannier']] : [[1, 'Small'], [2, 'Medium'], [3, 'Large']]), s.role === 'camera' ? `Takes pictures of ground targets up to ${fmt(a.see, 1)} km away. What you find stays on your map.` : s.role === 'radar' ? `Sees ${fmt(a.see)} km.` : s.role === 'sub' ? 'More torpedoes also means more buoys.' : `${fmt(a.load, 1)} t of cargo.`);
+    if (tab === 'defence') return grp('Defences', flag(s, [['flares', 'Flares and chaff'], ['jammer', 'Jammer']]), 'No guns here. Flares and chaff go by themselves when a missile gets close. A jammer makes you harder to see.');
+    if (tab === 'special') return grp('Flies with you', chips('mates', s.mates, [['none', 'Nobody'], ['wingman', 'Escort fighter'], ['ai', 'AI wingmen'], ...(deck ? [['fleet', 'Fleet command'] as [string, string]] : [])]), s.mates === 'fleet' ? 'Two fighters and four drones you call in all at once. 90 seconds here, then 90 before they can come back.' : s.mates === 'ai' ? 'Three drones you call in. 75 seconds here, then 60 before they can come back.' : s.mates === 'wingman' ? 'One good fighter pilot beside you the whole flight.' : 'On your own. Quiet, and easy to miss.') + (deck ? grp('Air refuelling', flag(s, [['probe', 'Refuelling probe']]), 'Lets you call a tanker while flying.') : '');
+    return (deck ? grp('Built for', chips('ops', s.ops, [['runway', 'Runway'], ['carrier', 'Carrier']]), s.ops === 'carrier' ? 'Adds a hook, a launch bar and folding wings.' : 'Lighter, with no hook or folding wings.') : '') + grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), up ? `${fmt(t, 1)} t. The catapult can throw ${fmt(up.up, 1)} t, and the wires can stop ${fmt(up.down, 1)} t.` : `Takes off in ${fmt(Math.round(takeoffRun(c) / 10) * 10)} m.`) + sites(s);
   }
   if (raw.kind === 'bomber') {
     const s = normaliseBomber(raw), n = bombs(s), run = takeoffRun(craftFromBomber(s)), str = STRING[s.frame];
@@ -109,7 +121,7 @@ function options(raw: Spec, tab: Tab): string {
   if (tab === 'weapons') {
     // the plane stands head-on above with its pylons numbered. Pick one there, then tap what to hang on it
     const P = points(s); if (!P.some((p) => p.id === sta)) sta = (P.find((p) => s.pts![p.id]) ?? P[0]).id;
-    const p = P.find((q) => q.id === sta)!, l = s.pts![p.id], kg = kgOn(l), W = report?.warns ?? [], heavy = W.find((w) => w.bad && (w.id === 'launch' || w.id === 'wing')), tipped = report && W.some((w) => w.id === 'lean'), hung = P.some((q) => q.out && s.pts![q.id]), says = heavy ? (heavy.id === 'launch' ? 'too heavy' : 'wings overloaded') : s.stealth && hung ? 'easy to spot' : tipped ? (report!.lean > 0 ? 'left heavy' : 'right heavy') : 'total', two = s.crew !== 'solo' || s.loc === 'boom';
+    const p = P.find((q) => q.id === sta)!, l = s.pts![p.id], kg = kgOn(l), W = report?.warns ?? [], heavy = W.find((w) => w.bad && (w.id === 'launch' || w.id === 'wing')), tipped = report && W.some((w) => w.id === 'lean'), hung = P.some((q) => q.out && s.pts![q.id]), says = heavy ? (heavy.id === 'launch' ? 'too heavy' : 'overloaded') : s.stealth && hung ? 'easy to spot' : tipped ? (report!.lean > 0 ? 'left heavy' : 'right heavy') : 'total', two = s.crew !== 'solo' || s.loc === 'boom';
     const tile = (k: StoreKey) => {
       const most = fits(p, k), n = l?.[0] === k ? l[1] : 0, lack = n || !most ? [] : storeNeeds(s, k);
       return `<button data-arm="${k}" aria-pressed="${n > 0}" aria-label="${NAMES[k]}${most ? `, ${n} of ${most}` : ', does not fit here'}" ${most ? '' : 'disabled'} class="${lack.length ? 'lock' : ''}" ${lack.length ? `title="Needs ${esc(lack[0].say)}"` : ''}>${icon(k, true)}<span>${SHORT[k]}</span><i>${range(most).map((i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</i></button>`;
@@ -144,6 +156,11 @@ function stats() {
   if (s.kind === 'delivery') {
     const a = deliveryStats(s); report = null; view.strain = { droop: 0, hot: 0 };
     $('stats').innerHTML = `<div class="w"><b>${fmt(a.payload, 1)} t cargo</b><span>${fmt(a.empty + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 1000, 'km/h') + row('Range', a.range, a.range, 9000, 'km') + row('Climb', a.climb, a.climb, 20, 'm/s', 1) + row('Take-off', a.run, a.run, 2200, 'm');
+    return;
+  }
+  if (s.kind === 'patrol') {
+    const a = patrolStats(s), c = craftFromPatrol(s); report = null; view.strain = { droop: s.frame === 'soar' ? 0.6 : 0.1, hot: 0 };
+    $('stats').innerHTML = `<div class="w"><b>${s.role === 'sub' ? `${TORPS[s.kit - 1]} torpedoes` : s.role === 'cargo' ? `${fmt(a.load, 1)} t cargo` : `Sees ${fmt(a.see, s.role === 'camera' ? 1 : 0)} km`}</b><span>${fmt(a.empty + a.fuel + a.load, 1)} t at take-off</span></div>${more()}` + row('Top speed', a.speed, a.speed, 3800, 'km/h') + row('Climb', a.climb, a.climb, 140, 'm/s') + row('Fuel lasts', a.minutes, a.minutes, 60, 'min') + (c.ops === 'carrier' ? '' : row('Take-off', takeoffRun(c), 0, 1800, 'm')) + row('Spotted from', a.spot, a.spot, 20, 'km');
     return;
   }
   if (s.kind === 'bomber') {
@@ -198,7 +215,7 @@ function panel() {
   $('zones').innerHTML = tabs.map(([t, n]) => `<button role="tab" id="tab-${t}" data-tab="${t}" aria-selected="${t === state.tab}">${n}</button>`).join('');
   view.want.probe = state.tab === 'special' || state.tab === 'ops'; stats(); $('opts').innerHTML = options(spec(), state.tab); risks(); pylons();
   $('pname').textContent = p.name; $('pblurb').textContent = p.blurb;
-  for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy' }[k]}</button>`).join('');
+  for (const n of document.querySelectorAll('.classes')) n.innerHTML = (['combat', 'aerobatic', 'heavy', 'recon'] as Klass[]).map((k) => `<button data-class="${k}" aria-pressed="${k === p.klass}">${{ combat: 'Combat', aerobatic: 'Aerobatic', heavy: 'Heavy', recon: 'Recon' }[k]}</button>`).join('');
   const ac = view.ac!; $('bDoors').hidden = !ac.bay.length; $('bGear').hidden = ac.fixedGear; $('bFold').hidden = !ac.fold.length; $('bHover').hidden = !ac.swivel.length;
 }
 let thumbJob = 0; const thumbs = new Map<string, HTMLCanvasElement>();
@@ -237,6 +254,7 @@ const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapo
 function shuffle(a: Spec): Spec {
   const r = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], yes = (p: number) => Math.random() < p, st = () => r([1, 2, 3] as const);
   if (a.kind === 'delivery') return { ...a, engine: st(), hold: st(), gear: r(a.frame === 'hopper' || a.frame === 'courier' ? ['wheels', 'tundra', 'floats', 'skis'] as const : a.frame === 'hauler' ? ['wheels', 'tundra'] as const : ['wheels'] as const), winglets: yes(0.5), livery: r(['post', 'bush', 'freight', 'metal', 'galah', 'navy']) };
+  if (a.kind === 'patrol') return normalisePatrol({ ...a, engine: st(), kit: st(), role: r(['cargo', 'radar', 'sub'] as const), ops: yes(0.6) ? 'carrier' : 'runway', probe: yes(0.5), flares: yes(0.7), jammer: yes(0.4), fuel: r([0.5, 0.75, 1]), mates: r(['none', 'wingman', 'ai', 'fleet'] as const), livery: r(['grey', 'navy', 'metal', 'ram', 'pale', 'desert', 'forest']) });
   if (a.kind === 'bomber') return normaliseBomber({ ...a, engine: st(), bay: st(), load: r(['iron', 'iron', 'guided', 'glide'] as const), guns: r([0, 1, 2] as const), pod: yes(0.4), flares: yes(0.7), fuel: r([0.5, 0.75, 1]), mates: r(['none', 'wingman', 'ai', 'fleet'] as const), livery: r(['drab', 'forest', 'grey', 'desert', 'metal', 'navy', 'splinter', 'ram', 'pale']) } as Bomber);
   const jet = yes(0.7), combat = a.role === 'combat', stealth = combat && jet && yes(0.2);
   const out = normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
@@ -265,7 +283,7 @@ async function boot() {
   const mobile = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
   try { view = new Viewer($('stage'), mobile); } catch { $('waitText').textContent = 'This browser could not start 3D graphics (WebGL).'; return; }
   await wait(70, 'Bolting on the wings');
-  view.onPick = (z) => { const t = (z === 'body' ? (preset().klass === 'heavy' ? 'paint' : 'aero') : z) as Tab; if (tabsOf(preset()).some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
+  view.onPick = (z) => { const t = (z === 'body' ? (spec().kind === 'modular' ? 'aero' : 'paint') : z) as Tab; if (tabsOf(preset()).some(([q]) => q === t)) { state.tab = t; panel(); } if (z !== 'body') view.flash(z); };
   const still = (window as any).__still; // tests drive frames by hand
   load(true); if (!still) fleet();
   await wait(100);

@@ -39,6 +39,7 @@ const dish: Need = { say: 'a radar', got: 'a ranging radar', ok: (s) => s.radar 
 const plate: Need = { say: 'a flat-plate radar or better', got: 'a flat-plate radar', ok: (s) => s.radar >= 2, fit: () => ({ radar: 2 }) };
 const guide: Need = { say: 'an aim pod to point the laser', got: 'an aim pod', ok: (s) => has(s.pts, 'pod'), fit: (s) => { const p = spare(s, 'pod'); return p ? { pts: { ...s.pts, [p]: ['pod', 1] } } : {}; } };
 
+const ears: Need = { say: 'a second seat or flight computer to work the receiver', got: 'a second seat', ok: (s) => s.crew !== 'solo' || s.loc === 'boom', fit: () => ({ crew: 'two' }) };
 export const LOCKS: Lock[] = [
   { key: 'loc', value: 'nose', name: 'Nose engine', needs: [prop], drop: () => ({ loc: 'tail1' }) },
   { key: 'loc', value: 'pushpull', name: 'Push-pull engines', needs: [prop], drop: () => ({ loc: 'wing' }) },
@@ -59,7 +60,7 @@ export const LOCKS: Lock[] = [
 
 /** What some stores need before they can go on, and what hangs there instead when they lose it. */
 const STORES: { key: StoreKey; name: string; needs: Need[]; alt: (s: Modular) => StoreKey }[] = [
-  { key: 'radar', name: 'Radar missiles', needs: [dish], alt: () => 'heat' }, { key: 'long', name: 'Long-range missiles', needs: [plate], alt: (s) => (s.radar ? 'radar' : 'heat') }, { key: 'guided', name: 'Laser bombs', needs: [guide], alt: () => 'iron' },
+  { key: 'radar', name: 'Radar missiles', needs: [dish], alt: () => 'heat' }, { key: 'long', name: 'Long-range missiles', needs: [plate], alt: (s) => (s.radar ? 'radar' : 'heat') }, { key: 'guided', name: 'Laser bombs', needs: [guide], alt: () => 'iron' }, { key: 'arm', name: 'Anti-radar missiles', needs: [ears], alt: () => 'iron' },
 ];
 export const storeNeeds = (s: Modular, k: StoreKey): Need[] => STORES.find((q) => q.key === k)?.needs.filter((n) => !n.ok(s)) ?? [];
 /** What an option still needs before it can go on this plane. Empty means it fits now. */

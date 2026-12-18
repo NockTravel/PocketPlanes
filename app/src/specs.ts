@@ -2,10 +2,11 @@
 import type { Modular } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
 import type { Bomber } from './bomber';
+import type { Patrol } from './patrol';
 
-export type Spec = Modular | Delivery | Bomber;
+export type Spec = Modular | Delivery | Bomber | Patrol;
 /** heavy covers cargo planes and bombers */
-export type Klass = 'combat' | 'aerobatic' | 'heavy';
+export type Klass = 'combat' | 'aerobatic' | 'heavy' | 'recon';
 export interface Preset { id: string; klass: Klass; name: string; blurb: string; spec: Spec }
 
 const base: Modular = {
@@ -16,6 +17,7 @@ const C = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset
 const A = (id: string, name: string, blurb: string, o: Partial<Modular>): Preset => ({ id, klass: 'aerobatic', name, blurb, spec: { ...base, role: 'aerobatic', smoke: true, ...o } });
 const D = (id: string, name: string, blurb: string, o: Partial<Delivery>): Preset => ({ id, klass: 'heavy', name, blurb, spec: { kind: 'delivery', frame: 'hopper', livery: 'post', num: 0, engine: 1, hold: 1, gear: 'wheels', doors: true, winglets: false, ...o } });
 
+const R = (id: string, name: string, blurb: string, klass: Klass, o: Partial<Patrol>): Preset => ({ id, klass, name, blurb, spec: { kind: 'patrol', frame: 'deck', livery: 'grey', num: 0, engine: 1, role: 'cargo', kit: 2, ops: 'runway', probe: false, flares: true, jammer: false, fuel: 1, ...o } });
 const B = (id: string, name: string, blurb: string, o: Partial<Bomber>): Preset => ({ id, klass: 'heavy', name, blurb, spec: { kind: 'bomber', frame: 'fortress', livery: 'drab', num: 0, engine: 1, bay: 2, load: 'iron', guns: 1, pod: false, flares: true, fuel: 1, ...o } });
 
 export const FLEET: Preset[] = [
@@ -30,6 +32,7 @@ export const FLEET: Preset[] = [
   C('taipan', 'Taipan', 'Afterburning delta interceptor', { body: 3, livery: 'splinter', num: 4, engine: 'afterburner', stage: 1, loc: 'tail1', intake: 'cheek', wing: 'delta', fins: 'tailless', seat: 'fwd', gun: 'cannon', missile: 'radar', missiles: 4, radar: 2, flares: true }),
   C('plover', 'Plover', 'Off any straight bit of road', { body: 3, livery: 'forest', num: 6, engine: 'afterburner', stage: 2, loc: 'tail1', intake: 'cheek', wing: 'delta', fins: 'tailless', canards: true, seat: 'fwd', gun: 'cannon', bomb: 'rockets', bombs: 4, missile: 'heat', missiles: 2, radar: 2, flares: true, ops: 'rough', low: true, fuel: 0.75 }),
   C('bustard', 'Bustard', 'Two-seat striker that hugs the ground', { body: 3, livery: 'desert', num: 2, engine: 'afterburner', stage: 2, loc: 'tail2', intake: 'shoulder', wing: 'swing', fins: 'single', seat: 'fwd', gun: 'cannon', bomb: 'iron', bombs: 4, missile: 'heat', missiles: 2, tanks: true, jammer: true, flares: true, radar: 2, crew: 'two', ops: 'rough', low: true }),
+  C('butcherbird', 'Butcherbird', 'Goes hunting for missile sites', { body: 3, livery: 'forest', num: 5, engine: 'afterburner', stage: 2, loc: 'tail2', intake: 'cheek', wing: 'swept', fins: 'single', ventral: false, seat: 'fwd', gun: 'rotary', pts: { belly: ['jammer', 1], w1: ['arm', 1], w2: ['arm', 1], w3: ['heat', 1] } as never, jammer: false, flares: true, radar: 2, crew: 'two', mates: 'wingman', probe: true, ops: 'runway' }),
   C('currawong', 'Currawong', 'Two-seat swing-wing hunter', { body: 3, livery: 'desert', num: 5, engine: 'afterburner', stage: 2, loc: 'tail2', intake: 'cheek', wing: 'swing', fins: 'twin', ventral: true, seat: 'fwd', sweep: 0.6, gun: 'rotary', missile: 'long', missiles: 6, radar: 2, crew: 'two', flares: true }),
   C('brumby', 'Brumby', 'Vectored-thrust all-rounder', { body: 3, livery: 'grey', num: 6, engine: 'vector', stage: 2, loc: 'tail1', intake: 'chin', wing: 'cropped', fins: 'single', canards: true, ventral: true, seat: 'fwd', gun: 'rotary', missile: 'heat', missiles: 4, bomb: 'guided', bombs: 2, tanks: true, radar: 3, flares: true, jammer: true, crew: 'computer' }),
   C('nightjar', 'Nightjar', 'Stealth, diamond wing and V-tail', { body: 3, livery: 'ram', num: 7, engine: 'vector', stage: 3, loc: 'tail2', intake: 'cheek', wing: 'diamond', fins: 'vtail', seat: 'fwd', pts: { big: ['radar', 2], small: ['heat', 1] }, radar: 3, crew: 'computer', stealth: true, supercruise: true, flares: true }),
@@ -51,6 +54,11 @@ export const FLEET: Preset[] = [
   D('galah', 'Galah', 'Twin turboprop courier', { frame: 'courier', livery: 'post', num: 2, engine: 2, hold: 2 }),
   D('pelican', 'Pelican', 'Four-engine ramp hauler', { frame: 'hauler', livery: 'freight', num: 3, engine: 2, hold: 1 }),
   D('albatross', 'Albatross', 'Long-range jet freighter', { frame: 'freighter', livery: 'post', num: 5, engine: 2, hold: 1, winglets: true }),
+  R('tern', 'Tern', 'Flies cargo out to the ship', 'heavy', { role: 'cargo', livery: 'grey', num: 3, ops: 'carrier', kit: 2 }),
+  R('petrel', 'Petrel', 'Radar plane that flies off the ship', 'recon', { role: 'radar', livery: 'grey', num: 6, ops: 'carrier', probe: true, kit: 2 }),
+  R('gannet', 'Gannet', 'Dives on submarines', 'recon', { role: 'sub', livery: 'navy', num: 1, ops: 'carrier', engine: 3, kit: 2 }),
+  R('needletail', 'Needletail', 'Too fast to catch, three times the speed of sound', 'recon', { frame: 'needle', role: 'camera', livery: 'ram', num: 7, engine: 1, kit: 2, jammer: true }),
+  R('frigatebird', 'Frigatebird', 'Soars high with its cameras, for an hour', 'recon', { frame: 'soar', role: 'camera', livery: 'navy', num: 2, engine: 1, kit: 2, mates: 'none' }),
 ];
 
 // ---------------------------------------------------------------- upgrade catalogue

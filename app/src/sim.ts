@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Delivery } from './delivery';
 import { deliveryStats } from './specs';
 import { NTH, bomberStats, normaliseBomber, type Bomber } from './bomber';
+import { normalisePatrol, patrolStats, type Patrol } from './patrol';
 import type { Report } from './systems';
 
 const G = 9.81, RHO = 1.225, KMH = 3.6;
@@ -24,6 +25,11 @@ export function craftFromDelivery(s: Delivery): Craft {
 export function craftFromBomber(a: Bomber, left?: number, sweep = 0): Craft {
   const s = normaliseBomber(a), d = bomberStats(s, left), f = NTH[s.frame], cap = d.fuel / s.fuel, full = (d.empty + cap + 6) * 1000, top = lerp(d.slow, d.speed, sweep);
   return { dry: (d.empty + d.load) * 1000, fuelKg: cap * 1000, fuel0: s.fuel, burn: (d.fuel * 1000) / (d.minutes * 60), thrust: d.thrust * 1000, area: d.area * (1 - 0.2 * sweep), vMax: top / KMH, vLimit: (f === 2 ? lerp(1300, d.speed * 1.06, sweep) : d.speed * 1.18) / KMH, gMax: [3.4, 2.8, 4.6, 5.2, 3.4][f] * (1 + 0.1 * sweep), hung: 0, strength: (0.00013 * full) / 0.8, roll: [42, 32, 78, 95, 46][f], heat: [0.62, 0.6, 0.94, 0.6, 0.6][f], heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: f === 2, prop: f === 0, floats: false, ops: 'runway' };
+}
+/** left: torpedoes still aboard. */
+export function craftFromPatrol(a: Patrol, left?: number): Craft {
+  const s = normalisePatrol(a), d = patrolStats(s, left), f = { deck: 0, needle: 1, soar: 2 }[s.frame], cap = d.fuel / s.fuel, full = (d.empty + cap + 2) * 1000;
+  return { dry: (d.empty + d.load) * 1000, fuelKg: cap * 1000, fuel0: s.fuel, burn: (d.fuel * 1000) / (d.minutes * 60), thrust: d.thrust * 1000, area: d.area, vMax: d.speed / KMH, vLimit: (d.speed * [1.25, 1.06, 1.18][f]) / KMH, gMax: [3.6, 4.2, 2.7][f], hung: 0, strength: (0.00013 * full) / 0.8, roll: [60, 85, 34][f], heat: [0.5, 0.93, 0.6][f], heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: f === 1, prop: f === 0 && s.engine < 3, floats: false, ops: s.ops };
 }
 /** The ship's catapult: stroke in metres, energy in joules, hardest shove in m/s2. And the most energy an arrestor wire soaks up. */
 export const CAT = { L: 95, E: 4.4e6, a: 31 }, WIRE = 22e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;
@@ -49,6 +55,7 @@ export interface Input { /** -1..1, positive pulls the nose up */ pitch: number;
 export type Ground = (x: number, z: number) => { y: number; kind: 'runway' | 'dirt' | 'grass' | 'water' | 'deck' };
 export type End = { title: string; text: string } | null;
 
+/** How much tighter than real the turns are, below the speed of sound. */ const TIGHT = 1.45;
 export class Sim {
   pos = new THREE.Vector3(); vel = new THREE.Vector3(); /** flight-path frame: +z along the velocity, +y lift, +x left */ q = new THREE.Quaternion();
   n = 1; alpha = 0; rr = 0; hot = 0.3; stress = 0; fire = 0; fuel = 1; power = 0; flap = 0; gear = 0; nose = 0; shake = 0; time = 0; mass = 1; gLimit = 9;
@@ -145,7 +152,9 @@ export class Sim {
 
     // ---- drag: tuned so full throttle settles at the speed shown in the hangar. Throttle shut opens the airbrakes a little, the brake all the way, easing off before it can stall
     const gearOut = 1 - this.gear, shut = i.throttle < 0.03 && this.airborneOnce ? 1 : 0, air = Math.max(shut, this.slab * 2.6 * clamp((V / Vs0 - 1.02) / 0.25)), D = this.cd * V * V * (1 + 0.5 * gearOut + 0.35 * this.flap + 0.9 * air) + this.mass * 1.3 * air + this.mass * G * (0.045 * gearOut + 0.025 * this.flap) * Math.min(1.5, (V / Vs0) ** 2 / 1.7) + this.mass * G * 0.085 * this.n * this.n * Math.min(2, (Vs0 / Math.max(V, 20)) ** 2) + this.post * this.post * 0.55 * V * V * c.area;
-    this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, (T - D) / this.mass); this.slip = lerp(this.slip, slip, 1 - Math.exp(-dt * 14)); if (Math.abs(this.slip) > 0.01) { const l = Math.hypot(F.x, F.z) || 1; this.a.x -= (F.z / l) * this.slip * G; this.a.z += (F.x / l) * this.slip * G; }
+    // a nudge past real physics: the path bends harder than the wings alone would manage, most of all below the speed of sound
+    const tight = i.gearDown ? 1 : lerp(TIGHT, 1.12, clamp((V - 290) / 130));
+    this.a.copy(U).multiplyScalar(this.n * G); this.a.y -= G; this.a.addScaledVector(F, G * F.y).multiplyScalar(tight).addScaledVector(F, (T - D) / this.mass - G * F.y); this.slip = lerp(this.slip, slip, 1 - Math.exp(-dt * 14)); if (Math.abs(this.slip) > 0.01) { const l = Math.hypot(F.x, F.z) || 1; this.a.x -= (F.z / l) * this.slip * G; this.a.z += (F.x / l) * this.slip * G; }
     this.vel.addScaledVector(this.a, dt);
     const nF = this.a.copy(this.vel).normalize(); this.q.premultiply(tmpQ.setFromUnitVectors(F.set(0, 0, 1).applyQuaternion(this.q), nF)); // keep the frame lined up with the path
     this.rr = lerp(this.rr, ask, 1 - Math.exp(-dt / 0.1));

@@ -6,12 +6,13 @@ import { Kit } from './materials';
 import { World } from './scene';
 import { bounds, buildModular, type Aircraft } from './modular';
 import { buildDelivery } from './delivery';
+import { buildPatrol } from './patrol';
 import { buildBomber } from './bomber';
 import type { Spec } from './specs';
 import { ease, rig, stance } from './rig';
 import type { Zone } from './parts';
 
-export const build = (s: Spec, kit: Kit): Aircraft => (s.kind === 'bomber' ? buildBomber(s, kit) : s.kind === 'delivery' ? buildDelivery(s, kit) : buildModular(s, kit));
+export const build = (s: Spec, kit: Kit): Aircraft => (s.kind === 'patrol' ? buildPatrol(s, kit) : s.kind === 'bomber' ? buildBomber(s, kit) : s.kind === 'delivery' ? buildDelivery(s, kit) : buildModular(s, kit));
 
 type Lens = [fov: number, x: number, y: number];
 

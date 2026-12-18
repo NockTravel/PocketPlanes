@@ -36,6 +36,7 @@ export interface Aircraft extends Extras {
   /** weapons and tanks that can leave the plane, and where the guns fire from */
   rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[]; muzzles: V3[]; /** clear air above the tallest helmet */ headroom: number;
   contact: [V3, V3]; fixedGear: boolean; paint: THREE.MeshPhysicalMaterial; size: { len: number; span: number; height: number }; smoke: V3[]; dropped: number; stores: StoreKey[]; /** load hung under the wings, kg */ wingKg: number;
+  /** turns while flying */ dish?: Node;
   dispose(): void;
 }
 

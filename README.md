@@ -33,6 +33,9 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | --- | --- |
 | Vectoring | Engine in the tail |
 | Stealth | Modern body, jet inside the tail, single fuselage |
+| Super-manoeuvring | Vectoring engine and a flight computer. Pull right back below about 700 km/h and the nose swings round on the nozzles |
+| Low-level kit | Any radar. Follows the ground when you let go of the stick below 400 m, burns less down low and is harder to see there |
+| Anti-radar missiles | A second seat or a flight computer |
 | Supercruise | Afterburner or better, and swept or delta-type wings |
 | Fin-only tail | Delta, cropped delta, diamond or lambda wing |
 | Tailless | Diamond or lambda wing, and a flight computer. Shortens the body and runs the wing back to the nozzles |
@@ -74,7 +77,7 @@ Each point has a weight limit in kg. That decides what fits and how many. Every 
 | Jet age, Modern | One heavy | Inner, middle, outer, tips | |
 | Stealth | | Same, but hanging anything outside gives you away | Two large bays, two small |
 
-Weapons: heat, radar and long-range missiles, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
+Weapons: heat, radar and long-range missiles, anti-radar missiles, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
 
 `report.spot` is how far off enemies notice the plane, in km. Drones run and weave once they do.
 
@@ -104,19 +107,37 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 
 ### Heavy class
 
-Cargo planes (`delivery.ts`) and bombers (`bomber.ts`). These have their own airframes and upgrades instead of the modular body.
+Cargo planes (`delivery.ts`), bombers (`bomber.ts`, and `ghost.ts` for the two stealthy ones) and the Tern, a carrier cargo plane (`patrol.ts`). These have their own airframes and upgrades instead of the modular body.
 
 | Bomber | Type | Bombs | Guns | Take-off |
 | --- | --- | --- | --- | --- |
 | Bunyip | Slow, four radials | 6, 12 or 18 | Up to six turrets, all round | About 450 m |
 | Drop Bear | Heavy jet, eight engines in pairs | 12, 18 or 24 | Tail | About 850 m |
 | Peregrine | Fast swing-wing, near twice the speed of sound | 8, 12 or 16 | None | About 500 m |
+| Boobook | Stealth, all flat facets | 2, 4 or 6 | None | About 1,000 m |
+| Manta | Stealth, all wing | 8, 12 or 16 | None | About 1,200 m |
 
 - Iron bombs go in a string of four or six. The bomb aimer centres the string on the target you pick.
 - Laser bombs (with the aim pod) and glide bombs go one at a time.
 - Gunners pick their own targets and shoot at anyone within reach of their turret.
-- An escort fighter or AI wingmen can fly along.
+- An escort fighter or AI wingmen can fly along, or **Fleet command**: two fighters and four drones called in at once. Stealth bombers get stealth fighters and stealth drones.
+- The stealth bombers are hard to spot until the bay doors open.
 - They need the runway: too big for roads, dirt or ships.
+
+### Recon class (`patrol.ts`)
+
+| Plane | Type | Does |
+| --- | --- | --- |
+| Petrel | Carrier twin with a turning dish | Sees planes and ground targets 24 to 34 km away. Can lead a fleet |
+| Gannet | The same airframe as a sub hunter | Sonar buoys, a tail boom that feels for metal, 2 to 6 torpedoes |
+| Needletail | Three times the speed of sound | Camera, from high and fast |
+| Frigatebird | Glider wings, an hour of fuel | Longer-reaching camera, from very high |
+
+The Petrel, Gannet and Tern are one airframe with three mission kits, so any of them can be refitted as another.
+
+### My planes
+
+Stock planes never change. The first time you change one, your version is saved under **My planes** and the stock one stays as it was. The Paint tab names, copies, resets and deletes it. Saved in `localStorage` under `pocket-planes-2`: `mine` lists the planes and `specs` holds their parts.
 
 ### One engine or two
 
@@ -163,6 +184,19 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 
 `hunt()`, `shootAt()` and `guard()` in `flight.ts` do this.
 
+### Over the river (`war.ts`)
+
+Past the practice range are four missile sites, a bunker and two depots, with a carrier and two ships about 25 km from ours. They are hidden until somebody finds them, and what you find is kept on the **Map** (pause card) for later flights. "Hide everything again" deals a new layout.
+
+- **Find them** with a camera plane's Photo button, by flying close, with a radar plane, or by hearing their radars with anti-radar missiles aboard. Or go in blind: a site shows up when it fires at you.
+- **Missile sites and ships** need about three seconds of clear radar view before they fire. Hills, river valleys, low flying and stealth all break that view, and a missile that loses its radar misses.
+- **Anti-radar missiles** home on anything with a radar: missile sites, radars and ships.
+- **The submarine** moves about north of our carrier. Each buoy that hears it draws a ring, and it is somewhere on that ring. Three rings mark the spot, then drop a torpedo near it.
+
+### Height
+
+Engines burn about 40% more fuel at sea level than at 2,000 m, and more again on afterburner. Up high they burn less. Below about 80 m you are noticed from roughly a quarter of the usual distance, and not at all through a hill.
+
 ### Wingmen
 
 Pick who flies with you on the Special tab.
@@ -186,6 +220,8 @@ They have their own button: it calls them in, then sends them at your target or 
 
 `bombRun()` and `lase()` in `flight.ts` do this.
 
+Turns are about 45% tighter than the wings alone would manage below the speed of sound, fading to 12% above it (`TIGHT` in `sim.ts`).
+
 Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. A touch of rudder starts the turn while the wings are still rolling. Let go and the wings level: a climb carries on while there is speed for it, a dive pulls out, and with the wheels down it holds the approach path.
 
 The cockpit view has two small mirrors (`mirrors.ts`). Anyone behind you is ringed in them. Full control, on the pause card, makes the stick roll and pull directly.
@@ -198,6 +234,7 @@ In a hover the throttle's middle band holds height, and the stick turns and move
 | `flight.ts` | Targets, weapons, effects and chase camera |
 | `cab.ts` | Cockpit view and radar scope |
 | `bases.ts` | Where each plane can fly from |
+| `war.ts` | Hidden enemy sites, missile radars, the submarine, the recon camera and the map |
 | `wing.ts`, `mirrors.ts` | Wingmen, and the cockpit mirrors |
 | `land.ts` | Terrain, sea, airfield, road, forward base, carrier and trees. `height()` in code and in the shader must stay the same formula |
 | `cockpit.ts` | Thumb controls, keyboard, head-up display, pause and crash card |
@@ -209,6 +246,7 @@ In a hover the throttle's middle band holds height, and the stick turns and move
     import { buildModular } from './modular';     // combat and aerobatic
     import { buildDelivery } from './delivery';   // cargo planes
     import { buildBomber } from './bomber';       // bombers
+    import { buildPatrol } from './patrol';       // carrier twin and spy planes
     import { analyse } from './systems';
 
     const kit = new Kit(isMobile, anisotropy);    // once
