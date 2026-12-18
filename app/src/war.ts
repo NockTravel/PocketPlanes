@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { V, bar, box, merge, revolve, tube, type Geo } from './geo';
 import { solid, type PalKey } from './materials';
-import { SHIP, crossing, height, river, valley } from './land';
+import { FARP, RUN, SHIP, STRIPS, crossing, height, river, valley } from './land';
 import { normalisePatrol, patrolStats } from './patrol';
 import type { Flight, Target } from './flight';
 import { far } from './units';
@@ -21,7 +21,7 @@ export class War {
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.mem)); } catch { /* fine without it */ } }
   get total() { return this.sites.length; } get found() { return this.sites.filter((t) => t.found).length; }
   private get role() { const s = this.f.spec; return s.kind === 'patrol' ? s.role : ''; }
-  /** Camera reach or how far a buoy hears, m. */ private get see() { const s = this.f.spec; return s.kind === 'patrol' ? patrolStats(s).see * 1000 : 0; }
+  /** Camera reach or how far a buoy hears, m. */ private get see() { const s = this.f.spec; return s.kind === 'patrol' ? patrolStats(s).see * 1000 : 5200; }
 
   /** Everything the enemy has beyond the practice range. */
   place(add: (parts: [PalKey, Geo][], at: THREE.Vector3, r: number, hp: number, name: string) => Target) {
@@ -82,7 +82,7 @@ export class War {
 
   // ---------------------------------------------------------------- camera
   photo() {
-    const f = this.f, s = f.sim; if (this.shutter > 0) return; this.shutter = 1.2; this.flash = 1; const fresh: string[] = []; let old = 0; const ahead = s.vel.clone().setY(0).normalize();
+    const f = this.f, s = f.sim; if (this.shutter > 0) return; if (f.spec.kind === 'modular' && s.agl() > 1500) { f.say('Too high for this camera. Get below 5,000 ft', 2.5); return; } this.shutter = 1.2; this.flash = 1; const fresh: string[] = []; let old = 0; const ahead = s.vel.clone().setY(0).normalize();
     for (const t of this.sites) { const g = t.pos.clone().sub(s.pos), d = g.length(); if (t.dead > 0 || d > this.see || (d > 2500 && g.setY(0).normalize().dot(ahead) < 0.1) || !f.sees(t.pos.clone().setY(t.pos.y + 6), s.pos)) continue; if (t.found) old++; else { this.spotted(t); fresh.push(t.name.toLowerCase()); } }
     const n = [...new Set(fresh)].map((q) => { const c = fresh.filter((x) => x === q).length; return c > 1 ? `${c} ${q}s` : q; }).join(', '); f.say(fresh.length ? `Photo: ${n}. ${this.found} of ${this.total} on the map` : old ? 'Photo: nothing new in this one' : 'Photo: nothing there', 3.5);
   }
@@ -118,12 +118,12 @@ export class War {
   // ---------------------------------------------------------------- map
   /** Everything found so far, north to the right. */
   draw(cv: HTMLCanvasElement) {
-    const D = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth || 340, Z0 = -3600, Z1 = 28600, X0 = -11800, X1 = 8600, k = w / (Z1 - Z0), h = Math.round((X1 - X0) * k), c = cv.getContext('2d')!; cv.width = w * D; cv.height = h * D; cv.style.height = h + 'px'; c.setTransform(D, 0, 0, D, 0, 0);
+    const D = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth || 340, Z0 = -6200, Z1 = 28600, X0 = -11800, X1 = 8600, k = w / (Z1 - Z0), h = Math.round((X1 - X0) * k), c = cv.getContext('2d')!; cv.width = w * D; cv.height = h * D; cv.style.height = h + 'px'; c.setTransform(D, 0, 0, D, 0, 0);
     const N = 3, px = (z: number) => (z - Z0) * k, py = (x: number) => (X1 - x) * k; for (let i = 0; i < w; i += N) for (let j = 0; j < h; j += N) { const z = Z0 + (i + N / 2) / k, x = X1 - (j + N / 2) / k, y = height(x, z), sh = clamp(0.5 + (height(x + 130, z - 130) - y) / 160); c.fillStyle = y < 0 ? '#2f7f8f' : `rgb(${Math.round(70 + y * 0.16 + sh * 60)},${Math.round(98 + y * 0.1 + sh * 56)},${Math.round(60 + y * 0.12 + sh * 30)})`; c.fillRect(i, j, N + 0.8, N + 0.8); }
-    const line = (P: [number, number][], col: string, lw: number) => { c.beginPath(); P.forEach(([x, z], i) => (i ? c.lineTo(px(z), py(x)) : c.moveTo(px(z), py(x)))); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); }, rg = (a: number, b: number, s: number) => Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => a + i * s); line(rg(Z0, Z1, 400).map((z) => [river(z), z]), '#59b5c4', 1.6); line(rg(-2300, X1, 400).map((x) => [x, crossing(x)]), '#59b5c4', 1.6); line([[0, -900], [0, 900]], '#f5f1e4', 3);
+    const line = (P: [number, number][], col: string, lw: number) => { c.beginPath(); P.forEach(([x, z], i) => (i ? c.lineTo(px(z), py(x)) : c.moveTo(px(z), py(x)))); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); }, rg = (a: number, b: number, s: number) => Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => a + i * s); line(rg(Z0, Z1, 400).map((z) => [river(z), z]), '#59b5c4', 1.6); line(rg(-2300, X1, 400).map((x) => [x, crossing(x)]), '#59b5c4', 1.6); line([[0, RUN - 900], [0, RUN + 900]], '#f5f1e4', 3); line([[FARP.x, STRIPS.dirt.z0], [FARP.x, STRIPS.dirt.z1]], '#d9b98a', 2.4);
     const boxes: [number, number, number][] = [], T = (t: string, x: number, y: number, col = '#f5f1e4', al: CanvasTextAlign = 'center') => { c.font = '600 13px "Saira Variable",Saira,Arial,sans-serif'; c.textAlign = al; const half = c.measureText(t).width / 2, mid = clamp(al === 'left' ? x + half : x, half + 4, w - half - 4); if (boxes.some(([a, b, q]) => Math.abs(a - mid) < q + half + 3 && Math.abs(b - y) < 14)) return; boxes.push([mid, y, half]); x = al === 'left' ? mid - half : mid; c.lineWidth = 3; c.strokeStyle = 'rgba(8,30,30,.75)'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); }, dot = (p: THREE.Vector3, col: string, r = 3.5) => { c.beginPath(); c.arc(px(p.z), py(p.x), r, 0, 7); c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(8,30,30,.8)'; c.lineWidth = 1.5; c.stroke(); };
     for (const t of this.sites) if (t.found && t.sam) { c.beginPath(); c.arc(px(t.pos.z), py(t.pos.x), t.sam.range * k, 0, 7); c.fillStyle = 'rgba(255,75,51,.13)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.75)'; c.lineWidth = 1; c.stroke(); }
-    dot(V(SHIP.x, 0, SHIP.z), '#8fd8ff', 4); T('Our ship', px(SHIP.z) + 8, py(SHIP.x) + 4, '#f5f1e4', 'left'); T('Runway', px(0), py(0) - 8); let boat = false; for (const t of this.sites) if (t.found) { const sea = ['carrier', 'ship0', 'ship1'].includes(t.site!); dot(t.pos, t.dead > 0 ? '#8b9196' : t.sam ? '#ff4b33' : '#ffd257', t.site === 'carrier' ? 5 : 3.5); if (sea) { if (!boat) T('Their fleet', px(t.pos.z), py(t.pos.x) + 18); boat = true; } else T(t.name === 'Missile site' ? 'Missiles' : t.name, px(t.pos.z), py(t.pos.x) - 8); }
+    dot(V(SHIP.x, 0, SHIP.z), '#8fd8ff', 4); T('Our ship', px(SHIP.z) + 8, py(SHIP.x) + 4, '#f5f1e4', 'left'); T('Runway', px(RUN), py(0) - 8); T('Forward base', px(FARP.z), py(FARP.x) - 8); let boat = false; for (const t of this.sites) if (t.found) { const sea = ['carrier', 'ship0', 'ship1'].includes(t.site!); dot(t.pos, t.dead > 0 ? '#8b9196' : t.sam ? '#ff4b33' : '#ffd257', t.site === 'carrier' ? 5 : 3.5); if (sea) { if (!boat) T('Their fleet', px(t.pos.z), py(t.pos.x) + 18); boat = true; } else T(t.name === 'Missile site' ? 'Missiles' : t.name, px(t.pos.z), py(t.pos.x) - 8); }
     const s = this.f.sim, a = s.heading; c.save(); c.translate(px(s.pos.z), py(s.pos.x)); c.rotate(-a); c.beginPath(); c.moveTo(9, 0); c.lineTo(-6, 6); c.lineTo(-3, 0); c.lineTo(-6, -6); c.closePath(); c.fillStyle = '#ff7d33'; c.fill(); c.strokeStyle = '#0c302f'; c.lineWidth = 1.5; c.stroke(); c.restore();
   }
   dispose() { this.reset(); this.geo?.dispose(); }

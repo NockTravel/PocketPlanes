@@ -148,10 +148,12 @@ Cargo planes (`delivery.ts`), bombers (`bomber.ts`, and `ghost.ts` for the two s
 | --- | --- | --- |
 | Petrel | Carrier twin with a turning dish | Sees planes and ground targets 24 to 34 km away. Can lead a fleet |
 | Gannet | The same airframe as a sub hunter | Sonar buoys, a tail boom that feels for metal, 2 to 6 torpedoes |
-| Needletail | Three times the speed of sound | Camera, from high and fast |
+| Needletail | Mach 3, 4 or 6 by stage, but only in the thin air above about 25,000 ft | Camera, from high and fast. Small on radar, very hot |
 | Frigatebird | Glider wings, an hour of fuel | Longer-reaching camera, from very high |
 
 The Petrel, Gannet and Tern are one airframe with three mission kits, so any of them can be refitted as another.
+
+Any jet or warbird can carry a **camera pod** instead. It sees about 2.8 nautical miles and only below 5,000 ft, so the job is a fast, low pass.
 
 ### My planes
 

@@ -18,7 +18,7 @@ export interface PatrolStats { speed: number; climb: number; empty: number; fuel
 /** t, kN, m2, km/h. left is how many torpedoes are still aboard. */
 export function patrolStats(a: Patrol, left?: number): PatrolStats {
   const s = normalisePatrol(a), f = NTH[s.frame], e = s.engine - 1, k = s.kit - 1, fan = f === 0 && e === 2, empty = [7.9, 14.5, 6.1][f] + [0.2, 0.7, 0.25][f] * e + { cargo: 0.15, radar: 0.9 + 0.2 * k, sub: 0.6 + 0.1 * k, camera: 0.15 + 0.15 * k }[s.role] + (s.flares ? 0.1 : 0) + (s.jammer ? 0.15 : 0), load = s.role === 'cargo' ? 0.7 + 0.45 * k : s.role === 'sub' ? (left ?? TORPS[k]) * 0.23 : 0;
-  return { speed: ([510, 3150, 740][f] + [35, 190, 25][f] * e + (fan ? 170 : 0)) * (s.role === 'radar' ? 0.94 : 1), climb: [12, 95, 26][f] * (1 + 0.15 * e), empty, fuel: [2.3, 15.5, 4.2][f] * s.fuel, load, thrust: [62, 196, 46][f] * (1 + 0.1 * e), area: [78, 92, 66][f], minutes: [34, 13, 60][f] * s.fuel * (1 - 0.05 * e), spot: [14, 10, 9][f] * (s.jammer ? 0.75 : 1), see: s.role === 'radar' ? 24 + 5 * k : s.role === 'sub' ? 9 + 2 * k : s.role === 'camera' ? (f === 2 ? 6.5 + 2 * k : 4.5 + 1.5 * k) : 4 };
+  return { speed: ([510, 3500, 740][f] + [35, 1400, 25][f] * e + (fan ? 170 : 0)) * (s.role === 'radar' ? 0.94 : 1), climb: [12, 150, 26][f] * (1 + [0.15, 0.3, 0.15][f] * e), empty, fuel: [2.3, 15.5, 4.2][f] * s.fuel, load, thrust: [62, 235, 46][f] * (1 + [0.1, 1.05, 0.1][f] * e), area: [78, 92, 66][f], minutes: [34, 13, 60][f] * s.fuel * (1 - 0.05 * e), spot: [14, 5.6 - 0.9 * e, 9][f] * (s.jammer ? 0.75 : 1), see: s.role === 'radar' ? 24 + 5 * k : s.role === 'sub' ? 9 + 2 * k : s.role === 'camera' ? (f === 2 ? 6.5 + 2 * k : 4.5 + 1.5 * k) : 4 };
 }
 
 export function buildPatrol(spec: Patrol, kit: Kit): Aircraft {

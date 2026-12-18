@@ -322,9 +322,9 @@ const cross = (z: number, r0: number, span: number, c0: number, c1: number, swee
 const ogive = (z0: number, r: number, l: number, n = 8, blunt = 0.12): [number, number][] => range(0, 1, n).map((t) => [z0 - t * l, r * (blunt * Math.sqrt(t) + (1 - blunt) * (1 - (1 - t) ** 2))]);
 const hang = (p: Pre, r: number) => new Pre().place(p, M(V(0, -r, 0)));
 
-export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'ship' | 'torp' | 'camera' | 'buoy';
-export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, ship: 540, torp: 230, camera: 0, buoy: 0 };
-export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, ship: 2, torp: 1.4, camera: 0, buoy: 0 };
+export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'ship' | 'torp' | 'campod' | 'camera' | 'buoy';
+export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, ship: 540, torp: 230, campod: 210, camera: 0, buoy: 0 };
+export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, ship: 2, torp: 1.4, campod: 1.1, camera: 0, buoy: 0 };
 
 const cache = new Map<string, Pre>();
 export function store(k: StoreKey): Pre {
@@ -382,6 +382,8 @@ export function store(k: StoreKey): Pre {
     p.s('dark', tube(0.04, 1.75, 1.2, 10), tube(0.07, 1.34, 1.2, 12)); p.s('hole', tube(0.022, 1.755, 1.6, 8));
   } else if (k === 'pod') { // targeting pod: a fat tube with a glass eye that looks down
     p.s('lgrey', revolve([[1.0, 0.1], [0.95, 0.17], [-0.9, 0.17], [-1.1, 0.06]], 20).translate(0, -0.2, 0)); p.s('dark', revolve([[1.02, 0.12], [0.8, 0.178], [0.74, 0.178]], 20).translate(0, -0.2, 0)); p.s('lens', ball(0.13, V(0, -0.23, 0.98))); p.s('eye', ball(0.035, V(0.05, -0.27, 1.09), V(1, 1, 1), 10)); p.s('steel', box(0.06, 0.1, 0.5, V(0, -0.04, 0)));
+  } else if (k === 'campod') { // three windows: ahead, to each side, and straight down
+    p.s('lgrey', revolve([[1.35, 0.02], [1.25, 0.12], [1.0, 0.19], [-1.1, 0.19], [-1.5, 0.05]], 22).translate(0, -0.21, 0)); p.s('orange', revolve([[0.5, 0.194], [0.42, 0.194]], 22).translate(0, -0.21, 0)); p.s('visor', box(0.2, 0.15, 0.3, V(0, -0.24, 1.05)), box(0.4, 0.13, 0.26, V(0, -0.2, 0.68)), box(0.18, 0.4, 0.3, V(0, -0.205, 0.1)), box(0.4, 0.13, 0.26, V(0, -0.2, -0.45))); p.s('steel', box(0.06, 0.1, 0.5, V(0, -0.04, 0)));
   } else if (k === 'jammer') {
     r = 0.17;
     p.s('lgrey', ...new Loft([{ z: 1.25, w: 0.12, t: 0.12, n: 3 }, { z: 1.0, w: 0.16, t: 0.17, n: 3 }, { z: -1.2, w: 0.16, t: 0.17, n: 3 }, { z: -1.45, w: 0.1, t: 0.1, n: 3 }]).skin(range(1.25, -1.45, 12), { na: 24 }));

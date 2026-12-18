@@ -64,7 +64,7 @@ export const FLEET: Preset[] = [
   R('tern', 'Tern', 'Flies cargo out to the ship', 'heavy', { role: 'cargo', livery: 'grey', num: 3, ops: 'carrier', kit: 2 }),
   R('petrel', 'Petrel', 'Radar plane that flies off the ship', 'recon', { role: 'radar', livery: 'grey', num: 6, ops: 'carrier', probe: true, kit: 2 }),
   R('gannet', 'Gannet', 'Dives on submarines', 'recon', { role: 'sub', livery: 'navy', num: 1, ops: 'carrier', engine: 3, kit: 2 }),
-  R('needletail', 'Needletail', 'Too fast to catch, three times the speed of sound', 'recon', { frame: 'needle', role: 'camera', livery: 'ram', num: 7, engine: 1, kit: 2, jammer: true }),
+  R('needletail', 'Needletail', 'Too fast to catch, and hard to see coming', 'recon', { frame: 'needle', role: 'camera', livery: 'ram', num: 7, engine: 1, kit: 2, jammer: true }),
   R('frigatebird', 'Frigatebird', 'Soars high with its cameras, for an hour', 'recon', { frame: 'soar', role: 'camera', livery: 'navy', num: 2, engine: 1, kit: 2, mates: 'none' }),
 ];
 

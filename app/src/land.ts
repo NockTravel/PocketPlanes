@@ -7,7 +7,7 @@ import { SKY } from './scene';
 import type { Ground } from './sim';
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-export const FIELD = 12;
+export const FIELD = 12, /** how far up the map the middle of the runway sits: well back, so there is room to climb and turn before anything happens */ RUN = -4000;
 /** River valleys to hide in: one runs up the east side and one crosses it behind the targets. */
 export const river = (z: number) => 2350 + 560 * Math.sin(z * 0.00092 + 0.6) + 190 * Math.sin(z * 0.0029), crossing = (x: number) => 9200 + 620 * Math.sin(x * 0.00081 + 1) + 170 * Math.sin(x * 0.0026);
 /** Metres to the middle of the nearest valley. */
@@ -18,10 +18,11 @@ export function height(x: number, z: number) {
   h += ss(2400, 9000, x) * 420 * (0.5 + 0.5 * s(u * 0.0009 + v * 0.0007));
   const d = valley(x, z), k = 1 - ss(95, 430, d), rim = ss(170, 520, d) * (1 - ss(720, 1500, d)); const near = 1 - ss(600, 1100, d); h = (h + (Math.max(h, 16) - h) * near + 190 * rim) * (1 - k) + (d < 26 ? -3 : -3 + 12 * ss(26, 60, d)) * k;
   const sea = ss(2500, 3700, -x + 420 * s(z * 0.0009)); h = h * (1 - sea) - 40 * sea;
-  const flat = (1 - ss(420, 1300, Math.abs(x))) * (1 - ss(6300, 7600, Math.abs(z)));
+  const flat = (1 - ss(420, 1300, Math.abs(x))) * (1 - ss(6300, 7600, z)) * (1 - ss(10300, 11600, -z));
   return h * (1 - flat) + FIELD * flat;
 }
 const V_GLSL = /* glsl */ `
+ #define RUNZ float(${RUN})
  float VD(vec2 p){ float x=p.x,z=p.y; return min(abs(x-(2350.+560.*sin(z*.00092+.6)+190.*sin(z*.0029)))/length(vec2(1.,.515*cos(z*.00092+.6)+.551*cos(z*.0029))), abs(z-(9200.+620.*sin(x*.00081+1.)+170.*sin(x*.0026)))/length(vec2(1.,.502*cos(x*.00081+1.)+.442*cos(x*.0026)))); }`;
 const H_GLSL = V_GLSL + /* glsl */ `
  float ss(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
@@ -30,13 +31,13 @@ const H_GLSL = V_GLSL + /* glsl */ `
   h+=ss(2400.,9000.,x)*420.*(.5+.5*sin(u*.0009+v*.0007)); float d=VD(p);
   float k=1.-ss(95.,430.,d), rim=ss(170.,520.,d)*(1.-ss(720.,1500.,d)); h=(mix(h,max(h,16.),1.-ss(600.,1100.,d))+190.*rim)*(1.-k)+(d<26.?-3.:-3.+12.*ss(26.,60.,d))*k;
   float sea=ss(2500.,3700.,-x+420.*sin(z*.0009)); h=h*(1.-sea)-40.*sea;
-  float fl=(1.-ss(420.,1300.,abs(x)))*(1.-ss(6300.,7600.,abs(z))); return h*(1.-fl)+12.*fl; }`;
+  float fl=(1.-ss(420.,1300.,abs(x)))*(1.-ss(6300.,7600.,z))*(1.-ss(10300.,11600.,-z)); return h*(1.-fl)+12.*fl; }`;
 
 /** The carrier: anchored west of the field, bow to +z. Deck outline is half-width to port and starboard at a few stations. */
 export const SHIP = { x: -7200, z: 0, y: 19.5, strip: 7, cat: -11, catZ: 46, wires: [-108, -96, -84, -72] };
-export const PAD = { x: -84, z: -300 };
+export const PAD = { x: -84, z: RUN - 300 };
 /** Places to take off along +z: middle line, ends, half the width. The road runs on past its marked strip in both directions. */
-export const STRIPS = { field: { x: 0, z0: -900, z1: 900, w: 22.5 }, road: { x: -340, z0: -2000, z1: -800, w: 8.5 }, dirt: { x: 330, z0: 1150, z1: 1950, w: 13 } };
+export const STRIPS = { field: { x: 0, z0: RUN - 900, z1: RUN + 900, w: 22.5 }, road: { x: -340, z0: -2000, z1: -800, w: 8.5 }, dirt: { x: 330, z0: 1150, z1: 1950, w: 13 } };
 /** The metal mat at the forward base, beside the dirt strip. */
 export const FARP = { x: 284, z: 1330, r: 13 };
 const dirt = (x: number, z: number) => (Math.abs(x - STRIPS.dirt.x) < STRIPS.dirt.w && z > STRIPS.dirt.z0 - 6 && z < STRIPS.dirt.z1 + 6) || (x > FARP.x - 40 && x < STRIPS.dirt.x && z > FARP.z - 34 && z < FARP.z + 60);
@@ -45,7 +46,8 @@ const edge = (z: number) => { for (let i = 1; i < EDGE.length; i++) if (z >= EDG
 /** Height of the ship under this point, or 0 when it isn't there. */
 export function shipAt(x: number, z: number) { const lx = x - SHIP.x, lz = z - SHIP.z; if (lz > 146 || lz < -146 || Math.abs(lx) > 35) return 0; const [p, s] = edge(lz); if (lx > p || lx < -s) return 0; return lx < -21 && lz > 14 && lz < 62 ? SHIP.y + 20 : SHIP.y; }
 export const wire = (x: number, z: number) => { const lz = z - SHIP.z; if (!shipAt(x, z)) return 0; if (lz > SHIP.wires[3] + 8) return -1; if (Math.abs(x - SHIP.x - SHIP.strip) > 20) return 0; const i = SHIP.wires.findIndex((w) => lz >= w && lz < w + 5); return i + 1; };
-export const onPaved = (x: number, z: number) => (Math.abs(x - STRIPS.road.x) < (z > STRIPS.road.z0 && z < STRIPS.road.z1 ? STRIPS.road.w : 4.6)) || (Math.abs(x - FARP.x) < FARP.r && Math.abs(z - FARP.z) < FARP.r) || (Math.hypot(x - PAD.x, z - PAD.z) < 19) || (Math.abs(x) < 24 && Math.abs(z) < 905) || (x > 24 && x < 96 && (Math.abs(Math.abs(z) - 780) < 13 || Math.abs(z) < 13)) || (x > 70 && x < 96 && Math.abs(z) < 793) || (x > 90 && x < 260 && z > -190 && z < 150);
+const apron = (x: number, z: number) => (Math.abs(x) < 24 && Math.abs(z) < 905) || (x > 24 && x < 96 && (Math.abs(Math.abs(z) - 780) < 13 || Math.abs(z) < 13)) || (x > 70 && x < 96 && Math.abs(z) < 793) || (x > 90 && x < 260 && z > -190 && z < 150);
+export const onPaved = (x: number, z: number) => apron(x, z - RUN) || (Math.abs(x - STRIPS.road.x) < (z > STRIPS.road.z0 && z < STRIPS.road.z1 ? STRIPS.road.w : 4.6)) || (Math.abs(x - FARP.x) < FARP.r && Math.abs(z - FARP.z) < FARP.r) || (Math.hypot(x - PAD.x, z - PAD.z) < 19);
 export const ground: Ground = (x, z) => { const d = shipAt(x, z); if (d) return { y: d, kind: 'deck' }; const h = height(x, z); return { y: Math.max(h, 0), kind: h < 0 ? 'water' : onPaved(x, z) ? 'runway' : dirt(x, z) ? 'dirt' : 'grass' }; };
 
 const NOISE = SKY.replace(/float n2\(vec2 p\)\{[\s\S]*$/, 'uniform sampler2D uN; float n2(vec2 p){return texture2D(uN,p/32.).g;} float f2(vec2 p){return texture2D(uN,p/32.).r;}');
@@ -87,17 +89,17 @@ export class Land {
            float wood=smoothstep(.55,.63,f2(m*.0026+40.))*(1.-farm); c=mix(c,vec3(.050,.080,.034)*(.7+.6*n2(m*.12)),wood*.85);
            c=mix(c,vec3(.17,.145,.12)*(.75+.5*b),smoothstep(.87,.74,n.y)); c=mix(c,vec3(.52,.46,.32),smoothstep(9.,2.5,vH+b*4.));
            // airfield paint
-           float ax=abs(p.x), az=abs(p.y); float tar=bx(p,vec2(0.),vec2(22.5,900.)); float tw=max(max(bx(p,vec2(83.,0.),vec2(10.,790.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(32.,10.))),bx(p,vec2(52.,0.),vec2(32.,10.)));
+           vec2 rp=p; p.y-=RUNZ; float ax=abs(p.x), az=abs(p.y); float tar=bx(p,vec2(0.),vec2(22.5,900.)); float tw=max(max(bx(p,vec2(83.,0.),vec2(10.,790.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(32.,10.))),bx(p,vec2(52.,0.),vec2(32.,10.)));
            float ap=bx(p,vec2(176.,-20.),vec2(84.,168.)); c=mix(c,vec3(.085,.088,.092)*(.86+.28*f2(m*.09)+gr*.16),max(tar,tw)); c*=1.-.28*tar*smoothstep(.12,.02,abs(fract(p.x/7.5+.5)-.5)*7.5)*smoothstep(160.,20.,D); c=mix(c,vec3(.30,.295,.275)*(.9+.2*f2(m*.05)),ap*(1.-tar)); c=mix(c,vec3(.2),ap*step(.97,max(fract(p.x/14.),fract(p.y/14.)))*.6*smoothstep(700.,100.,D));
            float pr=length(p-vec2(-84.,-300.)), pw=max(fwidth(pr),.05); c=mix(c,vec3(.25,.25,.24)*(.9+.2*f2(m*.2)),1.-smoothstep(19.-pw,19.+pw,pr)); c=mix(c,vec3(.75,.74,.7),(1.-smoothstep(.4,.4+pw,abs(pr-15.)))+max(bx(p,vec2(-84.,-300.),vec2(.5,5.)),bx(p,vec2(-84.,-300.),vec2(5.,.5))));
            float tyre=tar*smoothstep(9.,0.,ax)*smoothstep(520.,700.,az)*smoothstep(880.,760.,az); c=mix(c,vec3(.03),tyre*.55);
-           // the road, its marked strip, and the forward base
+           float dashy=fract(p.y/60.); vec2 fp=p; p=rp; // the road, its marked strip, and the forward base
            float rx=abs(p.x+340.), rz=abs(p.y+1400.), rin=step(rz,600.), hw=mix(4.6,8.5,rin), rw=max(fwidth(p.x),.03), road=1.-smoothstep(hw-rw,hw+rw,rx); c=mix(c,vec3(.24,.19,.125)*(.8+.4*f2(m*.2)),(1.-smoothstep(hw+.6,hw+3.2,rx+1.4*n2(m*.35)))*.85); c=mix(c,vec3(.098,.1,.104)*(.84+.32*f2(m*.1)+gr*.14),road);
            float far=smoothstep(2600.,900.,D), rm=max((1.-smoothstep(.14,.14+rw,abs(rx-hw+.55)))*.85,(1.-smoothstep(.12,.12+rw,rx))*step(.6,fract(p.y/(rin>.5?24.:12.)))); rm=max(rm,rin*step(572.,rz)*step(rx,7.)*step(.5,fract(rx/2.4))); rm=max(rm,rin*(1.-smoothstep(0.,.3,abs(rz-430.)-9.))*step(1.6,rx)*step(rx,4.)); c=mix(c,vec3(.74,.73,.68),rm*road*far);
            vec2 dq=abs(p-vec2(330.,1550.))-vec2(13.,405.); float dn=(f2(m*.11)-.5)*9.+(n2(m*.6)-.5)*2.5, dd=max(dq.x,dq.y)+dn; vec2 yq=abs(p-vec2(290.,1343.))-vec2(36.,44.); dd=min(dd,max(yq.x,yq.y)+dn*1.4); float ds=1.-smoothstep(-1.5,1.8,dd); vec3 dc=mix(vec3(.32,.205,.115),vec3(.42,.30,.185),f2(m*.06)); dc*=.86+.28*n2(m*.9)+gr*.3; float rut=smoothstep(1.1,.2,abs(abs(p.x-330.+1.2*sin(p.y*.012))-2.4))*smoothstep(0.,-30.,dq.y); dc*=.86; dc*=1.-.3*rut*(.6+.6*n2(m*.18)); c=mix(c,dc,ds);
            float mt=bx(p,vec2(284.,1330.),vec2(13.)); vec3 mc=vec3(.31,.31,.275)*(.85+.3*f2(m*.3)); mc*=1.-.35*step(.93,max(fract(p.x/1.5),fract(p.y/3.)))*smoothstep(260.,40.,D); c=mix(c,mc,mt); c=mix(c,vec3(.74,.73,.68),mt*(1.-smoothstep(.35,.35+pw2(p),abs(length(p-vec2(284.,1330.))-8.)))*.85);
-           vec3 wh=vec3(.72,.72,.69); float mk=tar*max(max(bx(vec2(ax,az),vec2(0.,0.),vec2(.45,1e4))*step(.5,fract(p.y/60.))*step(az,740.), bx(vec2(ax,az),vec2(20.8,0.),vec2(.5,890.))), max(bx(vec2(ax,az),vec2(11.,868.),vec2(8.6,16.))*step(.45,fract(ax/3.6)), bx(vec2(ax,az),vec2(8.,600.),vec2(3.,26.))));
-           c=mix(c,wh,mk); c=mix(c,vec3(.62,.44,.06),max(bx(p,vec2(83.,0.),vec2(.25,788.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(34.,.25)))*tw);
+           vec3 wh=vec3(.72,.72,.69); float mk=tar*max(max(bx(vec2(ax,az),vec2(0.,0.),vec2(.45,1e4))*step(.5,dashy)*step(az,740.), bx(vec2(ax,az),vec2(20.8,0.),vec2(.5,890.))), max(bx(vec2(ax,az),vec2(11.,868.),vec2(8.6,16.))*step(.45,fract(ax/3.6)), bx(vec2(ax,az),vec2(8.,600.),vec2(3.,26.))));
+           c=mix(c,wh,mk); c=mix(c,vec3(.62,.44,.06),max(bx(fp,vec2(83.,0.),vec2(.25,788.)),bx(vec2(p.x,az),vec2(52.,780.),vec2(34.,.25)))*tw);
          }
          // the plane's own shadow
          vec2 q=p-(uPl.xy+vec2(0.)-uSun.xz/uSun.y*uPl.w); float ch=cos(uPl.z),sh=sin(uPl.z); vec2 l=vec2(q.x*ch-q.y*sh,q.x*sh+q.y*ch); float so=1.+uPl.w*.02; float fz=max(1.-length(l/vec2(uPs.x*.07*so,uPs.x*.5*so)),1.-length(l/vec2(uPs.y*.5*so,uPs.x*.13*so))); float shd=smoothstep(0.,.35*so,fz)*.62/(1.+uPl.w*.012);
@@ -127,9 +129,9 @@ export class Land {
     for (let z = -900; z <= 900; z += 60) for (const x of [-23.6, 23.6]) s('lampW', box(0.3, 0.5, 0.3, V(x, y + 0.25, z)));
     for (let i = 1; i < 10; i++) for (const e of [1, -1]) for (const x of [-7, 0, 7]) s('lampW', box(0.5, 0.8, 0.5, V(x, y + 0.4, e * (900 + i * 30))));
     s('lgrey', bar(V(-60, y, -520), V(-60, y + 7, -520), 0.12, 6));
-    this.group.add(new THREE.Mesh(merge(S), kit.solidMat));
-    this.sock = new THREE.Mesh(solid(revolve([[0, 0.7], [-5, 0.3]], 12), 'orange'), kit.solidMat); this.sock.position.set(-60, y + 7, -520); this.group.add(this.sock);
-    for (const dir of [1, -1]) for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), m); b.position.set(dir * (36 + i * 7), y + 1.2, -dir * 600); this.group.add(b); this.papi.push({ m, dir, a: [3.5, 3.17, 2.83, 2.5][i], z: -dir * 600, y: FIELD + 1, x: 0 }); }
+    const base = new THREE.Mesh(merge(S), kit.solidMat); base.position.z = RUN; this.group.add(base);
+    this.sock = new THREE.Mesh(solid(revolve([[0, 0.7], [-5, 0.3]], 12), 'orange'), kit.solidMat); this.sock.position.set(-60, y + 7, RUN - 520); this.group.add(this.sock);
+    for (const dir of [1, -1]) for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), m); b.position.set(dir * (36 + i * 7), y + 1.2, RUN - dir * 600); this.group.add(b); this.papi.push({ m, dir, a: [3.5, 3.17, 2.83, 2.5][i], z: RUN - dir * 600, y: FIELD + 1, x: 0 }); }
     this.forward(kit);
     this.ship(kit);
 
@@ -168,7 +170,7 @@ export class Land {
       for (let j = Math.ceil((cz - half) / C); j <= (cz + half) / C; j++) {
         const key = (i + 4096) * 8192 + j + 4096; if (this.cells.has(key)) continue; let at = -1;
         if (hash(i, j) < 0.36 + 0.4 * Math.max(0, Math.sin(i * 0.21) * Math.sin(j * 0.17))) {
-          const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C, clear = (Math.abs(x) < 70 && Math.abs(z) < 2600) || (x > 20 && x < 290 && Math.abs(z) < 860) || Math.hypot(x - PAD.x, z - PAD.z) < 90 || Math.abs(x + 340) < (z > -2700 && z < -100 ? 46 : 16) || (x > 235 && x < 392 && z > 700 && z < 2500), h = clear ? 0 : height(x, z);
+          const x = (i + hash(i + 7, j)) * C, z = (j + hash(i, j + 7)) * C, rz = z - RUN, clear = (Math.abs(x) < 70 && Math.abs(rz) < 2600) || (x > 20 && x < 290 && Math.abs(rz) < 860) || Math.hypot(x - PAD.x, z - PAD.z) < 90 || Math.abs(x + 340) < (z > -2700 && z < -100 ? 46 : 16) || (x > 235 && x < 392 && z > 700 && z < 2500), h = clear ? 0 : height(x, z);
           if (h >= 7) { if (!this.spare.length) continue; at = this.spare.pop()!; const f = 0.9 + hash(i + 3, j + 5) * 1.1; T.setMatrixAt(at, m.compose(tp.set(x, h, z), tq.setFromAxisAngle(UP, hash(i, j + 3) * 6.28), ts.set(f, f * (0.85 + hash(j, i) * 0.4), f))); this.who[at] = key; dirty = true; }
         }
         this.cells.set(key, at);
