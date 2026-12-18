@@ -148,6 +148,13 @@ export class Land {
     this.sock.rotation.y = 0.5 + Math.sin(t * 0.7) * 0.15;
     const far = Math.hypot(p.x - this.tc.x, p.z - this.tc.z) > 900; this.tc.copy(p); if (far) for (let k = 0; k < 12; k++) this.plant(p.x, p.z); else this.plant(p.x, p.z);
   }
+  private lens = new THREE.Group(); private meat!: THREE.Mesh; private wave: THREE.Mesh[] = []; private bats = new THREE.Group(); private arms: THREE.Group[] = [];
+  /** Sets the lights beside the deck. up runs from -1, low, to 1, high; away is how far off the plane is, m. */
+  guide(kind: 'ball' | 'paddles', up: number, side: number, wave: boolean, away: number, t: number) {
+    const on = Math.sin(t * 14) > 0; this.lens.visible = kind === 'ball'; this.bats.visible = !this.lens.visible; this.lens.scale.setScalar(Math.min(3.2, Math.max(1, away / 320))); this.bats.scale.setScalar(Math.min(3, Math.max(1, away / 130)));
+    this.meat.visible = !wave; this.meat.position.y = up * 2.2; (this.meat.material as THREE.MeshBasicMaterial).color.set(up < -0.8 ? 0xff3a1c : 0xffab2a); for (const m of this.wave) m.visible = wave && on;
+    this.arms.forEach((a, i) => { const q = i ? -1 : 1; a.rotation.z = q * (wave ? 1.2 + Math.sin(t * 9) * 0.4 : up * 0.85) ; }); this.bats.rotation.z = wave ? 0 : -side * 0.25;
+  }
   private cells = new Map<number, number>(); private who: Float64Array | null = null; private spare: number[] = []; private row = 0; private scan = 0;
   /** Trees come and go at the edge of sight, a few rows of the map each frame so there is never a hitch. */
   private plant(cx: number, cz: number) {
@@ -208,7 +215,13 @@ export class Land {
     x.strokeStyle = '#e9e6da'; x.setLineDash([]); x.lineWidth = 5; x.beginPath(); x.arc(U(st), W(-18), 62, 0, 7); x.stroke(); x.fillStyle = '#e9e6da'; x.textAlign = 'center'; x.font = '110px "Saira Stencil One",Impact,sans-serif'; x.save(); x.translate(U(st), W(116)); x.fillText('07', 0, 0); x.restore();
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const top = new THREE.BufferGeometry(), tp: number[] = [], tu: number[] = [], ti: number[] = []; EDGE.forEach(([z, p, q], i) => { tp.push(p, Y, z, -q, Y, z); for (const v of [p, -q]) tu.push(U(v) / 512, 1 - W(z) / 2048); if (i) { const k = i * 2; ti.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
     top.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); top.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2)); top.setIndex(ti); top.computeVertexNormals(); const deck = new THREE.Mesh(top, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide })); deck.receiveShadow = true; g.add(deck); this.group.add(g);
-    for (let i = 0; i < 4; i++) { const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), b = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), m); b.position.set(SHIP.x + 34 + i * 2.6, Y + 1.4, SHIP.z - 52); this.group.add(b); this.papi.push({ m, dir: 1, a: [4.05, 3.6, 3.2, 2.8][i], z: SHIP.z - 92, y: Y, x: SHIP.x }); }
+    // the landing lens on its sponson: green bars, a ball that moves, and red lights that flash to send you round
+    const lamp = (col: number) => { const m = new THREE.MeshBasicMaterial({ color: col, fog: false, toneMapped: false }); return m; }, bulb = new THREE.SphereGeometry(0.42, 8, 6), put = (m: THREE.Material, x: number, y: number) => { const b = new THREE.Mesh(bulb, m); b.position.set(x, y, -0.5); this.lens.add(b); return b; };
+    this.lens.position.set(SHIP.x + 37.5, Y + 2.6, SHIP.z - 52); this.lens.add(new THREE.Mesh(merge([solid(box(1.6, 5, 0.6, V(0, 0, 0)), 'dark'), solid(box(9.6, 0.7, 0.5, V(0, 0, 0.05)), 'dark')]), kit.solidMat)); const green = lamp(0x58ff86); for (const x of [1.6, 2.6, 3.6, 4.5]) for (const q of [1, -1]) put(green, x * q, 0); this.meat = put(lamp(0xffab2a), 0, 0); this.meat.scale.setScalar(1.5); for (const y of [1.3, 2.2, -1.3, -2.2]) for (const q of [1, -1]) this.wave.push(put(lamp(0xff2a14), q * 1.5, y)); this.group.add(this.lens);
+    // a man with paddles, for planes from before there was a lens
+    const man: Geo[] = [solid(box(0.5, 0.75, 0.3, V(0, 1.15, 0)), 'yellow'), solid(ball(0.17, V(0, 1.72, 0), V(1, 1.1, 1), 10), 'tan'), solid(box(0.2, 0.8, 0.24, V(0.14, 0.4, 0)), 'olive'), solid(box(0.2, 0.8, 0.24, V(-0.14, 0.4, 0)), 'olive'), solid(box(2.6, 0.12, 2, V(0, -0.06, 0)), 'lgrey')]; this.bats.add(new THREE.Mesh(merge(man), kit.solidMat)); for (const q of [1, -1]) { const a = new THREE.Group(); a.position.set(q * 0.27, 1.45, 0); a.add(new THREE.Mesh(merge([solid(box(0.62, 0.11, 0.11, V(q * 0.31, 0, 0)), 'yellow'), solid(tube(0.3, 0.03, -0.03, 14).translate(q * 0.9, 0, 0), 'orange')]), kit.solidMat)); this.bats.add(a); this.arms.push(a); } this.bats.position.set(SHIP.x + 31.5, Y, SHIP.z - 112); this.group.add(this.bats);
+    // centreline lights down the deck, and a string of red ones hanging off the stern in line with them
+    const dl: Geo[] = []; for (let z = -140; z <= 60; z += 12) dl.push(solid(box(0.35, 0.14, 0.35, V(st, Y + 0.08, z)), 'lampW')); for (let z = -140; z <= 110; z += 24) for (const q of [1, -1]) dl.push(solid(box(0.3, 0.2, 0.3, V(st + q * 13.6, Y + 0.1, z)), 'lampW')); for (let i = 0; i < 6; i++) dl.push(solid(box(0.7, 0.7, 0.4, V(st, Y - 1.6 - i * 2.1, -141.8)), 'lampR')); g.add(new THREE.Mesh(merge(dl), kit.solidMat));
   }
   dispose() { this.group.traverse((m: any) => { m.geometry?.dispose(); if (m.material && m.material !== (this.trees.material as any)) { m.material.map?.dispose(); m.material.dispose(); } }); this.trees.dispose(); (this.u.uN.value as THREE.Texture).dispose(); }
 }

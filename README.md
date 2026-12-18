@@ -257,6 +257,16 @@ In a hover the throttle's middle band holds height, and the stick turns and move
 | `cockpit.ts` | Thumb controls, keyboard, head-up display, pause and crash card |
 | `rig.ts` | Moves the plane's parts, shared by the hangar and flight |
 
+### Landing on the ship (`boat.ts`)
+
+| Plane | Gets |
+| --- | --- |
+| Warbird | A man with paddles. Arms high means you are high, arms low means low, waving overhead means go round |
+| Jet age | The landing lens: an orange ball that sits level with the green lights when you are on the path, climbs when you are high and sinks to red when you are low. Flashing red means go round |
+| Modern | The same lens, plus green boxes in the sky to fly through |
+
+The same lights are drawn at the left of the screen, big enough for a phone, with three speed lights beside them (arrow down slow, ring right, arrow up fast) and a line-up mark under them. A landing officer talks you down, waves you off when it won't work, and marks every pass from Rough to Perfect. The path ends at wire 3. Red lights hang off the stern in line with the deck: when they make one straight line with the deck lights, you are lined up.
+
 ### Units (`units.ts`)
 
 On screen: knots, feet, feet a minute, nautical miles, Mach and g. Weights stay in kg and tonnes. The code itself works in metres and seconds, and only turns them into words at the last moment.

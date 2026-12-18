@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Flight, type Site, type Start } from './flight';
 import { ground } from './land';
+import { drawPass } from './boat';
 import type { Viewer } from './viewer';
 import { build } from './viewer';
 import type { Spec } from './specs';
@@ -181,8 +182,9 @@ export class Cockpit {
     if (f.beam) { const { t, ok, s: left, why } = f.beam, a = at(t.pos), lab = ok ? `Lasing ${Math.ceil(left)} s` : `Laser lost: ${why}`, col = ok ? '#8ff0c4' : RED; if (a && a.x > 26 && a.x < w - 26 && a.y > 70 && a.y < Math.min(h - 26, sill)) { P(() => { c.moveTo(a.x, a.y - 17); c.lineTo(a.x + 17, a.y); c.lineTo(a.x, a.y + 17); c.lineTo(a.x - 17, a.y); c.closePath(); }, col, 2.5); T(lab, a.x, a.y - 26, 15, INK, 'center'); } else this.edge(t.pos, w, h, lab, col, P, T); }
     // bomb and rocket fall point
     const im = air && !f.input.gearDown && !f.run ? f.impact() : null; if (im) { const a = at(im), b = at(f.aim()); if (a && a.y < sill) { P(() => { if (b) { c.moveTo(b.x, b.y + 15); c.lineTo(a.x, a.y - 13); } c.moveTo(a.x + 13, a.y); c.arc(a.x, a.y, 13, 0, 7); c.moveTo(a.x - 5, a.y); c.lineTo(a.x + 5, a.y); c.moveTo(a.x, a.y - 5); c.lineTo(a.x, a.y + 5); }, '#ffd257'); } }
+    if (f.boat.now && f.boat.now.d < 6500 && f.boat.now.d > 0) drawPass(c, f, f.boat.now, w, h, P, T);
     // the way home
-    if (air && (f.input.gearDown || s.fuel < 0.15 || f.spec.kind === 'delivery')) { const home = f.home, d = home.distanceTo(s.pos), a = at(home), t = `${f.homeName} ${dist(d)}`, min = f.ops === 'vertical' ? 60 : 1300; if (d > min) { if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.moveTo(a.x - 7, a.y - 22); c.lineTo(a.x, a.y - 13); c.lineTo(a.x + 7, a.y - 22); }, '#8ff0c4'); T(t, a.x, a.y - 29, 15, INK, 'center'); } else if (d > Math.min(2500, min * 2)) this.edge(home, w, h, f.homeName, '#8ff0c4', P, T); } }
+    if (air && !(f.boat.now && f.boat.now.d < 6500) && (f.input.gearDown || s.fuel < 0.15 || f.spec.kind === 'delivery')) { const home = f.home, d = home.distanceTo(s.pos), a = at(home), t = `${f.homeName} ${dist(d)}`, min = f.ops === 'vertical' ? 60 : 1300; if (d > min) { if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.moveTo(a.x - 7, a.y - 22); c.lineTo(a.x, a.y - 13); c.lineTo(a.x + 7, a.y - 22); }, '#8ff0c4'); T(t, a.x, a.y - 29, 15, INK, 'center'); } else if (d > Math.min(2500, min * 2)) this.edge(home, w, h, f.homeName, '#8ff0c4', P, T); } }
   }
   /** Climb bars and heading, for the cockpit view. */
   private ladder(w: number, h: number, P: (d: () => void, c?: string, l?: number) => void, T: (t: string, x: number, y: number, s: number, c?: string, a?: CanvasTextAlign) => void) {

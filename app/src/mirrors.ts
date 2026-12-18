@@ -17,9 +17,9 @@ export class Mirrors {
     }
     rim.side = m.side = THREE.DoubleSide;
   }
-  private lay(w: number, h: number) { // tucked under the numbers on a tall screen, beside them on a wide one
-    const tall = w < h, W = tall ? Math.min(104, w * 0.27) : Math.min(120, w * 0.15), H = W * 0.56, y = tall ? 134 : 10; this.boxes = [{ x: tall ? 8 : 134, y, w: W, h: H }, { x: tall ? w - 8 - W : w - 262 - W, y: tall ? 116 : y, w: W, h: H }];
-    this.boxes[1].y = this.boxes[0].y; this.flat.right = w; this.flat.bottom = h; this.flat.updateProjectionMatrix();
+  private lay(w: number, h: number) { // right in the top corners; the numbers and buttons move down under them
+    const tall = w < h, W = tall ? Math.min(112, w * 0.29) : Math.min(124, w * 0.155), H = W * 0.56; this.boxes = [{ x: 4, y: 4, w: W, h: H }, { x: w - 4 - W, y: 4, w: W, h: H }];
+    this.flat.right = w; this.flat.bottom = h; this.flat.updateProjectionMatrix();
     this.boxes.forEach((b, i) => { for (const [q, e] of [[this.rims[i], 3], [this.glass[i], 0]] as const) { q.position.set(b.x + b.w / 2, b.y + b.h / 2, 0); q.scale.set(b.w + e * 2, b.h + e * 2, 1); } });
   }
   draw(f: Flight, r: THREE.WebGLRenderer, scene: THREE.Scene, w: number, h: number, mobile: boolean) {

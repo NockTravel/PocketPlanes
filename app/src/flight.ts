@@ -15,6 +15,7 @@ import { Cab } from './cab';
 import { Mirrors } from './mirrors';
 import { Friends } from './wing';
 import { War, type Sam } from './war';
+import { Boat } from './boat';
 import { Sim, craftFrom, craftFromBomber, craftFromDelivery, craftFromPatrol, launchMax, type Input } from './sim';
 import { FLEET, type Spec } from './specs';
 import { far, fpm, knots } from './units';
@@ -133,11 +134,11 @@ export class Flight {
     else {
       const down = ship || settle ? this.limits : null, fuel = down ? clamp((down.down * 970 - c.dry) / c.fuelKg, 0.15, c.fuel0) : c.fuel0; s.place(0, 0, 900, 0, 100, fuel); i.gearDown = true;
       if (settle) { const v = s.stall(1) * 1.75; s.place(spot.x, spot.z - 1500, spot.y + s.h0 + 85, 0, v, fuel); i.throttle = s.trim(v, 0); this.say('Tap Hover to slow down, then settle onto the spot', 7); }
-      else { const k = ship ? 0.06 : 0.0524, v = ship ? s.stall(1) * 1.24 : s.stall(0) * 1.3, z = ship ? SHIP.z - 99 : short ? way.z0 + 150 : -600, D = ship ? 3300 : 3700, th = s.trim(v, -k); s.place(ship ? SHIP.x + SHIP.strip : wet ? x : way.x, z - D, (ship ? SHIP.y : base) + s.h0 + D * Math.tan(k), 0, v, fuel); s.vel.y = -v * k; s.q.setFromUnitVectors(V(0, 0, 1), s.vel.clone().normalize()); i.throttle = th; this.say(wet ? 'Ease down onto the bay' : ship ? 'Keep two red, two white and fly it onto the deck' : 'Two red, two white lights: on the right path', 6); }
+      else { const k = ship ? 0.06 : 0.0524, v = ship ? s.stall(1) * 1.24 : s.stall(0) * 1.3, z = ship ? SHIP.z - 86 : short ? way.z0 + 150 : -600, D = ship ? 3300 : 3700, th = s.trim(v, -k); s.place(ship ? SHIP.x + SHIP.strip : wet ? x : way.x, z - D, (ship ? SHIP.y : base) + s.h0 + D * Math.tan(k), 0, v, fuel); s.vel.y = -v * k; s.q.setFromUnitVectors(V(0, 0, 1), s.vel.clone().normalize()); i.throttle = th; this.say(wet ? 'Ease down onto the bay' : ship ? this.boat.hint : 'Two red, two white lights: on the right path', 6); }
       s.gear = 0; s.flap = 1; s.power = i.throttle;
     }
     this.st.gear = s.gear; this.st.hook = 0; this.camQ.copy(s.q); this.camR.copy(s.q); this.vLast = s.speed; this.pull = 0; this.shots.forEach((q) => this.scene.remove(q.o)); this.shots = []; this.bullets = []; this.lock = { t: null, k: 0 }; this.salvo = 0; this.hits = 0; for (const t of this.targets) { t.dead = 0; t.hp = t.max; t.o.visible = true; }
-    this.friends.reset(m === 'air'); this.more = 0; this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.war.reset(); this.count(); this.lost = false; this.refresh(); this.scan();
+    this.friends.reset(m === 'air'); this.boat.reset(); this.more = 0; this.hp = 100; this.ouch = 0; this.grace = m === 'air' ? 6 : 10; this.lostT = 9; this.nextT = 0; this.foeT = 16; this.hint = 22; this.flak = []; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; for (const t of this.targets) t.job = false; this.war.reset(); this.count(); this.lost = false; this.refresh(); this.scan();
   }
   /** Wings stowed for the crowded deck: above 1 they wait a moment, then 1 to 0 as they spread. */ private spread = 0;
   private ready() { this.say(this.mobile ? 'Full throttle to launch' : 'Hold W for full throttle and launch', 6); }
@@ -216,7 +217,7 @@ export class Flight {
     if (!safe && this.gap <= 0 && (this.hint -= dt) < 0 && this.note.t <= 0) { this.hint = 1e9; this.say(`Overwatch: their radar plane is at your ${this.clock(A)}. Without it they see half as far`, 6); }
     this.guard(); this.war.update(dt);
   }
-  war!: War;
+  war!: War; /** landing on the ship */ boat = new Boat(this);
   /** A missile site lets one go at you. */
   sam(t: Target) { const o = new THREE.Mesh(this.rocketG, this.kit.solidMat), g = this.sim.pos.clone().sub(t.pos).normalize(); o.scale.setScalar(2.6); o.position.copy(t.pos).add(V(0, 7, 0)); this.scene.add(o); this.shots.push({ key: 'radar', o, pos: o.position, vel: g.multiplyScalar(70).add(V(0, 60, 0)), t: 0, target: this.me, life: 17, foe: true, pull: 15, site: t }); for (let i = 0; i < 14; i++) this.puffs.add(t.pos.clone().add(V(rnd(5), 1, rnd(5))), V(rnd(14), 3, rnd(14)), 2.2, 4, 12, [0.8, 0.75, 0.65], [0.7, 0.66, 0.6]); this.say(`Missile launch, ${this.clock(t)}. Turn hard`, 3); }
   /** The nearest missile coming at you. */ get incoming() { const p = this.sim.pos; let b: { d: number; pos: THREE.Vector3 } | null = null; for (const q of this.shots) if (q.foe && q.target && !this.sim.end) { const d = q.pos.distanceTo(p); if (!b || d < b.d) b = { d, pos: q.pos }; } return b; }
@@ -389,9 +390,9 @@ export class Flight {
     if (was && !s.onGround && s.event !== 'cat') this.say(this.ops === 'vertical' && !i.hover && s.jet > 0.2 ? 'Off and climbing. Keep the nose level' : s.jet > 0.5 ? (this.canTank && s.fuel < 0.7 ? 'Up. Tap Fly, then call the tanker' : 'Up. Tap Fly to swing the nozzles back') : `Airborne. ${this.mobile ? (this.ac.fixedGear ? 'Flaps up' : 'Gear up') + ' when you are ready' : 'G for ' + (this.ac.fixedGear ? 'flaps' : 'gear')}`, 5);
     this.turnaround(dt);
     if (!was && s.onGround && s.touch !== null && !s.event) this.say(`${s.touch < 1.4 ? 'Greased it' : s.touch < 3.9 ? 'Good landing' : 'Hard landing'}. ${fpm(s.touch)} ft/min${s.speed > 12 && !(this.ops === 'carrier' && this.site === 'ship') ? `. Hold ${this.mobile ? 'Brake' : 'Space to brake'}` : ''}`, 5);
-    if (s.event) { const e = s.event; s.event = ''; if (e === 'cat') { this.say('Launch!', 1.5); for (let k = 0; k < 14; k++) this.puffs.add(s.pos.clone().add(V(rnd(2), -s.h0, rnd(8))), V(rnd(3), 2, rnd(3)), 1.6, 1.5, 7, [0.95, 0.97, 1], [0.85, 0.88, 0.9]); } else if (e.startsWith('trap')) this.say(`Caught wire ${e[4]}${e[4] === '3' ? '. Perfect' : ''}`, 5); else if (e === 'snap') this.say('Too heavy. The wire snapped. Full throttle!', 4); else if (e === 'bolter') this.say('Missed the wires. Full throttle, go round', 4); }
+    if (s.event) { const e = s.event; s.event = ''; if (e === 'cat') { this.say('Launch!', 1.5); for (let k = 0; k < 14; k++) this.puffs.add(s.pos.clone().add(V(rnd(2), -s.h0, rnd(8))), V(rnd(3), 2, rnd(3)), 1.6, 1.5, 7, [0.95, 0.97, 1], [0.85, 0.88, 0.9]); } else if (e.startsWith('trap')) this.say(this.boat.grade(+e[4]), 6); else if (e === 'snap') this.say('Too heavy. The wire snapped. Full throttle!', 4); else if (e === 'bolter') this.say('Missed the wires. Full throttle, go round', 4); }
     if (!was && !s.onGround && lift > 0.03 && s.jet <= 0 && !i.hover) { i.gearDown = false; this.say(this.canTank && s.fuel < 0.7 ? 'Flying. Call the tanker to top up' : 'Flying on the wings', 4); }
-    this.refresh(dt); this.fight(dt); this.scan(); this.chatter(dt);
+    this.refresh(dt); this.fight(dt); this.scan(); this.chatter(dt); this.boat.update(dt); { const b = this.boat.now; this.land.guide(this.boat.aid === 'paddles' && this.ops === 'carrier' ? 'paddles' : 'ball', b ? clamp(b.up / 1.1, -1, 1) : 0, b ? clamp(b.side / 22, -1, 1) : 0, !!b?.wave, b ? b.d : 400, this.t); }
   }
 
   /** Stop at any base after landing and the ground crew rearm, refuel and patch it up. */ private stopT = 0;
