@@ -12,7 +12,7 @@ const KEY = 'pocket-planes-war', clamp = (x: number, a = 0, b = 1) => Math.min(b
 /** A radar with missiles: how far they reach, m, how sure it is of you, and seconds to the next shot */
 export interface Sam { range: number; track: number; cool: number }
 interface Buoy { o: THREE.Object3D; ring: THREE.Mesh; vy: number; wet: boolean; hear: number; next: number }
-interface Fish { o: THREE.Object3D; pos: THREE.Vector3; h: number; t: number }
+interface Fish { o: THREE.Object3D; pos: THREE.Vector3; h: number; t: number; /** what it is after */ goal?: Target }
 const load = (): { seed: number; found: string[] } => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? ''); if (s && Number.isFinite(s.seed) && Array.isArray(s.found)) return s; } catch { /* first time, or no storage */ } return { seed: 1, found: [] }; };
 
 export class War {
@@ -35,6 +35,7 @@ export class War {
     for (let i = 0; i < 4; i++) site('sam' + i, add(launcher(i < 2 ? 2 : 4), V(), 9, 10, 'Missile site'), i < 2 ? 7600 : 4800);
     site('bunker', add(bunker, V(), 11, 34, 'Bunker')); site('depot0', add(depot, V(), 12, 14, 'Depot')); site('depot1', add(depot, V(), 12, 14, 'Depot'));
     site('carrier', add(carrier, V(), 62, 150, 'Carrier'), 4400); site('ship0', add(ship, V(), 30, 40, 'Ship'), 5600); site('ship1', add(ship, V(), 30, 40, 'Ship'), 5600);
+    for (const t of this.sites) if (['carrier', 'ship0', 'ship1'].includes(t.site!)) t.sea = true;
     this.sub = add([['dark', box(0.1, 0.1, 0.1)]], V(), 12, 40, 'Submarine'); this.sub.deep = true; this.layout();
   }
   /** Same seed, same places. */
@@ -73,6 +74,8 @@ export class War {
       if (m.track >= 1 && m.cool <= 0 && this.calmT <= 0 && f.shots.filter((q) => q.site && q.target).length < 2) { m.cool = 17; this.calmT = 6; this.spotted(t); f.sam(t); }
       if (!on) for (const q of f.shots) if (q.site === t && q.target && m.track < 0.5) { q.target = null; q.life = Math.min(q.life, q.t + 3); f.say('It lost you', 2); }
     }
+    // ships shoot back at what skims in: send more than one
+    for (const q of f.shots) if (q.key === 'ship' && q.target && !q.tried && q.pos.distanceTo(q.target.pos) < 1500) { q.tried = true; if (Math.random() < (q.target.site === 'carrier' ? 0.45 : 0.3)) { f.boom(q.pos, 12); q.life = 0; q.target = null; f.say('Their guns got that one. Send more together', 3.5); } else if (f.note.t <= 0.5) f.say('Missile is through their guns', 2); }
     for (const q of f.shots) if (q.site && q.target && q.site.dead > 0) { q.target = null; q.life = Math.min(q.life, q.t + 3); }
     this.eyed = sure;
   }
@@ -103,10 +106,12 @@ export class War {
   /** A torpedo hit the water: it swims off after anything it can hear. */
   splash(o: THREE.Object3D, p: THREE.Vector3, v: THREE.Vector3) { const q = o; q.position.set(p.x, -2, p.z); this.f.scene.add(q); this.fish.push({ o: q, pos: q.position, h: Math.atan2(v.x, v.z), t: 0 }); if (this.f.note.t <= 1) this.f.say('Torpedo in the water', 2.5); }
   private swim(dt: number) {
-    const b = this.sub; this.fish = this.fish.filter((q) => {
+    this.fish = this.fish.filter((q) => {
+      if (!q.goal || q.goal.dead > 0) { const cost = (t: Target) => { const g = t.pos.clone().sub(q.pos); return Math.hypot(g.x, g.z) * (2.5 - 1.5 * Math.cos(Math.atan2(g.x, g.z) - q.h)); }, near = [this.sub, ...this.sites.filter((t) => t.sea)].filter((t) => t.dead <= 0 && Math.hypot(t.pos.x - q.pos.x, t.pos.z - q.pos.z) < 1500).sort((x, y) => cost(x) - cost(y))[0]; q.goal = near; } // whatever is most nearly in front of it
+      const b = q.goal ?? this.sub;
       q.t += dt; const g = b.pos.clone().sub(q.pos), d = Math.hypot(g.x, g.z), hot = b.dead <= 0 && d < 1500; if (hot) { const a = Math.atan2(g.x, g.z) - q.h; q.h += clamp(Math.atan2(Math.sin(a), Math.cos(a)), -0.9 * dt, 0.9 * dt); } else q.h += 0.35 * dt;
       q.pos.x += Math.sin(q.h) * 55 * dt; q.pos.z += Math.cos(q.h) * 55 * dt; q.o.rotation.set(0, q.h, 0); if (Math.random() < dt * 22) this.f.puffs.add(V(q.pos.x, 0.5, q.pos.z), V(0, 0.6, 0), 2.6, 1.6, 4, [0.95, 0.98, 1], [0.85, 0.93, 0.95]);
-      if (hot && d < 22) { this.f.boom(V(q.pos.x, 1, q.pos.z), 70, true); this.f.hurt(b, 60); this.f.scene.remove(q.o); return false; } if (q.t > 45 || height(q.pos.x, q.pos.z) > -2) { this.f.scene.remove(q.o); this.f.say('Torpedo ran out without finding it', 3); return false; } return true;
+      if (hot && d < (b.sea ? 30 : 22)) { this.f.boom(V(q.pos.x, 1, q.pos.z), 70, true); this.f.hurt(b, b.sea ? 95 : 60); this.f.scene.remove(q.o); return false; } if (q.t > 45 || height(q.pos.x, q.pos.z) > -2) { this.f.scene.remove(q.o); this.f.say('Torpedo ran out without finding it', 3); return false; } return true;
     });
   }
 

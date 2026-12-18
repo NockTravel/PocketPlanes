@@ -61,7 +61,7 @@ export const LOCKS: Lock[] = [
 
 /** What some stores need before they can go on, and what hangs there instead when they lose it. */
 const STORES: { key: StoreKey; name: string; needs: Need[]; alt: (s: Modular) => StoreKey }[] = [
-  { key: 'radar', name: 'Radar missiles', needs: [dish], alt: () => 'heat' }, { key: 'long', name: 'Long-range missiles', needs: [plate], alt: (s) => (s.radar ? 'radar' : 'heat') }, { key: 'guided', name: 'Laser bombs', needs: [guide], alt: () => 'iron' }, { key: 'arm', name: 'Anti-radar missiles', needs: [ears], alt: () => 'iron' },
+  { key: 'radar', name: 'Radar missiles', needs: [dish], alt: () => 'heat' }, { key: 'long', name: 'Long-range missiles', needs: [plate], alt: (s) => (s.radar ? 'radar' : 'heat') }, { key: 'guided', name: 'Laser bombs', needs: [guide], alt: () => 'iron' }, { key: 'arm', name: 'Anti-radar missiles', needs: [ears], alt: () => 'iron' }, { key: 'ship', name: 'Anti-ship missiles', needs: [dish], alt: () => 'iron' },
 ];
 export const storeNeeds = (s: Modular, k: StoreKey): Need[] => STORES.find((q) => q.key === k)?.needs.filter((n) => !n.ok(s)) ?? [];
 /** What an option still needs before it can go on this plane. Empty means it fits now. */

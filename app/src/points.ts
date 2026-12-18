@@ -7,10 +7,10 @@ type Pair = 'big' | 'small' | 'belly' | 'w1' | 'w2' | 'w3' | 'tip';
 export type Slot = Pair | `${Pair}${'L' | 'R'}` | 'mid';
 export type Load = [store: StoreKey, count: number];
 export interface Point { id: Slot; name: string; /** kg */ limit: number; /** hangs out in the open */ out: boolean; wing: boolean }
-export const WEAPONS: StoreKey[] = ['heat', 'radar', 'long', 'iron', 'guided', 'arm', 'rockets', 'glide', 'gunpod'], EXTRAS: StoreKey[] = ['tank', 'jammer', 'pod'];
-export const NAMES: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar missile', long: 'Long-range missile', rockets: 'Rocket pod', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', arm: 'Anti-radar missile', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer pod', pod: 'Targeting pod' };
+export const WEAPONS: StoreKey[] = ['heat', 'radar', 'long', 'iron', 'guided', 'arm', 'rockets', 'glide', 'ship', 'torp', 'gunpod'], EXTRAS: StoreKey[] = ['tank', 'jammer', 'pod'];
+export const NAMES: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar missile', long: 'Long-range missile', rockets: 'Rocket pod', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', arm: 'Anti-radar missile', ship: 'Anti-ship missile', torp: 'Torpedo', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer pod', pod: 'Targeting pod' };
 /** The same, short enough to head a row, and the hardpoints short enough to head a column. */
-export const SHORT: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar', long: 'Long range', rockets: 'Rockets', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', arm: 'Anti-radar', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer', pod: 'Aim pod' };
+export const SHORT: Partial<Record<StoreKey, string>> = { heat: 'Heat seeker', radar: 'Radar', long: 'Long range', rockets: 'Rockets', iron: 'Iron bomb', guided: 'Laser bomb', glide: 'Glide bomb', arm: 'Anti-radar', ship: 'Anti-ship', torp: 'Torpedo', gunpod: 'Gun pod', tank: 'Drop tank', jammer: 'Jammer', pod: 'Aim pod' };
 const kind = (id: Slot) => id.replace(/[LR]$/, '');
 /** The same spot on the other side, if there is one. */
 export const twin = (id: Slot): Slot | null => (id.endsWith('L') ? ((id.slice(0, -1) + 'R') as Slot) : id.endsWith('R') ? ((id.slice(0, -1) + 'L') as Slot) : null);
@@ -34,11 +34,11 @@ export function points(s: Modular): Point[] {
 }
 /** How many of a store one point can hold. 0 means it doesn't fit. */
 export function fits(p: Point, k: StoreKey): number {
-  const cap: Partial<Record<StoreKey, number>> = { heat: 2, radar: 2, long: 2, iron: 3, guided: 2, glide: 4, arm: 2, rockets: 3, gunpod: 1, tank: 1, jammer: 1, pod: 1 }; let n = Math.min(cap[k] ?? 0, Math.floor(p.limit / STORE_KG[k]));
+  const cap: Partial<Record<StoreKey, number>> = { heat: 2, radar: 2, long: 2, iron: 3, guided: 2, glide: 4, arm: 2, ship: 2, torp: 1, rockets: 3, gunpod: 1, tank: 1, jammer: 1, pod: 1 }; let n = Math.min(cap[k] ?? 0, Math.floor(p.limit / STORE_KG[k]));
   if (kind(p.id) === 'tip') return k === 'heat' || k === 'radar' ? Math.min(n, 1) : 0;
   if (kind(p.id) === 'small') return k === 'heat' || k === 'glide' ? Math.min(n, 1) : 0;
-  if (kind(p.id) === 'big') return EXTRAS.includes(k) || k === 'gunpod' || k === 'rockets' ? 0 : k === 'glide' ? 4 : Math.min(n, 2);
-  if (p.id === 'belly' && p.limit <= 1000) n = Math.min(n, 2); return n;
+  if (kind(p.id) === 'big') return EXTRAS.includes(k) || k === 'gunpod' || k === 'rockets' || k === 'torp' ? 0 : k === 'glide' ? 4 : Math.min(n, 2);
+  if (p.id === 'belly' && p.limit <= 1000) n = Math.min(n, 2); if (k === 'torp' && !['belly', 'mid'].includes(kind(p.id))) return p.limit >= 900 ? 1 : 0; return n;
 }
 /** Keeps only what the plane really has room for. */
 export function clip(s: Modular, pts: Modular['pts']): NonNullable<Modular['pts']> {

@@ -322,9 +322,9 @@ const cross = (z: number, r0: number, span: number, c0: number, c1: number, swee
 const ogive = (z0: number, r: number, l: number, n = 8, blunt = 0.12): [number, number][] => range(0, 1, n).map((t) => [z0 - t * l, r * (blunt * Math.sqrt(t) + (1 - blunt) * (1 - (1 - t) ** 2))]);
 const hang = (p: Pre, r: number) => new Pre().place(p, M(V(0, -r, 0)));
 
-export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'torp' | 'camera' | 'buoy';
-export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, torp: 230, camera: 0, buoy: 0 };
-export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, torp: 1.4, camera: 0, buoy: 0 };
+export type StoreKey = 'heat' | 'radar' | 'long' | 'iron' | 'guided' | 'glide' | 'rockets' | 'tank' | 'gunpod' | 'jammer' | 'pod' | 'radarpod' | 'smoke' | 'arm' | 'ship' | 'torp' | 'camera' | 'buoy';
+export const STORE_KG: Record<StoreKey, number> = { heat: 90, radar: 160, long: 190, iron: 230, guided: 280, glide: 130, rockets: 190, tank: 900, gunpod: 280, jammer: 180, pod: 190, radarpod: 110, smoke: 45, arm: 360, ship: 540, torp: 230, camera: 0, buoy: 0 };
+export const STORE_DRAG: Record<StoreKey, number> = { heat: 0.5, radar: 0.8, long: 1, iron: 1.5, guided: 1.7, glide: 1.1, rockets: 1.6, tank: 2.4, gunpod: 1.6, jammer: 1.2, pod: 1, radarpod: 1.4, smoke: 0.4, arm: 1.5, ship: 2, torp: 1.4, camera: 0, buoy: 0 };
 
 const cache = new Map<string, Pre>();
 export function store(k: StoreKey): Pre {
@@ -348,6 +348,8 @@ export function store(k: StoreKey): Pre {
     p.s('red', revolve([[1.46, r * 1.02], [1.4, r * 1.02]], 20)); p.s('yellow', revolve([[0.9, r * 1.02], [0.82, r * 1.02]], 20)); p.s('hole', revolve([[-1.955, r * 0.7], [-1.956, 0]], 14));
   } else if (k === 'arm') { // listens for radars, so the nose is all aerial
     r = 0.125; p.s('radomeL', revolve(ogive(1.9, r, 0.5), 20)); p.s('white', revolve([[1.4, r], [-1.9, r], [-1.9, 0]], 20), ...cross(0.15, r, 0.34, 0.75, 0.1, 0.6, 4, Math.PI / 4), ...cross(-1.5, r, 0.2, 0.36, 0.2, 0.12, 4, Math.PI / 4)); p.s('orange', revolve([[1.36, r * 1.02], [1.22, r * 1.02]], 20)); p.s('dark', revolve([[-0.5, r * 1.02], [-0.6, r * 1.02]], 20)); p.s('hole', revolve([[-1.905, r * 0.7], [-1.906, 0]], 14));
+  } else if (k === 'ship') { // skims the waves: a fat body, stub wings and a little scoop underneath
+    r = 0.17; p.s('radomeL', revolve(ogive(1.85, r, 0.42), 22)); p.s('white', revolve([[1.43, r], [-1.5, r], [-1.85, r * 0.72], [-1.85, 0]], 22), ...cross(0.25, r, 0.3, 0.5, 0.22, 0.2, 4, Math.PI / 4), ...cross(-1.35, r * 0.9, 0.2, 0.3, 0.16, 0.12, 4, Math.PI / 4), box(0.13, 0.1, 0.9, V(0, -r - 0.02, -0.35))); p.s('hole', box(0.1, 0.07, 0.02, V(0, -r - 0.025, 0.105)), revolve([[-1.855, r * 0.55], [-1.856, 0]], 14)); p.s('sea', revolve([[1.3, r * 1.02], [1.12, r * 1.02]], 22)); p.s('red', revolve([[0.86, r * 1.02], [0.8, r * 1.02]], 22));
   } else if (k === 'torp') {
     r = 0.17; p.s('orange', revolve([...ogive(1.3, r, 0.3, 6, 0.5), [0.95, r]], 22)); p.s('lgrey', revolve([[1.0, r], [-0.95, r], [-1.25, r * 0.5], [-1.25, 0]], 22), ...cross(-1.0, r * 0.7, 0.14, 0.24, 0.18, 0.04, 4, Math.PI / 4, 0.014)); p.s('olive', revolve([[0.3, r * 1.02], [0.2, r * 1.02]], 22)); p.s('steel', tube(r * 0.72, -1.24, -1.34, 16));
   } else if (k === 'iron') {

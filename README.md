@@ -36,6 +36,7 @@ Every engine, wing and weapon fits every body. Poor matches are allowed and cost
 | Super-manoeuvring | Vectoring engine and a flight computer. Pull right back below about 380 kt and the nose swings round on the nozzles |
 | Low-level kit | Any radar. Hugs the ground about 100 ft up when you let go of the stick below 1,300 ft, and is harder to see there |
 | Anti-radar missiles | A second seat or a flight computer |
+| Anti-ship missiles | Any radar |
 | Supercruise | Afterburner or better, and swept or delta-type wings |
 | Fin-only tail | Delta, cropped delta, diamond or lambda wing |
 | Tailless | Diamond or lambda wing, and a flight computer. Shortens the body and runs the wing back to the nozzles |
@@ -94,7 +95,7 @@ Each point has a weight limit in kg. That decides what fits and how many. Every 
 | Jet age, Modern | One heavy | Inner, middle, outer, tips | |
 | Stealth | | Same, but hanging anything outside gives you away | Two large bays, two small |
 
-Weapons: heat, radar and long-range missiles, anti-radar missiles, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
+Weapons: heat, radar and long-range missiles, anti-radar missiles, anti-ship missiles, torpedoes, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
 
 `report.spot` is how far off enemies notice the plane, in km. Drones run and weave once they do.
 
@@ -208,6 +209,8 @@ Past the practice range are four missile sites, a bunker and two depots, with a 
 - **Find them** with a camera plane's Photo button, by flying close, with a radar plane, or by hearing their radars with anti-radar missiles aboard. Or go in blind: a site shows up when it fires at you.
 - **Missile sites and ships** need about three seconds of clear radar view before they fire. Hills, river valleys, low flying and stealth all break that view, and a missile that loses its radar misses.
 - **Anti-radar missiles** home on anything with a radar: missile sites, radars and ships.
+- **Anti-ship missiles** drop to about 30 ft above the waves and home on ships only. They need a radar. A ship's guns stop about one in three, so send several at once. A ship takes one hit, the carrier two.
+- **Torpedoes** go on warbirds, jets and the Gannet. Drop one below 200 ft and 370 kt and it runs for the nearest ship or submarine in front of it. Faster or higher and it breaks up.
 - **The submarine** moves about north of our carrier. Each buoy that hears it draws a ring, and it is somewhere on that ring. Three rings mark the spot, then drop a torpedo near it.
 
 ### Height
