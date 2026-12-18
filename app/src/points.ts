@@ -17,7 +17,7 @@ export const twin = (id: Slot): Slot | null => (id.endsWith('L') ? ((id.slice(0,
 /** One of these does the whole job, so a plane never carries two. */
 export const ONE: StoreKey[] = ['jammer', 'pod'];
 
-const podded = (s: Modular) => s.loc === 'wing';
+const podded = (s: Modular) => s.loc === 'wing' || s.loc === 'apart';
 export function points(s: Modular): Point[] {
   if (s.role === 'aerobatic') return [];
   const b = s.engine === 'prop' ? Math.min(1, s.body - 1) : s.body - 1, /* prop planes are smaller, whatever the body */ out: Point[] = [], add = (id: Slot, name: string, limit: number, o = true, wing = false) => out.push({ id, name, limit, out: o, wing });

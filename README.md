@@ -52,6 +52,21 @@ In the hangar a locked part fits whatever it needs when you pick it. In the game
 
 `tier()` in `modular.ts` lays out each body. A prop in the nose gets its own short layout on the Jet age and Modern bodies, with the pilot right behind the engine and a low wing. Early jets are short and deep. Prop planes also weigh less than a jet on the same body.
 
+### Shapes added for the key planes
+
+| Option | Choices | Made for |
+| --- | --- | --- |
+| Wings | Elliptical, Square-tipped, Straked | Wagtail, Waler, Death Adder |
+| Tail fins | Half-way tail (tailplane part-way up the fin) | Quoll |
+| Canopy | Bubble, Framed, Raised spine | Waler, Wagtail, Barramundi |
+| Radiator (inline prop in the nose) | Nose, belly, wings | Waler has the belly, Wagtail the wings |
+| Engine layout | Set apart: two ducts with a tunnel between them | Goanna, Perentie |
+| Nose intake on early jets | No radar: open with a splitter. Ranging radar: a radar lip | Quoll, Kookaburra |
+
+A preset marked `classic` keeps its own engine stage when Max level is on, so it still looks like itself.
+
+Twin fins sit out on tail booms unless the engines are side by side. On warbirds they go on the ends of the tailplane. Swing wings pivot where both leading edges touch the same circle (`hinge()`), so they line up at every angle. A twin fuselage has one bubble, or one on each body with a RIO.
+
 ### Intakes
 
 Only matter with a jet inside the tail.
@@ -137,7 +152,7 @@ The Petrel, Gannet and Tern are one airframe with three mission kits, so any of 
 
 ### My planes
 
-Stock planes never change. The first time you change one, your version is saved under **My planes** and the stock one stays as it was. The Paint tab names, copies, resets and deletes it. Saved in `localStorage` under `pocket-planes-2`: `mine` lists the planes and `specs` holds their parts.
+Stock planes never change. The first time you change one, your version is saved under **My planes** and the stock one stays as it was. The bin on its card deletes it, and the Paint tab names, copies, resets and deletes it. Saved in `localStorage` under `pocket-planes-2`: `mine` lists the planes and `specs` holds their parts.
 
 ### One engine or two
 

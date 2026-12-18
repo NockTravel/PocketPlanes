@@ -7,11 +7,11 @@ import { clip, fits, hang, has, points, type Load, type Slot } from './points';
 import { DETAIL, HINGE, Node, Pre, STORE_KG, barrel, carveTub, cockpit, controlWing, core, fanFace, gatling, leg, nozzle, pod, propeller, pylon, rect, store, type CockpitOpt, type Prop, type StoreKey, type Zone } from './parts';
 
 export type Engine = 'prop' | 'turbofan' | 'turbojet' | 'afterburner' | 'vector' | 'ramjet';
-/** Engine layout. One engine: nose, tail1. Two: tail2 side by side, stack, wing, dorsal, boom (twin fuselage), pushpull. */
-export type Loc = 'nose' | 'tail1' | 'tail2' | 'stack' | 'wing' | 'dorsal' | 'boom' | 'pushpull';
+/** Engine layout. One engine: nose, tail1. Two: tail2 side by side, apart in their own ducts under the body, stack, wing, dorsal, boom (twin fuselage), pushpull. */
+export type Loc = 'nose' | 'tail1' | 'tail2' | 'apart' | 'stack' | 'wing' | 'dorsal' | 'boom' | 'pushpull';
 export type Intake = 'nose' | 'chin' | 'cheek' | 'dorsal' | 'shoulder';
-export type WingShape = 'straight' | 'biplane' | 'swept' | 'delta' | 'cropped' | 'forward' | 'swing' | 'diamond' | 'lambda';
-export type Fins = 'single' | 'ttail' | 'twin' | 'canted' | 'vtail' | 'tailless' | 'none';
+export type WingShape = 'straight' | 'ellipse' | 'taper' | 'strake' | 'biplane' | 'swept' | 'delta' | 'cropped' | 'forward' | 'swing' | 'diamond' | 'lambda';
+export type Fins = 'single' | 'ttail' | 'cross' | 'twin' | 'canted' | 'vtail' | 'tailless' | 'none';
 export interface Modular {
   kind: 'modular'; role: 'combat' | 'aerobatic'; livery: string; num: number;
   /** 1 warbird, 2 jet age, 3 modern. The body never changes shape because of another upgrade; only its nose and tail ends adapt to the engine. */
@@ -22,7 +22,7 @@ export interface Modular {
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
-  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
+  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; /** where a prop in the nose keeps its radiator */ scoop?: 'chin' | 'belly' | 'wings'; /** the glass, or a raised back that runs from behind the seat to the fin */ canopy?: 'framed' | 'bubble' | 'spine'; /** keeps the looks of its time when everything is upgraded */ classic?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
@@ -81,9 +81,9 @@ function frame(s: Modular): Frame {
   const twin = s.loc === 'tail2', stack = s.loc === 'stack', ne = s.engine === 'prop' && (s.loc === 'nose' || s.loc === 'pushpull'), inT = s.loc === 'tail1' || twin || stack, push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull'), jetT = inT && !push;
   const zc = T.zc[s.seat], zT = (inT || push ? T.zT : T.zShut) - sc * 0.6 * k + (s.fins === 'none' ? (push ? 0.8 : 1.9) : s.fins === 'tailless' ? 0.6 : 0) * k, intake = s.intake === 'nose' && inT && !ne;
   { // Set the wing back. With a tailplane it stops just ahead of it; with no tailplane it runs back to the end of the body, and the body itself is shorter.
-    const te = T.wz - { straight: 2.9, biplane: 2.35, swept: 3.35, delta: 5.85, cropped: 5.1, forward: 4, swing: 4.4, diamond: 6.05, lambda: 7.05 }[s.wing] * T.kp, bare = s.fins === 'none' || s.fins === 'tailless', wb = s.body === 1;
-    const stabLE = wb ? zT + (inT || push ? 1.6 : 1.95) - 0.45 * T.kf : zT + (inT || push ? 2.75 : 2.5) * k - T.kf, want = wb ? 0.3 : ne ? 0.2 : blended(s) ? 0.4 : s.wing === 'swing' ? 0.5 : s.body === 2 ? 0.55 : s.wing === 'forward' ? 1.3 : s.wing === 'swept' || s.wing === 'straight' ? 0.85 : 0.7;
-    const back = s.fins === 'none' ? (push ? clamp(te - zT - 0.35 * k, 0, 1.6 * k) : clamp(te - zT + 0.8 * k, 0.8 * k, 2.1 * k)) : bare ? clamp(te - zT - 0.5 * k, 0.6 * k, 1.9 * k) : s.fins === 'vtail' || s.fins === 'ttail' ? want : Math.min(want, Math.max(0.1, te - stabLE - 0.15 * k));
+    const te = T.wz - { straight: 2.9, ellipse: 3.1, taper: 3.05, strake: 4.1, biplane: 2.35, swept: 3.35, delta: 5.85, cropped: 5.1, forward: 4, swing: 4.4, diamond: 6.05, lambda: 7.05 }[s.wing] * T.kp, bare = s.fins === 'none' || s.fins === 'tailless', wb = s.body === 1;
+    const stabLE = wb ? zT + (inT || push ? 1.6 : 1.95) - 0.45 * T.kf : zT + (inT || push ? 2.75 : 2.5) * k - T.kf, want = wb ? 0.3 : ne ? 0.2 : blended(s) ? 0.4 : s.wing === 'swing' ? 0.5 : s.body === 2 ? 0.55 : s.wing === 'forward' ? 1.3 : ['swept', 'straight', 'ellipse', 'taper'].includes(s.wing) ? 0.85 : 0.7;
+    const back = s.fins === 'none' ? (push ? clamp(te - zT - 0.35 * k, 0, 1.6 * k) : clamp(te - zT + 0.8 * k, 0.8 * k, 2.1 * k)) : bare ? clamp(te - zT - 0.5 * k, 0.6 * k, 1.9 * k) : s.fins === 'vtail' || s.fins === 'ttail' || s.fins === 'cross' ? want : Math.min(want, Math.max(0.1, te - stabLE - 0.15 * k));
     T.wz -= back; T.zM -= back * 0.55; T.back = back;
   }
   const rr = [0.3, 0.34, 0.42, 0.47][s.radar] * (f ? 1.05 : 1) * (0.5 + cs / 2), rl = [1.2, 1.35, 1.75, 1.95][s.radar] * (0.3 + 0.7 * k);
@@ -135,6 +135,9 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
   const aero = s.role === 'aerobatic', old = F.wb, rx = [1.35, 0.75, 0][s.body - 1]; // shorter root extensions on shorter bodies
   switch (s.wing) {
     case 'straight': { const sp = b + (old ? 5.9 : 4.7) * k * (aero ? 0.86 : 1), dh = old ? 0.34 : 0.16; return { st: [P(x0, -0.6, 2.35, 0.32), P(b, -0.6, 2.3, 0.3), P(sp, -0.95, 1.3, 0.13, dh)], round: old && !aero ? 0.92 : 0.35, ur: old && !aero ? 0.8 : 0.96, camber: 0.012, cuts: [flap, ail] }; }
+    case 'ellipse': { const sp = b + 4.95 * k / 0.79, c0 = 2.85 * k, st: WSta[] = [{ x: x0, y, z: z - 0.1 * k, ch: c0, th: 0.36 * k }]; for (const t of [0.06, 0.18, 0.32, 0.46, 0.58, 0.69, 0.78, 0.86, 0.92, 0.965, 0.99, 1]) { const ch = Math.max(0.16, c0 * Math.sqrt(Math.max(0, 1 - t ** 2.15))), x = lerp(b, sp, t); st.push({ x, y: y + 0.4 * t, z: z - 0.1 * k - (c0 - ch) * 0.3, ch, th: (0.36 - 0.25 * t) * k * Math.min(1, 0.35 + ch / (c0 * 0.5)) }); } return { st, round: 0, ur: 0.9995, camber: 0.014, cuts: [{ u0: 0.14, u1: 0.46, c: 0.78, name: 'flap' }, { u0: 0.5, u1: 0.86, c: 0.76, name: 'aileron' }] }; }
+    case 'taper': { const sp = b + 5.0 * k / (old ? 0.79 : 1); return { st: [P(x0, 0.0, 2.95, 0.34), P(b, -0.1, 2.85, 0.33), P(b + 0.75 * k, -0.42, 2.5, 0.3), P(sp, -0.95, 1.2, 0.12, 0.34)], round: 0.08, ur: 0.985, camber: 0.01, cuts: [{ u0: 0.2, u1: 0.55, c: 0.77, name: 'flap' }, { u0: 0.57, u1: 0.94, c: 0.77, name: 'aileron' }] }; }
+    case 'strake': { const q = rx * 0.9; return { st: [P(x0, 3.0 - q, 7.1 - q, 0.1), P(b, 2.75 - q, 6.8 - q, 0.11), P(b + 0.2 * k, 2.1 - q * 0.8, 6.1 - q * 0.8, 0.12), P(b + 0.38 * k, 1.3 - q * 0.55, 5.25 - q * 0.55, 0.15), P(b + 0.52 * k, 0.55 - q * 0.3, 4.45 - q * 0.3, 0.19), P(b + 0.68 * k, 0.0, 3.85, 0.23), P(b + 3.8 * k, -2.55, 1.05, 0.06, -0.05)], round: 0.06, ur: 0.985, camber: 0.004, cuts: [{ u0: 0.27, u1: 0.63, c: 0.78, name: 'flap' }, { u0: 0.65, u1: 0.95, c: 0.76, name: 'aileron' }] }; }
     case 'biplane': { const sp = b + 3.95 * k * (aero ? 0.94 : 1); return { st: [P(x0, -0.75, 1.6, 0.2), P(b, -0.75, 1.6, 0.19), P(sp, -0.75, 1.5, 0.15, 0.16)], round: 0.95, ur: 0.82, camber: 0.02, cuts: [{ ...ail, u0: 0.5, u1: 0.86 }] }; }
     case 'swept': return { st: [P(x0, 0.6, 3.9, 0.36), P(b, 0.35, 3.7, 0.34), P(b + 4.5 * k, -3.35, 1.35, 0.1, -0.1)], round: 0.25, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
     case 'delta': return { st: [P(x0, 1.2, 7.0, 0.36), P(b, 0.75, 6.6, 0.34), P(b + 3.75 * k, -5.0, 0.55, 0.035, -0.06)], round: 0.1, ur: 0.985, camber: 0, cuts: [{ u0: 0.22, u1: 0.55, c: 0.87, name: 'flap' }, { u0: 0.57, u1: 0.9, c: 0.72, name: 'aileron' }] };
@@ -171,10 +174,10 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   const swivel: Moving[] = [], lift: Moving[] = [], fold: Moving[] = [], hookM: Moving[] = [], probeM: Moving[] = []; let tip0: V3 | null = null;
   const naval = s.ops === 'carrier', vert = s.ops === 'vertical', bush = s.ops === 'rough' ? 1.3 : 1; // fat tyres for soft ground
   const aero = s.role === 'aerobatic', two = s.crew === 'two', tailJet = s.loc === 'tail1' || s.loc === 'tail2' || s.loc === 'stack', push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull');
-  const noseIn = tailJet && s.intake === 'nose', R = rect;
+  const noseIn = tailJet && s.intake === 'nose', R = rect, apart = s.loc === 'apart' && s.engine !== 'prop', /** middle of each engine duct when they are set apart */ ax = F.bw * 0.96 + F.re * 1.02, ay = F.wy - F.re - 0.14 * k, az = F.zT + 1.5 * k;
 
   // ------------------------------------------------------------ crew station first: it shapes the body
-  const co: CockpitOpt = { zc, ...F.T.can, seats: two ? 2 : 1, style: F.wb && !aero ? 'framed' : s.stealth ? 'sleek' : 'bubble', back: two ? 2.5 : F.T.can.back };
+  const co: CockpitOpt = { zc, ...F.T.can, seats: two ? 2 : 1, style: s.stealth ? 'sleek' : s.canopy === 'framed' || (F.wb && !aero && s.canopy !== 'bubble') ? 'framed' : 'bubble', back: two ? 2.5 : F.T.can.back };
   carveTub(body, co);
   const c1 = zc + co.front! + 0.1, c2 = zc - co.back! - 0.12, c3 = F.T.c3;
   const nFwd = mk('Nose section', 'body', V(0, 0, 1.7)), nCk = mk('Cockpit section', 'body', V(0, 0, 0.8)), nMid = mk('Centre section', 'body', V()), nAft = mk('Tail section', 'body', V(0, 0, -1.1));
@@ -207,6 +210,10 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   const hatch = mk('Canopy', 'special', V(0, 1.5, 0.6)), crew = nCk.child('Crew', V(), 'special', V(0, 0.0, 0));
   const cp = cockpit(body, co); hatch.place(cp.glass, M()); crew.place(cp.fixed, M());
 
+  if (s.canopy === 'spine' && !(tailJet && s.intake === 'dorsal' && !noseIn)) { // the back of the canopy carries on as a ridge to the fin
+    const z0 = zc - co.back! + 0.42 * k, z1 = F.zT + (F.wb ? 2.0 : 2.6) * k, h = co.height! * (F.wb ? 0.82 : 0.66), at = (t: number, w: number, hh: number): Sta => { const z = lerp(z0, z1, t); return { z, y: body.skinY(z, 0) - 0.05, w: w * k, t: Math.max(0.03, hh * h + 0.05), b: 0.12, n: 2.2 }; }, lf = new Loft([at(0, 0.2, 0.86), at(0.08, 0.33, 0.97), at(0.35, 0.32, 0.84), at(0.7, 0.25, 0.62), at(1, 0.14, 0.42)]); mk('Spine', 'body', V(0, 1.0, -0.6)).add('paint', ...lf.skin(range(z0, z1, 30), { na: 34 }));
+  }
+
   // ------------------------------------------------------------ radar and nose
   if (!F.ne && !noseIn) {
     const nR = mk('Radome', 'radar', V(0, 0, 2.9)), zB = F.zN - F.radome, q = { ...body.at(zB) }, mat = s.radar === 0 ? null : s.stealth ? null : s.radar === 1 ? 'radomeL' : 'radome';
@@ -229,8 +236,8 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   // ------------------------------------------------------------ intakes
   const duct: Loft[] = [];
   const hot = s.engine === 'afterburner' || s.engine === 'vector' || s.engine === 'ramjet';
-  if (tailJet) {
-    const D = F.T.D, big = (s.engine === 'turbofan' ? 1.08 : 1) * (aero ? 0.86 : 1) * (push ? 0.6 : 1) * (0.25 + 0.75 * F.T.cs), zi = push ? F.T.zi - 1.6 * k : F.T.zi, along = (t: number) => lerp(zi, D[0], t), rake = s.stealth ? 0.75 : hot ? 0.5 : 0.08, q = { ...body.at(zi) };
+  if (tailJet || apart) {
+    const way = apart ? 'apart' : s.intake, D = F.T.D, big = (s.engine === 'turbofan' ? 1.08 : 1) * (aero ? 0.86 : 1) * (push ? 0.6 : 1) * (0.25 + 0.75 * F.T.cs), zi = push ? F.T.zi - 1.6 * k : F.T.zi, along = (t: number) => lerp(zi, D[0], t), rake = s.stealth ? 0.75 : hot ? 0.5 : 0.08, q = { ...body.at(zi) };
     const mouth = (lf: Loft, z0: number, node: Node, shear: (o: V3) => number, zEnd: number, /** leans the whole duct to follow the side of the body */ lean: (o: V3) => void = () => {}) => {
       const s0 = { ...lf.at(z0) }, sh = (o: V3, z: number) => { lean(o); const t = clamp(1 - (z0 - z) / 1.1); o.z += shear(o) * t * t; };
       lf.mod = (o, z) => sh(o, z);
@@ -244,7 +251,13 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
       node.place(fanFace(r, 20, 'lgrey'), M(V(s0.x, s0.y + (s0.t - s0.b) / 2, z0 - 1.1)));
       duct.push(lf);
     };
-    if (s.intake === 'cheek') for (const sd of [1, -1]) {
+    if (apart) for (const sd of [1, -1]) { // boxy raked mouths under the wing roots, each running straight back to its own engine, with a tunnel between
+      const n = mk('Duct ' + (sd > 0 ? 'L' : 'R'), 'engine', V(sd * 0.8, -0.9, 0)), x = sd * ax, r = F.re + 0.015, zm = F.wz + 0.5 * k, sz = 0.92 + s.stage * 0.03, at = (z: number, w: number, t: number, nn: number, dy = 0): Sta => ({ z, x, y: ay + dy, w, t, n: nn });
+      const lf = new Loft([at(zm, 0.44 * sz * k, 0.46 * sz * k, 5.5, -0.06), at(zm - 1.1 * k, 0.47 * sz * k, 0.48 * sz * k, 4.6, -0.05), at(lerp(zm, az, 0.55), r * 1.05, r * 1.03, 3), at(az + 0.7 * k, r * 1.05, r * 1.05, 2.2), at(az, r, r, 2)]); mouth(lf, zm, n, (o) => 0.62 * (o.y - ay), az); n.s('dark', cap(lf.ring(az, 40), V(0, 0, -1))); n.s('steel', box(0.5 * k, 0.03, 0.5, V(x, ay + 0.5 * sz * k, zm + 0.1)));
+      const p = V(x, ay, az), nz = nozzle(s.engine as Exclude<Engine, 'prop'>, s.stage, F.re), h = n.child('nozzle', p.clone().add(V(0, 0, HINGE)), 'engine'); h.place(nz.pre, M(p)); n.place(nz.core, M(p)); n.place(core(F.re * 0.96, 3 * k, s.stage), M(V(x, ay, az + 0.35))); const fl = h.child('flame', p, 'engine'); fl.place(nz.flame, M(p)); flames.push(fl); if (s.engine === 'vector') nozzles.push({ node: h, axis: V(1, 0, 0), kind: 'nozzle', side: sd });
+    }
+    if (apart) nMid.add('paint', ...new Loft([{ z: F.wz - 1.0 * k, y: F.wy - 0.06, w: F.bw, t: 0.08, b: 0.1, n: 4 }, { z: F.wz - 2.6 * k, y: F.wy - 0.08, w: ax, t: 0.12, b: 0.14, n: 4 }, { z: az + 0.9 * k, y: F.wy - 0.12, w: ax * 0.98, t: 0.12, b: 0.14, n: 4 }, { z: az - 0.2 * k, y: F.wy - 0.16, w: ax * 0.72, t: 0.04, b: 0.05, n: 4 }]).skin(range(F.wz - 1.0 * k, az - 0.2 * k, 24), { na: 40 })); // the flat body over the tunnel
+    if (way === 'cheek') for (const sd of [1, -1]) {
       const n = mk('Intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.0, 0, 0.3)), st = s.stealth, zE = D[0] - 1.1 * k, size = big * (s.stage * 0.04 + 0.92);
       // The duct is a swelling of the body, not a box beside it: its inner half is buried, its top tucks under the wing root, and it fades out towards the tail.
       const top = st ? F.wy - 0.02 : Math.min(F.wy + 0.04, 0.3 * F.T.cs), low = st ? q.y - q.b * 0.94 : Math.max(q.y - q.b * 0.88, top - 1.0 * size), yc = (top + low) / 2, h = (top - low) / 2, out = (st ? 0.56 : 0.47) * size, tilt = st ? 0.46 : 0.1, lean = (o: V3) => { o.x += sd * tilt * (o.y - top); };
@@ -275,10 +288,10 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       // what the rest of the plane needs to know: how far it stands off the body along the middle
       const up = aC < 0.5; if (Math.abs(aC - (up ? 0.25 : 0.75)) < 0.01) duct.push(new Loft(range(z0, zE, 7).map((z) => { const q2 = { ...body.at(z) }, h = Math.max(0.005, tall(clamp((z0 - z) / (z0 - zE)))); return { z, y: q2.y + (up ? q2.t : -q2.b), w: q2.w * 0.62, t: up ? h : 0.2, b: up ? 0.2 : h, n: 3 }; })));
     };
-    if (s.intake === 'chin') conform(mk('Chin intake', 'aero', V(0, -1.1, 0.3)), 0.75, s.stealth ? 0.165 : 0.15, zi + 0.3, D[0] - 1.0 * k, (s.stealth ? 0.34 : 0.4) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 1.2 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0), !s.stealth);
-    if (s.intake === 'shoulder') for (const sd of [1, -1]) // a pair along the top of the body, either side of the spine, hidden from below
+    if (way === 'chin') conform(mk('Chin intake', 'aero', V(0, -1.1, 0.3)), 0.75, s.stealth ? 0.165 : 0.15, zi + 0.3, D[0] - 1.0 * k, (s.stealth ? 0.34 : 0.4) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 1.2 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0), !s.stealth);
+    if (way === 'shoulder') for (const sd of [1, -1]) // a pair along the top of the body, either side of the spine, hidden from below
       conform(mk('Shoulder intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 0.7, 1.0, 0.2)), sd > 0 ? 0.146 : 0.354, 0.07, c2 + 0.1 * k, lerp(c2, F.zT, 0.82), (s.stealth ? 0.2 : 0.23) * big * (0.9 + s.stage * 0.05), (v, h) => -(s.stealth ? 0.7 : 0.3) * (sd > 0 ? 1 - v : v) - rake * h);
-    if (s.intake === 'dorsal') { const z0 = Math.min(c2 + 0.05, F.T.zi - 0.9 * k); conform(mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), 0.25, 0.115, z0, Math.min(F.zT + 0.9 * k, z0 - 1.8), (s.stealth ? 0.27 : 0.31) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 0.9 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0)); }
+    if (way === 'dorsal') { const z0 = Math.min(c2 + 0.05, F.T.zi - 0.9 * k); conform(mk('Dorsal intake', 'aero', V(0, 1.2, 0.2)), 0.25, 0.115, z0, Math.min(F.zT + 0.9 * k, z0 - 1.8), (s.stealth ? 0.27 : 0.31) * big * (0.92 + s.stage * 0.04), (v, h) => -rake * h * 0.9 - (s.stealth ? 0.9 * Math.abs(v - 0.5) : 0)); }
     if (noseIn) { // open nose with the radar in the centre cone
       const n = mk('Nose intake', 'aero', V(0, 0, 3.0)), z0 = F.zN + 1.1 * k, q1 = { ...body.at(F.zN) }, r = q1.w * 0.8 * (0.94 + s.stage * 0.03), y = q1.y;
       const lf = new Loft([{ z: z0, y, w: r, t: r }, { z: z0 - 0.4, y, w: r * 1.1, t: r * 1.1 }, { z: F.zN, y, w: q1.w, t: q1.t }]);
@@ -286,8 +299,12 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       n.s('chrome', revolve([[z0 - 0.25, r * 0.9], [z0 - 0.02, r * 0.93], [z0 + 0.025, r * 0.965], [z0, r * 1.0], [z0 - 0.07, r * 1.022]], 48, 0, 6.2832, 2).translate(0, y, 0));
       n.fade('black', 'duct', z0 - 1, z0, revolve([[z0 - 1.2, r * 0.9], [z0 - 0.2, r * 0.9]], 40).translate(0, y, 0));
       nFwd.s('hole', cap(range(0, 1, 40).slice(0, 40).map((a) => { const o = V(); body.raw(F.zN, a, o); return o; }), V(0, 0, 1)));
+      if (!hot && s.radar < 2) { // early jets: a plain open mouth split down the middle, or a ranging radar in the top lip
+        nFwd.s('steel', box(0.05, r * 1.72, 1.0, V(0, y, z0 - 0.72))); nFwd.s('lgrey', ball(1, V(0, y, z0 - 0.98), V(0.16, r * 0.42, 0.5), 20));
+        if (s.radar) nFwd.s('radomeL', ...new Loft([{ z: z0 + 0.3, y: y + r * 0.82, w: 0.05, t: 0.05 }, { z: z0 + 0.12, y: y + r * 0.86, w: r * 0.4, t: 0.12, b: 0.1 }, { z: z0 - 0.35, y: y + r * 0.94, w: r * 0.56, t: 0.12, b: 0.1 }, { z: z0 - 0.9, y: y + r * 0.98, w: r * 0.3, t: 0.05, b: 0.1 }]).skin(range(z0 + 0.3, z0 - 0.9, 14), { na: 28 })); else nFwd.s('lampW', ball(0.09, V(0, y + r * 0.96, z0 - 0.02), V(1, 0.8, 0.5), 14));
+      } else {
       const cn = nFwd.child('Radar cone', V(0, y, F.zN), 'radar', V(0, 0, 0.6)), cr = r * (0.42 + s.radar * 0.07), cl = 0.5 + s.radar * 0.17;
-      cn.s(s.radar ? (s.radar > 1 ? 'radome' : 'radomeL') : 'dark', revolve([[z0 + cl * 0.7, 0.004], [z0 + cl * 0.3, cr * 0.55], [z0 - 0.15, cr], [z0 - 0.5, cr * 1.02]], 32, 0, 6.2832, 1).translate(0, y, 0)); cn.s('steel', tube(cr, z0 - 0.5, F.zN, 28, cr * 0.9).translate(0, y, 0));
+      cn.s(s.radar ? (s.radar > 1 ? 'radome' : 'radomeL') : 'dark', revolve([[z0 + cl * 0.7, 0.004], [z0 + cl * 0.3, cr * 0.55], [z0 - 0.15, cr], [z0 - 0.5, cr * 1.02]], 32, 0, 6.2832, 1).translate(0, y, 0)); cn.s('steel', tube(cr, z0 - 0.5, F.zN, 28, cr * 0.9).translate(0, y, 0)); }
     }
   }
 
@@ -313,8 +330,11 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       if (st === 1 && s.body < 3) { // vee twelve, stacks and chin radiator
         for (const sd of [1, -1]) { for (let i = 0; i < 6; i++) { const z = z0 - 0.45 - i * 0.2, x = body.at(z).w; cow.s('burnt', bar(V(sd * (x * 0.82), 0.16, z), V(sd * (x + 0.07), 0.12, z - 0.13), 0.036, 10)); cow.s('hole', tube(0.026, 0.002, -0.002, 8).applyMatrix4(M(V(sd * (x + 0.071), 0.12, z - 0.133), [0, sd * 0.5 + Math.PI, 0]))); } low.s('dark', box(0.17, 0.26, 1.3, V(sd * 0.15, 0.1, z0 - 0.98), [0, 0, -sd * 0.5])); low.s('red', box(0.13, 0.08, 1.2, V(sd * 0.19, 0.24, z0 - 0.98), [0, 0, -sd * 0.5])); }
         low.s('steel', box(0.32, 0.34, 1.5, V(0, -0.14, z0 - 0.95)), tube(0.16, z0 + 0.02, z0 - 0.25, 20));
-        const lf = new Loft([{ z: z0 - 0.5, y: yb - 0.04, w: 0.24, t: 0.15, n: 3 }, { z: z0 - 1.1, y: yb - 0.06, w: 0.28, t: 0.2, n: 3 }, { z: fw + 0.1, y: yb, w: 0.2, t: 0.12, n: 3 }]);
-        cow.add('paint', ...lf.skin(range(z0 - 0.5, fw + 0.1, 8), { na: 32 })); cow.s('copper', cap(lf.ring(z0 - 0.52, 24).map((p) => V(p.x * 0.9, yb - 0.04 + (p.y - yb + 0.04) * 0.86, z0 - 0.49)), V(0, 0, 1)));
+        if ((s.scoop ?? 'chin') === 'chin' || s.loc !== 'nose') { const lf = new Loft([{ z: z0 - 0.5, y: yb - 0.04, w: 0.24, t: 0.15, n: 3 }, { z: z0 - 1.1, y: yb - 0.06, w: 0.28, t: 0.2, n: 3 }, { z: fw + 0.1, y: yb, w: 0.2, t: 0.12, n: 3 }]);
+          cow.add('paint', ...lf.skin(range(z0 - 0.5, fw + 0.1, 8), { na: 32 })); cow.s('copper', cap(lf.ring(z0 - 0.52, 24).map((p) => V(p.x * 0.9, yb - 0.04 + (p.y - yb + 0.04) * 0.86, z0 - 0.49)), V(0, 0, 1))); }
+        else { // only a little carburettor lip under the spinner: the radiator lives further back
+          const lf = new Loft([{ z: z0 - 0.16, y: yb + 0.1, w: 0.13, t: 0.07, n: 2.6 }, { z: z0 - 0.9, y: yb + 0.02, w: 0.15, t: 0.1, n: 2.6 }, { z: fw + 0.2, y: yb + 0.06, w: 0.1, t: 0.06 }]); cow.add('paint', ...lf.skin(range(z0 - 0.16, fw + 0.2, 8), { na: 24 })); cow.s('hole', cap(lf.ring(z0 - 0.165, 20).map((p) => V(p.x * 0.8, yb + 0.1 + (p.y - yb - 0.1) * 0.75, z0 - 0.155)), V(0, 0, 1)));
+        }
       } else { // turboprop: chin scoop and big side exhausts
         low.place(core(0.3, 1.9, 3), M(V(0, 0, fw + 0.1))); low.s('steel', tube(0.22, z0 + 0.02, z0 - 0.3, 24, 0.3));
         const zs = s.body === 3 ? z0 - 0.55 : z0 - 0.12, ys = s.body === 3 ? F.belly(zs) - 0.05 : -0.5, lf = new Loft([{ z: zs, y: ys, w: 0.2, t: 0.1, n: 2.6 }, { z: zs - 0.78, y: s.body === 3 ? F.belly(zs - 0.78) - 0.01 : Math.min(-0.5, yb + 0.04), w: 0.24, t: 0.16 }, { z: fw + 0.1, y: yb + 0.04, w: 0.16, t: 0.1 }]);
@@ -399,6 +419,12 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
   }
 
+  if (F.ne && s.loc === 'nose' && s.stage === 1 && s.body < 3 && (s.scoop === 'belly' || s.scoop === 'wings')) { // the radiator, away from the nose
+    const box5 = (n: Node, x: number, y: (z: number) => number, z0: number, L: number, w: number, t: number) => { const lf = new Loft([{ z: z0, x, y: y(z0) - t * 0.55, w, t: t * 0.62, b: t * 0.62, n: 3.4 }, { z: z0 - L * 0.28, x, y: y(z0 - L * 0.28) - t * 0.45, w: w * 1.04, t: t * 0.7, b: t * 0.78, n: 3.4 }, { z: z0 - L * 0.75, x, y: y(z0 - L * 0.75) - t * 0.2, w: w * 0.98, t: t * 0.5, b: t * 0.62, n: 3 }, { z: z0 - L, x, y: y(z0 - L) + 0.02, w: w * 0.8, t: 0.05, b: 0.06, n: 3 }]); n.add('paint', ...lf.skin(range(z0, z0 - L, 18), { na: 36 })); const c = y(z0) - t * 0.55; n.s('hole', cap(lf.ring(z0 - 0.02, 28), V(0, 0, 1))); n.s('copper', cap(lf.ring(z0 - 0.1, 28).map((p) => V(x + (p.x - x) * 0.86, c + (p.y - c) * 0.82, z0 + 0.004)), V(0, 0, 1))); n.s('dark', ...[0.33, 0.66].map((q) => box(w * 1.7, 0.012, 0.02, V(x, c + t * 0.55 * (q * 2 - 1), z0 + 0.01)))); return lf; };
+    if (s.scoop === 'belly') { const z0 = F.wz - 1.5 * F.T.kp, n = mk('Radiator', 'engine', V(0, -0.8, -0.3)); duct.push(box5(n, 0, (z) => F.belly(z) + 0.02, z0, 2.5 * F.T.kp / 0.79, 0.32, 0.31)); }
+    else for (const sd of [1, -1]) { const w = wings[sd > 0 ? 0 : 1], x = F.bw + 0.72, S = w.sec(w.u(x)); box5(mk('Radiator ' + (sd > 0 ? 'L' : 'R'), 'engine', V(sd * 0.6, -0.7, 0)), sd * x, (z) => w.at(w.u(x), clamp((S.z - z) / S.ch, 0, 1), false).y + 0.03, S.z - S.ch * 0.36, S.ch * 0.66, 0.31, 0.17); }
+  }
+
   // ------------------------------------------------------------ fins, stabilisers, canards, strakes
   const old = F.wb, K = F.T.kf, tz = old ? F.zT + (tailJet || push ? 1.6 : 1.95) : F.zT + (tailJet || push ? 2.75 : 2.5) * F.k, hasT = s.fins !== 'tailless' && s.fins !== 'none';
   const fr = old ? { round: 0.9, ur: 0.78 } : s.body === 2 ? { round: 0.45, ur: 0.92 } : { round: 0.15, ur: 0.97 };
@@ -418,9 +444,9 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   const topAt = (z: number, x = 0) => body.skinY(z, x) - 0.03;
   /** one engine, or two stacked: the body is too slim to set two fins apart, so they get booms of their own */ const shelf = !old && !blended(s) && s.loc !== 'tail2' && !boom && (s.fins === 'twin' || s.fins === 'canted');
   let finTop: V3 | null = null, stab: { y: number; z: number; ch: number; th: number } | null = null;
-  if (s.fins === 'single' || s.fins === 'ttail' || s.fins === 'tailless') {
-    const h = (s.fins === 'tailless' ? 2.5 : old ? 1.65 : 2.2) * K, c0 = (old ? 1.75 : s.fins === 'tailless' ? 3.2 : 2.7) * K, q = fin(0, topAt(tz - c0 * 0.4), tz, 0, h, c0, c0 * (old ? 0.5 : 0.36), old ? 0.6 * K : h * 0.92, 'Fin', 0);
-    finTop = q.w.mid(0.97, 0.5).applyMatrix4(q.m);
+  if (s.fins === 'single' || s.fins === 'ttail' || s.fins === 'tailless' || s.fins === 'cross') {
+    const h = (s.fins === 'tailless' ? 2.5 : old ? 1.65 : 2.2) * K, c0 = (old ? 1.75 : s.fins === 'tailless' ? 3.2 : 2.7) * K, cross = s.fins === 'cross', q = fin(0, topAt(tz - c0 * 0.4), tz + (cross ? 0.35 * K : 0), 0, h * (cross ? 1.08 : 1), c0 * (cross ? 1.12 : 1), c0 * (old ? 0.5 : cross ? 0.44 : 0.36), old ? 0.6 * K : h * (cross ? 1.12 : 0.92), 'Fin', 0);
+    finTop = q.w.mid(cross ? 0.6 : 0.97, cross ? 0.42 : 0.5).applyMatrix4(q.m);
     // dorsal fillet
     const f0 = topAt(tz + 1.1 * K), fl = new Wing([{ x: 0, y: 0, z: 1.3 * K, ch: 1.9 * K, th: 0.12 }, { x: h * 0.22, y: 0, z: -0.02, ch: 0.5 * K, th: 0.08 }], 1, { round: 0 });
     q.n.add('paint', fl.slab(0, 1, 0, 1, 6).applyMatrix4(M(V(0, Math.min(f0, topAt(tz)) , tz), [0, 0, Math.PI / 2])));
@@ -429,7 +455,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   } else if (old && (s.fins === 'twin' || s.fins === 'canted')) { // on the ends of the tailplane, clear of the body
     const x = body.at(tz - 1.4 * K).w * 0.7 + 0.3 + 1.6 * K; for (const sd of [1, -1]) fin(sd * x, 0.12, tz - 0.3 * K, s.fins === 'canted' ? 0.2 : 0, 1.2 * K, 1.25 * K, 0.6 * K, 0.35 * K, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd, 0.5 * K);
   } else if (s.fins === 'twin' || s.fins === 'canted') {
-    const c = s.fins === 'canted' ? (s.stealth ? 0.5 : 0.36) : 0, h = 2.1 * K, c0 = 2.5 * K, bw = body.at(tz - 1).w, x = shelf ? bw + 0.36 * K : Math.max(bw * (c ? 0.82 : 0.92), 0.5);
+    const c = s.fins === 'canted' ? (s.stealth ? 0.5 : 0.36) : 0, h = 2.1 * K, c0 = 2.5 * K, bw = apart ? ax + F.re * 0.72 : body.at(tz - 1).w, x = shelf ? bw + 0.36 * K : Math.max(bw * (c ? 0.82 : 0.92), 0.5);
     for (const sd of [1, -1]) fin(sd * x, shelf ? 0.1 * K : topAt(tz - 1, x), tz + 0.25 * K, c, h, c0, c0 * (s.stealth ? 0.5 : 0.4), h * 0.8, 'Fin ' + (sd > 0 ? 'L' : 'R'), sd);
     if (shelf) for (const sd of [1, -1]) { // a flat boom beside the engine carries the fin and the tailplane
       const X = sd * (bw + 0.14 * K), y = 0.0, f = (z: number, w: number, t: number, q = X): Sta => ({ z, x: q, y, w: w * K, t: t * K, n: 2.8 }), lf = new Loft([f(tz + 2.9 * K, 0.06, 0.03, sd * bw * 0.9), f(tz + 1.7 * K, 0.3, 0.13), f(tz + 0.4 * K, 0.42, 0.16), f(tz - 1.9 * K, 0.42, 0.15), f(tz - 2.9 * K, 0.26, 0.05, sd * (bw + 0.24 * K))]); mk('Tail boom ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 0.9, 0.2, -0.9)).add('paint', ...lf.skin(range(tz + 2.9 * K, tz - 2.9 * K, 26), { na: 32 }));
@@ -439,11 +465,11 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     for (const sd of [1, -1]) fin(sd * vx, topAt(tz - 1, vx), tz + (sharp ? 0.55 * K : 0), sharp ? 0.87 : 0.82, h, c0, c0 * (sharp ? 0.3 : 0.45), (old ? 0.35 : 0.8) * h, 'Ruddervator', sd);
   }
   if (hasT && s.fins !== 'vtail') for (const sd of [1, -1] as const) {
-    const high = s.fins === 'ttail' && finTop, x0 = high ? 0 : shelf ? body.at(tz - 1).w + 0.3 * K : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
+    const high = (s.fins === 'ttail' || s.fins === 'cross') && finTop, x0 = high ? 0 : apart ? ax + F.re * 0.72 + 0.3 * K : shelf ? body.at(tz - 1).w + 0.3 * K : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
     const w = new Wing([{ x: x0, y, z, ch: c0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + sp, y, z: z - sw, ch: c0 * (old ? 0.6 : 0.42), th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
     stab = { y, z, ch: c0, th: 0.11 * K };
     if (old) controlWing(n, w, [{ u0: 0.2, u1: 0.94, c: 0.6, name: 'elevator' }], controls);
-    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
+    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf && !apart) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
   }
   const L2 = aero ? 0.91 : 1;
   if (s.canards) for (const sd of [1, -1] as const) {
@@ -529,7 +555,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
         if (small) { put1(n, small[0], V(sd * 0.56, yb - 0.04, zm + 0.5), V(sd * 0.3, -0.6, 0), false, 0.7); stores.push(small[0]); }
       }
     }
-    const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
+    const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' || s.loc === 'apart' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
     for (const p of P) {
       if (!p.out || p.id === 'mid') continue; const l = s.pts![p.id], [it, n] = l ?? ['none' as StoreKey, 0], deep = it === 'tank' ? 0.72 : it === 'iron' || it === 'guided' || it === 'rockets' ? 0.55 : 0.42;
       if (p.id.startsWith('belly')) { // a twin fuselage hangs these once the body has been doubled

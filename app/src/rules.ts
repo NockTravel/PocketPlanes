@@ -15,7 +15,7 @@ export const isTwin = (s: Modular) => s.loc !== 'nose' && s.loc !== 'tail1';
 export const twinLayout = (s: Modular): Modular['loc'] => (!isJet(s) ? 'wing' : s.engine === 'vector' || s.stealth || s.body > 1 ? 'tail2' : 'wing');
 /** Layouts worth offering for this engine type and count. */
 export const layouts = (s: Modular): [Modular['loc'], string][] => isTwin(s)
-  ? isJet(s) ? [['tail2', 'Side by side'], ['stack', 'Stacked'], ['wing', 'Under the wings'], ['dorsal', 'Upper pods'], ['boom', 'Twin fuselage']] : [['wing', 'On the wings'], ['boom', 'Twin fuselage'], ['pushpull', 'Push and pull']]
+  ? isJet(s) ? [['tail2', 'Side by side'], ['apart', 'Set apart'], ['stack', 'Stacked'], ['wing', 'Under the wings'], ['dorsal', 'Upper pods'], ['boom', 'Twin fuselage']] : [['wing', 'On the wings'], ['boom', 'Twin fuselage'], ['pushpull', 'Push and pull']]
   : isJet(s) ? [['tail1', 'In the tail']] : [['nose', 'Nose'], ['tail1', 'Tail pusher']];
 const prop: Need = { say: 'a prop engine', got: 'a prop engine', ok: (s) => !isJet(s), fit: () => ({ engine: 'prop' }) };
 const jet: Need = { say: 'a jet engine', got: 'a turbojet', ok: isJet, fit: () => ({ engine: 'turbojet' }) };
@@ -24,7 +24,7 @@ const inside: Need = { say: 'a jet inside the tail', got: 'a jet inside the tail
 const modern: Need = { say: 'the Modern body', got: 'the Modern body', ok: (s) => s.body === 3, fit: () => ({ body: 3 }) };
 const strong: Need = { say: 'an afterburner or better', got: 'an afterburner', ok: (s) => ['afterburner', 'vector', 'ramjet'].includes(s.engine), fit: (s) => ({ engine: 'afterburner', loc: s.loc === 'nose' ? 'tail1' : s.loc === 'pushpull' ? 'wing' : s.loc }) };
 const one: Need = { say: 'a single fuselage', got: 'a single fuselage', ok: (s) => s.loc !== 'boom', fit: () => ({ loc: 'tail2' }) };
-const slick: Need = { say: 'swept or delta-type wings', got: 'swept wings', ok: (s) => s.wing !== 'straight' && s.wing !== 'biplane', fit: () => ({ wing: 'swept' }) };
+const slick: Need = { say: 'swept or delta-type wings', got: 'swept wings', ok: (s) => !['straight', 'biplane', 'ellipse', 'taper'].includes(s.wing), fit: () => ({ wing: 'swept' }) };
 const deltaish: Need = { say: 'a delta or cropped delta wing', got: 'a delta wing', ok: (s) => ['delta', 'cropped', 'diamond', 'lambda'].includes(s.wing), fit: () => ({ wing: 'delta' }) };
 const blend: Need = { say: 'a diamond or lambda wing', got: 'a lambda wing', ok: (s) => s.wing === 'diamond' || s.wing === 'lambda', fit: () => ({ wing: 'lambda' }) };
 const brain: Need = { say: 'a flight computer', got: 'a flight computer', ok: (s) => s.crew === 'computer', fit: () => ({ crew: 'computer' }) };
@@ -44,6 +44,7 @@ export const LOCKS: Lock[] = [
   { key: 'loc', value: 'nose', name: 'Nose engine', needs: [prop], drop: () => ({ loc: 'tail1' }) },
   { key: 'loc', value: 'pushpull', name: 'Push-pull engines', needs: [prop], drop: () => ({ loc: 'wing' }) },
   { key: 'loc', value: 'tail2', name: 'Side-by-side engines', needs: [jet], drop: () => ({ loc: 'wing' }) },
+  { key: 'loc', value: 'apart', name: 'Engines set apart', needs: [jet], drop: () => ({ loc: 'wing' }) },
   { key: 'loc', value: 'stack', name: 'Stacked engines', needs: [jet], drop: () => ({ loc: 'wing' }) },
   { key: 'loc', value: 'dorsal', name: 'Upper engine pods', needs: [jet], drop: () => ({ loc: 'wing' }) },
   { key: 'engine', value: 'vector', name: 'Vectoring', needs: [tail], drop: () => ({ engine: 'afterburner' }) },
