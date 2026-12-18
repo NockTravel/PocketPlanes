@@ -214,6 +214,22 @@ Past the practice range are four missile sites, a bunker and two depots, with a 
 
 Engines burn about 70% more fuel at sea level than at 2,500 m, and three times as much on afterburner. Up high they burn less. Below about 80 m you are noticed from roughly a quarter of the usual distance, and not at all through a hill.
 
+### Smoke and heat (`exhaust.ts`)
+
+| Engine | Smoke at full dry power | Heat |
+| --- | --- | --- |
+| Prop | Thin blue-grey, almost none on a turboprop | Cool |
+| Turbofan | Some on Mk I, none by Mk III | Cool |
+| Turbojet | Heavy on Mk I, easing with each stage | Warm |
+| Afterburner | Heavy on Mk I. Lighting the burner burns most of it up | Hot, very hot with the burner lit |
+| Vectoring | Little | Warm, hot with the burner lit |
+| Ramjet | Little | Very hot all the time |
+
+- A smoke trail shows you up from as far as 3.8 nautical miles, even when you are stealthy or low.
+- Heat sets how far off their heat-seekers can lock on, and how well flares work. Throttle right back and a missile already on its way can lose you.
+- Engines on top of the body (dorsal) hide their heat behind the tail. Stealth builds cool theirs.
+- Your own heat-seekers reach further from behind a target than from in front.
+
 ### Wingmen
 
 Pick who flies with you on the Special tab.
