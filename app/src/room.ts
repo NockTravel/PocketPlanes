@@ -1,6 +1,6 @@
 // The briefing room: the war map, missions to fly, the tech tree and your record. Sits over the hangar.
-import { BRANCHES, TREE, buy, career, bank, chain, knows, price, ready, tech, total, type Branch } from './career';
-import { chart, farpOpen, fighters, front, keep, lineLeft, opName, restart, sail, samsLeft, type Pin } from './front';
+import { BRANCHES, TREE, launchFee, buy, career, bank, chain, knows, price, ready, tech, total, type Branch } from './career';
+import { chart, farpOpen, fighters, front, keep, lineLeft, opName, restart, sail, samsLeft, type Pin, ERAS, era, tier } from './front';
 import { MISSIONS, can, missionOf, nextUp, type Job, type Mission } from './missions';
 import { warBases, type Site } from './bases';
 import { FARP, FARP2, RUN, SHIP, STRIPS } from './land';
@@ -9,7 +9,7 @@ import type { Craft } from './sim';
 import { NM } from './units';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T, esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), n = (v: number) => v.toLocaleString('en-AU');
-export interface Ride { id: string; name: string; spec: Spec; owned: boolean }
+export interface Ride { id: string; /** the stock plane it is, or is built on */ base: string; name: string; spec: Spec; owned: boolean }
 interface Hooks { rides: () => Ride[]; now: () => string; pick: (id: string) => void; craft: () => Craft; fly: (job: Job, from: Site) => void; /** something was bought or switched */ changed: () => void }
 type Tab = 'jobs' | 'tech' | 'me';
 const WHERE: Record<Site, () => { x: number; z: number }> = { field: () => ({ x: 0, z: RUN }), pad: () => ({ x: 0, z: RUN }), ship: () => SHIP, road: () => ({ x: STRIPS.road.x, z: -1400 }), dirt: () => FARP, farp: () => FARP, river: () => FARP2, farp2: () => FARP2 };
@@ -37,7 +37,7 @@ export class Room {
   private riders(m: Mission) { return this.h.rides().filter((r) => r.owned && can(r.spec, m.need)); }
   private list() {
     const row = (m: Mission) => { const lock = m.lock(), done = front.done.includes(m.id), who = this.riders(m), poor = !lock && !who.length && career.on, buyIt = m.suits.map((id) => ({ id, c: price(id) })).filter((q) => !career.planes.includes(q.id)).sort((a, b) => a.c - b.c)[0], why = lock || (poor ? `You need ${m.wants}.${buyIt ? ` The ${FLEET.find((p) => p.id === buyIt.id)!.name} costs ${n(buyIt.c)}.` : ''}` : ''); return `<button class="job${lock ? ' off' : ''}${this.next === m.id ? ' nx' : ''}" data-job="${m.id}" ${lock ? 'disabled' : ''}><b>${m.name}</b><span>${m.kind}, ${n(Math.round((m.pay * (1 + front.level * 0.15) * (done ? 0.6 : 1)) / 5) * 5)} credits${done ? ', done' : ''}</span>${medal(career.medals[m.id])}${why ? `<em>${esc(why)}</em>` : this.next === m.id ? '<em class="go">Next up</em>' : ''}</button>`; };
-    return `<canvas aria-label="War map"></canvas><p class="st">${this.state()}</p>${career.on ? '' : '<div class="tip"><p>Everything is unlocked right now. Switch to career and you start with one plane, then earn the rest.</p><button data-r="on">Start a career</button></div>'}<div class="jobs">${MISSIONS.filter((m) => !m.side).map(row).join('')}</div><h3>Optional</h3><p class="st">Not needed to win, but they give you somewhere closer to fly from.</p><div class="jobs">${MISSIONS.filter((m) => m.side).map(row).join('')}</div>`;
+    return `<canvas aria-label="War map"></canvas><p class="st">${this.state()}</p>${career.on ? `<p class="st">They fly ${era().says.toLowerCase()}.${tier() < ERAS.length - 1 ? ' That only changes when you win this front.' : ''}</p>` : ''}${career.on ? '' : '<div class="tip"><p>Everything is unlocked right now. Switch to career and you start with one plane, then earn the rest.</p><button data-r="on">Start a career</button></div>'}<div class="jobs">${MISSIONS.filter((m) => !m.side).map(row).join('')}</div><h3>Optional</h3><p class="st">Not needed to win, but they give you somewhere closer to fly from.</p><div class="jobs">${MISSIONS.filter((m) => m.side).map(row).join('')}</div>`;
   }
   private brief(m: Mission) {
     const all = this.riders(m), now = this.h.now(), me = all.find((r) => r.id === now), short = m.suits.map((id) => FLEET.find((p) => p.id === id)!).filter((p) => !this.h.rides().find((r) => r.id === p.id)?.owned);
@@ -45,7 +45,7 @@ export class Room {
     let go = ''; if (me) {
       const B = warBases(me.spec, this.h.craft()), ok = B.filter((b) => b.ok); if (!ok.some((b) => b.id === this.from)) this.from = (ok.find((b) => b.id === 'ship') && (m.dry || m.id === 'defend' || m.id === 'sweep') ? 'ship' : ok[0]?.id) ?? ''; const goal = m.pins()[0]?.p, dist = (id: Site, z?: number) => { const w = WHERE[id](); return goal ? `${(Math.hypot(w.x - goal.x, (z ?? w.z) - goal.z) / NM).toFixed(1)} nm` : ''; };
       const chips = B.flatMap((b) => (b.id === 'ship' && b.ok && front.channel ? [[b, 1], [b, 2]] : [[b, 0]]) as [typeof b, number][]).map(([b, st]) => `<button data-from="${b.id}" data-st="${st}" aria-pressed="${b.id === this.from && (!st || st === front.station)}" ${b.ok ? '' : 'disabled'}>${st === 2 ? 'Ship, far north' : b.name}<small>${dist(b.id, st === 2 ? 15500 : st === 1 ? 7500 : undefined)}</small></button>`).join('');
-      go = `<h3>Fly from</h3><div class="ch">${chips}</div>${B.filter((b) => !b.ok).map((b) => `<p>${b.name}: ${esc(b.why.charAt(0).toLowerCase() + b.why.slice(1))}.</p>`).join('')}${m.dry ? `<p class="warn">No tanker today, and ${Math.round((m.fuel ?? 1) * 100)}% fuel. Start close.</p>` : ''}<button class="fly" data-r="fly" ${this.from ? '' : 'disabled'}>Fly it</button>`;
+      go = `<h3>Fly from</h3><div class="ch">${chips}</div>${B.filter((b) => !b.ok).map((b) => `<p>${b.name}: ${esc(b.why.charAt(0).toLowerCase() + b.why.slice(1))}.</p>`).join('')}${m.dry ? `<p class="warn">No tanker today, and ${Math.round((m.fuel ?? 1) * 100)}% fuel. Start close.</p>` : ''}${career.on ? `<p>${launchFee(me.base) ? `Launching costs ${n(launchFee(me.base))}.` : 'Launching is free.'} You also pay for the weapons you fire and any repairs. Guns are free.</p>` : ''}<button class="fly" data-r="fly" ${this.from ? '' : 'disabled'}>Fly it</button>`;
     }
     return `<p class="big">${esc(m.brief())}</p><canvas aria-label="Where it is"></canvas><p class="st">Win it: ${m.wins.charAt(0).toLowerCase()}${m.wins.slice(1)}. ${medal(career.medals[m.id])}</p>${planes}${go}`;
   }

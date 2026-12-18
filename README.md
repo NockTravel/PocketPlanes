@@ -247,6 +247,14 @@ A `Sortie` is one mission being flown. It spawns planes and buildings, writes th
 
 Off by default, so everything is unlocked for testing. Turn it on under Missions, Record. You start with the Larrikin and 300 credits. Missions pay, and credits buy planes and parts. Missions stay out of reach until you own something that can fly them. The tech tree has five branches, each part comes after the ones it builds on, and a part bought once fits any plane. Stock planes keep the parts they come with. `bill()` works out what a build still needs.
 
+**Running costs.** Each career mission ends in one bill. Launching costs 1.3% of the plane's price (the Larrikin is free), each weapon fired has a price, guns are free, and repairs go by damage. No damage, no repair bill. Losing the plane costs 12% of its price, up to 480. You keep the plane. A bill never takes you below zero. Kills pay: fighter 25, raider 60, AWACS 120, ace 200, ship 90, carrier 250.
+
+**Their planes go by the front, not by yours** (`ERAS` in `front.ts`). Five steps, from old swept-wing jets at 140 m/s to big twins at 335 m/s, then it stops getting harder. They only step up when you win a front, and winning one pays a bonus of 500 to 1,500, so one front pays for roughly the plane the next one asks for. With the career off they match whatever you fly.
+
+### Damage (`damage.ts`)
+
+Hits leave holes where they land. Every so often something breaks: an engine (a twin keeps going on the other), a wing (pulls to one side, less g), the tail (wanders), a fuel tank (leaks), or the radar. It smokes, streams or burns from that spot, and the windscreen cracks. The corner of the screen lists what is broken and a green marker points at the nearest place to land. Rearming on the ground repairs it. Planes you shoot down trail smoke and fall instead of vanishing.
+
 ### Over the river (`war.ts`)
 
 Past the practice range are four missile sites, a bunker and two depots, with a carrier and two ships about 25 km from ours. They are hidden until somebody finds them, and what you find is kept on the **Map** (pause card) for later flights. "Start the war again" deals a new layout.

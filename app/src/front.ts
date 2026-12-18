@@ -30,8 +30,20 @@ export const lineLeft = () => LINE.filter((i) => !dead(i)).length;
 export const samsLeft = () => SITES.filter((s) => s.reach && !s.sea && !dead(s.id)).length;
 /** Puts our ship where it belongs: level with the runway when just flying about, otherwise back out of the submarine's way, off the front, or far north. */
 export function sail(war: boolean) { SHIP.z = !war ? 0 : !front.sub ? -4500 : front.station === 2 && front.channel ? 15500 : 7500; }
+/** What they fly. It goes by how many fronts you have won, never by what you fly, so a better plane is a real advantage. It stops getting harder at the last one. */
+export interface Era { says: string; kinds: ('swept' | 'dart' | 'twin')[]; /** flat out, m/s */ top: number; hp: number; /** how hard they turn and how little they scare */ skill: number }
+export const ERAS: Era[] = [
+  { says: 'Old swept-wing jets with green pilots', kinds: ['swept'], top: 140, hp: 5, skill: 0.85 },
+  { says: 'Swept-wing jets and a few deltas', kinds: ['swept', 'swept', 'dart'], top: 205, hp: 6, skill: 0.94 },
+  { says: 'Fast deltas', kinds: ['dart'], top: 265, hp: 7, skill: 1.03 },
+  { says: 'Deltas and the first big twins', kinds: ['dart', 'dart', 'twin'], top: 305, hp: 8, skill: 1.12 },
+  { says: 'Big twins with their best pilots', kinds: ['twin'], top: 335, hp: 9, skill: 1.2 },
+];
+export const tier = () => Math.min(front.level, ERAS.length - 1);
+export const era = () => ERAS[tier()];
+/** For winning a whole front, so the next plane is in reach by the time theirs get better. */ export const prize = (level: number) => 500 + 250 * Math.min(level, 4);
 /** Enemy fighters about today. */
-export const fighters = () => Math.max(0, Math.round(front.air * (4 + front.level * 0.7) * (dead('carrier') ? 0.5 : 1)));
+export const fighters = () => Math.max(0, Math.round(front.air * (4 + tier() * 0.7) * (dead('carrier') ? 0.5 : 1)));
 export const OPS = ['Operation Wattle', 'Operation Banksia', 'Operation Ironbark', 'Operation Mallee', 'Operation Stringybark', 'Operation Bottlebrush'];
 export const opName = () => OPS[front.level % OPS.length];
 

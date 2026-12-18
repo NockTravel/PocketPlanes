@@ -305,14 +305,14 @@ function shuffle(a: Spec): Spec {
 
 let cockpit: Cockpit | null = null; let room!: Room;
 /** Everything that could fly a mission: your own builds, then the stock planes. A build with parts you haven't unlocked stays home. */
-const rides = () => [...state.mine.map((m) => entry(m.id)), ...FLEET].map((p) => { const s = state.specs[p.id] ?? stock(p.id), base = FLEET.find((q) => q.id === (own(p.id)?.base ?? p.id))!.spec; return { id: p.id, name: p.name, spec: s, owned: mineToFly(p.id) && !bill(s, base).length }; });
+const rides = () => [...state.mine.map((m) => entry(m.id)), ...FLEET].map((p) => { const s = state.specs[p.id] ?? stock(p.id), base = FLEET.find((q) => q.id === (own(p.id)?.base ?? p.id))!.spec; return { id: p.id, base: own(p.id)?.base ?? p.id, name: p.name, spec: s, owned: mineToFly(p.id) && !bill(s, base).length }; });
 const craftNow = () => { const s = spec(); return s.kind === 'modular' ? craftFrom(report!, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : s.kind === 'patrol' ? craftFromPatrol(s) : craftFromDelivery(s); };
 async function fly(mobile: boolean, job?: Job, from?: Site) {
   if (cockpit) return; const w = $('wait'); w.hidden = false; w.style.transition = 'none'; w.style.opacity = '1'; w.style.pointerEvents = 'auto'; await wait(30, `Rolling out ${preset().name}`);
   const done = () => { w.style.transition = ''; w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450); };
   $('app').classList.add('flying'); $('app').classList.remove('picking'); $('fly').hidden = false; await wait(45);
   try {
-    cockpit = new Cockpit(view, spec(), preset().name, mobile, (to) => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); if (to) room.open(); else { $('bFly').focus(); panel(); } }, job, from);
+    cockpit = new Cockpit(view, spec(), preset().name, mobile, (to) => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); if (to) room.open(); else { $('bFly').focus(); panel(); } }, job, from, own()?.base ?? state.id);
     await wait(70); await cockpit.ready(); await wait(100); done();
   } catch (e) { console.error(e); cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); done(); note(['The flight test could not start on this device.']); }
 }

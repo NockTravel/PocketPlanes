@@ -1,12 +1,12 @@
 // Short jobs with a score. Each one changes the war: what you photograph stays on the map, what you destroy stays destroyed, and the next job gets easier or harder for it.
 import * as THREE from 'three';
 import { V, box } from './geo';
-import { FARP, FARP2, RUN, SHIP, STRIPS, height, shipAt } from './land';
+import { FARP, FARP2, RUN, SHIP, STRIPS, ground, height } from './land';
 import { normalise } from './modular';
 import { normalisePatrol } from './patrol';
 import { has } from './points';
-import { LAND, LINE, SITES, dead, farpOpen, fighters, front, keep, layout, lineLeft, pass, samsLeft, type Pin } from './front';
-import { bank, career } from './career';
+import { LAND, LINE, SITES, dead, farpOpen, fighters, front, keep, layout, lineLeft, pass, samsLeft, type Pin, era, prize as spoils, tier } from './front';
+import { ROUND, bank, career, launchFee, repairFee } from './career';
 import { crateGeo, foeGeo, type Foe } from './foes';
 import { solid } from './materials';
 import { merge } from './geo';
@@ -54,28 +54,28 @@ export function can(a: Spec, n: Skill): boolean {
 export const nextUp = (done: string[]) => (['cap', 'scout', 'sneak', 'weasel', 'drop', 'supply', 'subhunt', 'defend', 'escort', 'strike', 'deep'] as Job[]).find((j) => !done.includes(j) && !missionOf(j).lock());
 
 const ACES = ['Rook', 'the Widow', 'Lantern', 'Sexton', 'Magnet', 'Old Nick', 'Copperhead', 'the Undertaker'];
-export interface Result { won: boolean; medal: number; pay: number; title: string; lines: string[] }
+export interface Result { won: boolean; medal: number; pay: number; title: string; lines: string[]; /** what came in and went out */ bill: [string, number][] }
 type Phase = 'go' | 'home' | 'over';
 
 /** One mission being flown. */
 export class Sortie {
   m: Mission; phase: Phase = 'go'; /** s since you left the ground */ t = 0; result: Result | null = null; private up = false; private extra: Target[] = []; private junk: THREE.Object3D[] = []; private wave = 0; private through = 0; private good = 0; private kills = 0; private ace: Target | null = null; private aceName = '';
   /** 0 to 1: how close they are to raising the alarm */ alarm = 0; alarmed = false; /** our own planes to look after */ wards: Target[] = []; private hits = 0; /** crates left */ crates = 0; private falling: { o: THREE.Object3D; vel: THREE.Vector3; t: number }[] = []; private near = 0; private shipHp = 3; private smokeT = 0; private over = 0; private why = ''; private loud = 0; private aim: string[] = []; private film = new Set<string>(); private told = new Set<string>(); private samT = 4;
-  constructor(private f: Flight, id: Job) { this.m = missionOf(id); }
+  private bounty = 0; constructor(private f: Flight, id: Job, /** stock plane this one is, or is built on, for the bill */ private plane0: string) { this.m = missionOf(id); }
   private get me() { return this.f.sim.pos; }
 
   // ---------------------------------------------------------------- setting the scene
   private plane(kind: Foe, at: THREE.Vector3, name: string, hp: number, ace = false): Target { const o = new THREE.Mesh(foeGeo(kind, ace), this.f.kit.solidMat); o.position.copy(at); this.f.scene.add(o); const t: Target = { o, pos: o.position, vel: V(0, 0, -100), r: kind === 'bomber' ? 13 : 7.5, hp, max: hp, kind: 'air', name, dead: 0, seed: Math.random() * 20, alert: 0, bank: 0, job: false, gun: 2 + Math.random() * 2, hot: kind === 'swept' ? 0.9 : 1.2 }; this.f.targets.push(t); this.extra.push(t); return t; }
-  private get jet(): Foe { const v = this.f.sim.c.vMax; return v < 235 ? 'swept' : front.level > 0 && v > 380 ? 'twin' : v > 330 ? 'dart' : 'swept'; }
-  private fighter(at: THREE.Vector3, post = at, R = 1500, prey?: Target) { const t = this.plane(this.jet, at, 'Fighter', 5 + front.level); t.post = { x: post.x, y: Math.max(700, post.y), z: post.z, R }; t.prey = prey; t.skill = 0.9 + front.level * 0.08; return t; }
-  private raider(at: THREE.Vector3, goal: () => THREE.Vector3, arrive: (t: Target) => void, reach: number) { const t = this.plane('bomber', at, 'Raider', 12 + front.level * 3), sp = clamp(this.f.sim.c.vMax * 0.5, 75, 165); let gone = false; t.plan = (dt) => { const g = goal(), to = (gone ? V(t.pos.x, 0, 40000) : g).clone().sub(t.pos), want = Math.atan2(to.x, to.z), yaw = Math.atan2(t.vel.x, t.vel.z), d = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)), h = yaw + clamp(d, -0.16 * dt, 0.16 * dt), floor = Math.max(0, height(t.pos.x, t.pos.z), height(t.pos.x + t.vel.x * 6, t.pos.z + t.vel.z * 6)) + 380; t.vel.set(Math.sin(h) * sp, clamp((Math.max(floor, 900) - t.pos.y) * 0.15, -12, 12), Math.cos(h) * sp); t.bank += (clamp(-d * 1.5, -0.5, 0.5) - t.bank) * Math.min(1, dt); if (!gone && flat(t.pos, g) < reach) { gone = true; arrive(t); } if (gone && t.pos.z > 24000) t.dead = 1e9; this.gunner(t, dt); }; return t; }
+  private get jet(): Foe { if (career.on) { const k = era().kinds; return k[Math.floor(Math.random() * k.length)]; } const v = this.f.sim.c.vMax; return v < 235 ? 'swept' : front.level > 0 && v > 380 ? 'twin' : v > 330 ? 'dart' : 'swept'; }
+  private fighter(at: THREE.Vector3, post = at, R = 1500, prey?: Target) { const e = era(), t = this.plane(this.jet, at, 'Fighter', e.hp); if (career.on) t.top = e.top; t.post = { x: post.x, y: Math.max(700, post.y), z: post.z, R }; t.prey = prey; t.skill = e.skill; return t; }
+  private raider(at: THREE.Vector3, goal: () => THREE.Vector3, arrive: (t: Target) => void, reach: number) { const t = this.plane('bomber', at, 'Raider', 12 + tier() * 3), sp = career.on ? Math.min(era().top * 0.5, Math.max(75, this.f.sim.c.vMax * 0.62)) : clamp(this.f.sim.c.vMax * 0.5, 75, 165); let gone = false; t.plan = (dt) => { const g = goal(), to = (gone ? V(t.pos.x, 0, 40000) : g).clone().sub(t.pos), want = Math.atan2(to.x, to.z), yaw = Math.atan2(t.vel.x, t.vel.z), d = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)), h = yaw + clamp(d, -0.16 * dt, 0.16 * dt), floor = Math.max(0, height(t.pos.x, t.pos.z), height(t.pos.x + t.vel.x * 6, t.pos.z + t.vel.z * 6)) + 380; t.vel.set(Math.sin(h) * sp, clamp((Math.max(floor, 900) - t.pos.y) * 0.15, -12, 12), Math.cos(h) * sp); t.bank += (clamp(-d * 1.5, -0.5, 0.5) - t.bank) * Math.min(1, dt); if (!gone && flat(t.pos, g) < reach) { gone = true; arrive(t); } if (gone && t.pos.z > 24000) t.dead = 1e9; this.gunner(t, dt); }; return t; }
   /** A tail gunner keeps you honest. */
   private gunner(t: Target, dt: number) { const s = this.f.sim, g = s.pos.clone().sub(t.pos), d = g.length(); if (d < 800 && d > 30 && g.dot(t.vel) < 0 && Math.sin(this.t * 1.7 + t.seed) > 0.1 && Math.random() < dt * 5) this.f.pot(t.pos.clone().addScaledVector(t.vel.clone().normalize(), -11), t.vel, 0.02); }
   private ground(parts: Parameters<typeof merge>[0], at: THREE.Vector3, r: number, hp: number, name: string) { const o = new THREE.Mesh(merge(parts), this.f.kit.solidMat); at.y = Math.max(0, height(at.x, at.z)); o.position.copy(at); this.f.scene.add(o); const t: Target = { o, pos: o.position, vel: V(), r, hp, max: hp, kind: 'ground', name, dead: 0, seed: 1, alert: 0, bank: 0, job: false, gun: 0, found: true, site: 'x' }; this.f.targets.push(t); this.extra.push(t); return t; }
   private show(ids: string[]) { for (const t of this.f.war.sites) if (ids.includes(t.site!)) this.f.war.reveal(t); }
 
   begin() {
-    this.clear(); const f = this.f, L = layout(), m = this.m.id; Object.assign(this, { phase: 'go', t: 0, result: null, up: false, wave: 0, through: 0, good: 0, kills: 0, ace: null, alarm: 0, alarmed: false, hits: 0, near: 0, shipHp: 3, over: 0, why: '', loud: 0 }); this.film.clear(); this.told.clear(); const n = fighters();
+    this.clear(); const f = this.f, L = layout(), m = this.m.id; Object.assign(this, { phase: 'go', t: 0, result: null, up: false, wave: 0, through: 0, good: 0, kills: 0, bounty: 0, ace: null, alarm: 0, alarmed: false, hits: 0, near: 0, shipHp: 3, over: 0, why: '', loud: 0 }); this.film.clear(); this.told.clear(); const n = fighters();
     const guard = (at: THREE.Vector3, k: number) => { for (let i = 0; i < k; i++) this.fighter(at.clone().add(V(rnd(1500), 900 + i * 160, 1500 + i * 500)), at.clone().setY(1000 + i * 150), 1300 + i * 300); };
     if (m === 'scout') guard(V(2800, 0, 12500), Math.min(3, n));
     if (m === 'sneak') { this.aim = [prize()]; this.show(this.aim); guard(sited(this.aim[0]), Math.min(1, n)); }
@@ -112,7 +112,7 @@ export class Sortie {
     const f = this.f, s = f.sim; if (this.phase === 'over') return; if (s.end) { this.finish(this.phase === 'home', s.end.title); return; }
     if (!s.onGround) this.up = true; if (this.up) this.t += dt; for (const t of this.extra) if (t.plan && t.dead <= 0) { t.plan(dt); t.pos.addScaledVector(t.vel, dt); t.o.lookAt(t.pos.clone().add(t.vel)); t.o.rotateZ(-t.bank); }
     if (this.ace && this.ace.dead <= 0) for (const q of f.shots) if (q.target === this.ace && !q.tried && q.pos.distanceTo(this.ace.pos) < 650) { q.tried = true; if (Math.random() < 0.5) { q.target = null; f.say(`${this.aceName} dropped flares`, 2); } }
-    this.drift(dt); if (this.m.id === 'drop' || this.m.id === 'engineers') this.beacon(dt); if (this.phase === 'go') this.script(dt); else if (s.onGround && s.speed < 2 && s.touch !== null && (f.home.distanceTo(s.pos) < 1300 || shipAt(s.pos.x, s.pos.z))) this.finish(true, '', true);
+    this.drift(dt); if (this.m.id === 'drop' || this.m.id === 'engineers') this.beacon(dt); if (this.phase === 'go') this.script(dt); else if (s.onGround && s.speed < 2 && s.touch !== null && (f.home.distanceTo(s.pos) < 1300 || ground(s.pos.x, s.pos.z).kind !== 'grass')) this.finish(true, '', true);
     if (this.over > 0 && (this.over -= dt) <= 0) this.finish(false, this.why);
   }
   private done(text: string) { if (this.phase !== 'go') return; this.phase = 'home'; this.f.say(`${text}. Land for a bonus, or tap Finish`, 6); }
@@ -141,8 +141,8 @@ export class Sortie {
     }
     if (m === 'escort') this.convoy(dt, n);
   }
-  private raise() { const f = this.f, s = f.sim; this.alarmed = true; f.war.alert = true; f.say("They've raised the alarm. Everything is coming up", 5); const n = 4 + front.level; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, t = this.fighter(s.pos.clone().add(V(Math.cos(a) * 4200, 800, Math.sin(a) * 3000 + 2600)), s.pos.clone(), 1500); t.job = true; } }
-  private bringAce(at: THREE.Vector3, post: THREE.Vector3) { const left = ACES.filter((a) => !career.aces.includes(a)), name = (this.aceName = left[0] ?? ACES[career.aces.length % ACES.length]), t = (this.ace = this.plane(this.f.sim.c.vMax > 330 ? 'twin' : 'dart', at, name, 18 + front.level * 4, true)); t.post = { x: post.x, y: 1200, z: post.z, R: 1400 }; t.skill = 1.55; t.job = true; this.f.say(`Overwatch: black jet, yellow tips. That's ${name}. Watch yourself`, 5); }
+  private raise() { const f = this.f, s = f.sim; this.alarmed = true; f.war.alert = true; f.say("They've raised the alarm. Everything is coming up", 5); const n = 4 + Math.min(3, tier()); for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, t = this.fighter(s.pos.clone().add(V(Math.cos(a) * 4200, 800, Math.sin(a) * 3000 + 2600)), s.pos.clone(), 1500); t.job = true; } }
+  private bringAce(at: THREE.Vector3, post: THREE.Vector3) { const left = ACES.filter((a) => !career.aces.includes(a)), name = (this.aceName = left[0] ?? ACES[career.aces.length % ACES.length]), t = (this.ace = this.plane((career.on ? tier() > 1 : this.f.sim.c.vMax > 330) ? 'twin' : 'dart', at, name, 18 + tier() * 4, true)); if (career.on) t.top = era().top + 25; t.post = { x: post.x, y: 1200, z: post.z, R: 1400 }; t.skill = 1.55; t.job = true; this.f.say(`Overwatch: black jet, yellow tips. That's ${name}. Watch yourself`, 5); }
   /** The bombers fly out, drop, and come home. They wait for you before they go. */
   private convoy(dt: number, n: number) {
     const f = this.f, s = f.sim, W = this.wards, lead = W.find((w) => w.dead <= 0); if (!lead) { this.lose('Both bombers are lost'); return; } const goal = sited(this.aim[0]), ready = this.up && (lead.pos.distanceTo(s.pos) < 5200 || this.told.has('go')); if (ready && !this.told.has('go')) { this.told.add('go'); f.say('Bombers: good to see you. We are going in', 4); }
@@ -157,7 +157,7 @@ export class Sortie {
   }
 
   // ---------------------------------------------------------------- things the flight tells us
-  killed(t: Target) { if (t.kind === 'air') { this.kills++; career.kills++; if (t === this.ace) { if (!career.aces.includes(this.aceName)) career.aces.push(this.aceName); this.f.say(`You got ${this.aceName}!`, 5); } } }
+  killed(t: Target) { if (t.sea) this.bounty += t.name === 'Carrier' ? 250 : t.name === 'Ship' ? 90 : 25; if (t.kind === 'air') { this.kills++; career.kills++; this.bounty += t === this.ace ? 200 : t.name === 'Raider' ? 60 : t.name === 'AWACS' ? 120 : 25; if (t === this.ace) { if (!career.aces.includes(this.aceName)) career.aces.push(this.aceName); this.f.say(`You got ${this.aceName}!`, 5); } } }
   lost(w: Target) { this.f.boom(w.pos, 60); w.o.visible = false; this.f.say(`${w.name} is going down`, 4); }
   photo(ids: string[]) { for (const i of ids) if (LAND.includes(i)) this.film.add(i); }
   /** Pushes a crate out of the back. */
@@ -175,12 +175,13 @@ export class Sortie {
       if (m.id === 'cap') lose(this.through > 0, 'One raider got through.'); if (m.id === 'sneak') { lose(this.alarmed, 'They raised the alarm.'); lose(this.alarmed, 'You had to fight your way out.'); } if (m.id === 'strike') { if (this.good < 8) lines.push(`${this.good} of 8 stores destroyed.`); medal = this.good >= 8 ? 3 : this.good >= 6 ? 2 : 1; } if (m.id === 'escort') { lose(this.wards.some((w) => w.dead > 0), 'One bomber was lost.'); lose(this.wards.some((w) => w.dead <= 0 && w.hp < 45), 'A bomber came home badly shot up.'); } if (m.id === 'defend') { medal = this.shipHp; if (this.shipHp < 3) lines.push(`The ship took ${3 - this.shipHp} hit${this.shipHp < 2 ? 's' : ''}.`); } if (m.id === 'supply') { medal = this.good; lines.push(this.good > 2 ? 'Not a drum out of place.' : this.good > 1 ? 'A bit of a bump.' : 'Half the crates are broken, but it will do.'); }
       if (m.id === 'drop' || m.id === 'engineers') { lose(this.near < this.good, `${this.near} of ${this.good} crates landed close.`); } if (m.id === 'scout') lose(this.film.size <= this.want && this.todo > this.want, 'One more picture would have made it perfect.'); if (['scout', 'weasel', 'sneak', 'drop', 'deep', 'cap', 'subhunt', 'engineers', 'sweep'].includes(m.id)) lose(hurt > 45, `The plane came back with ${Math.round(hurt)}% damage.`); if (why) lose(true, 'You lost the plane on the way home.'); medal = Math.max(1, medal);
     }
-    const rate = won ? [0.5, 1, 1.35, 1.75][medal] : this.kills || this.good ? 0.2 : 0.1, scale = (1 + front.level * 0.15) * (first ? 1 : 0.6); let pay = Math.round((m.pay * rate * scale) / 5) * 5 + this.kills * 15; if (won && landed) { const b = Math.round((m.pay * 0.25) / 5) * 5; pay += b; lines.push(`Landed safely: ${b} extra.`); } if (this.kills) lines.push(`${this.kills} shot down: ${this.kills * 15} extra.`);
+    const rate = won ? [0.5, 1, 1.35, 1.75][medal] : this.kills || this.good ? 0.2 : 0.1, scale = (1 + front.level * 0.15) * (first ? 1 : 0.6); const list: [string, number][] = [[won ? 'Mission' : 'For trying', Math.round((m.pay * rate * scale) / 5) * 5]]; if (won && landed) list.push(['Landed safely', Math.round((m.pay * 0.25) / 5) * 5]); if (this.bounty) list.push([this.kills ? `Shot down ${this.kills}` : 'Sunk', this.bounty]);
+    if (career.on) { const arms = Math.round(Object.entries(f.spent).reduce((n, [k, c]) => n + (ROUND[k as keyof typeof ROUND] ?? 0) * (c ?? 0), 0)), fix = repairFee(this.plane0, hurt, !!s.end); list.push(['Launch', -launchFee(this.plane0)], ['Weapons used', -arms], [s.end ? 'Replacing the plane' : 'Repairs', -fix]); } const bill = list.filter(([, v]) => v), sum = bill.reduce((n, [, v]) => n + v, 0); let pay = sum; if (career.credits + pay < 0) { pay = -career.credits; lines.push('The rest of the bill was written off.'); }
     if (won) { // and what it does to the war
       if (m.id === 'cap') front.air = clamp(front.air - 0.4); if (m.id === 'strike') front.air = clamp(front.air - 0.3); if (m.id === 'defend') front.air = clamp(front.air - 0.3); if (m.id === 'subhunt') front.sub = true; if (m.id === 'supply') front.stocked = true; if (m.id === 'engineers') front.river = true; if (m.id === 'sweep') { front.channel = true; front.station = 2; } if (m.id === 'deep') front.air = clamp(front.air - 0.4); front.done = [...new Set([...(front.done ?? []), m.id])]; career.medals[m.id] = Math.max(career.medals[m.id] ?? 0, medal);
     } else { front.air = clamp(front.air + 0.08); if (!s.end && !why) why = 'You turned back.'; }
     const had = farpBefore; farpBefore = farpOpen(); if (!had && farpOpen()) lines.push('The front line is clear. The forward base is open.'); if (won && m.id === 'subhunt') lines.push('The carrier is moving up the coast.'); if (won && m.id === 'engineers') lines.push('The strip by the river is open.'); if (won && m.id === 'sweep') lines.push('The ship can now sit far north.');
-    career.credits += pay; career.flown++; bank(); lines.push(...pass()); this.result = { won, medal, pay, title: won ? ['', 'Done', 'Well flown', 'Perfect'][medal] : 'Mission failed', lines: [won ? '' : `${why}${/[.!?]$/.test(why) ? '' : '.'}`, ...lines].filter(Boolean) };
+    const lv = front.level; lines.push(...pass()); if (front.level > lv) { bill.push(['Front won', spoils(lv)]); pay += spoils(lv); if (career.on) lines.push(`From here they fly: ${era().says.toLowerCase()}.`); } career.credits += pay; career.flown++; bank(); this.result = { won, medal, pay, title: won ? ['', 'Done', 'Well flown', 'Perfect'][medal] : 'Mission failed', lines: [won ? '' : `${why}${/[.!?]$/.test(why) ? '' : '.'}`, ...lines].filter(Boolean), bill };
   }
 }
 let farpBefore = farpOpen();

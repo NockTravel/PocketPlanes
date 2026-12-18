@@ -17,6 +17,11 @@ export function price(id: string): number {
   const v = 150 + [0, 450, 1100][s.body - 1] + ENGINE[s.engine] * (0.7 + 0.3 * s.stage) + (s.engine === 'prop' ? s.stage * 70 : 0) + (s.stealth ? 1700 : 0) + (['tail2', 'apart', 'stack', 'boom', 'wing', 'pushpull'].includes(s.loc) ? 250 : 0) + (s.crew === 'two' ? 200 : s.crew === 'computer' ? 250 : 0) + s.radar * 110 + (s.ops === 'vertical' ? 500 : s.ops === 'carrier' ? 200 : s.ops === 'rough' ? 100 : 0) + (['swing', 'lambda', 'diamond', 'forward'].includes(s.wing) ? 250 : 0) + (s.role === 'aerobatic' ? -100 : 0);
   return Math.max(100, Math.round(v / 50) * 50);
 }
+// ---------------------------------------------------------------- running costs, in a career only. Guns are free, and so is launching the Larrikin
+const five = (v: number) => Math.round(v / 5) * 5;
+/** Fuel, crew and a push back. */ export const launchFee = (id: string) => (career.on ? five(price(id) * 0.013) : 0);
+/** What one of each costs to fire. */ export const ROUND: Partial<Record<StoreKey, number>> = { heat: 10, radar: 20, long: 35, iron: 5, guided: 20, glide: 30, rockets: 5, arm: 30, ship: 45, torp: 15, tank: 5, buoy: 5, crate: 0 };
+/** Patching it up. hurt is 0 to 100. A plane that doesn't come back costs a share of a new one. The dearest planes are capped, so one bad day never eats a week's pay. */ export const repairFee = (id: string, hurt: number, lost: boolean) => (career.on ? five(Math.min(4000, Math.max(250, price(id))) * (lost ? 0.12 : (hurt / 100) * 0.07)) : 0);
 export const owns = (id: string) => !career.on || career.planes.includes(id);
 
 // ---------------------------------------------------------------- the tech tree. Bought once, a part fits any plane you own
