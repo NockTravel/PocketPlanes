@@ -14,7 +14,7 @@ import { Viewer } from './viewer';
 import { Cockpit } from './cockpit';
 import { Sim, craftFrom, craftFromBomber, craftFromDelivery, takeoffRun } from './sim';
 import { bases } from './bases';
-import { GUNS, bombs, bomberStats, normaliseBomber, type Bomber } from './bomber';
+import { GUNS, STRING, ghostly, bombs, bomberStats, normaliseBomber, type Bomber } from './bomber';
 import { ground, height } from './land';
 import type { Zone } from './parts';
 
@@ -44,7 +44,7 @@ function adopt(base: string, spec: Spec, name = `My ${FLEET.find((p) => p.id ===
 let maxed = true; try { maxed = localStorage.getItem(KEY + '-max') !== 'no'; } catch { /* on by default */ }
 function top(s: Spec): Spec {
   if (s.kind === 'delivery') return { ...s, engine: 3, hold: 3, winglets: true };
-  if (s.kind === 'bomber') return { ...s, engine: s.frame === 'dart' ? 3 : 2, bay: 3, guns: GUNS[s.frame], flares: true }; // the two old ones keep the engines they are known for
+  if (s.kind === 'bomber') return { ...s, engine: s.frame === 'fortress' || s.frame === 'strato' ? 2 : 3, bay: 3, guns: GUNS[s.frame], flares: true }; // the two old ones keep the engines they are known for
   if (s.role === 'aerobatic') return { ...s, stage: 3, probe: true };
   const m: Modular = { ...normalise(s), stage: 3, radar: s.engine === 'prop' ? 2 : 3, crew: s.crew === 'two' ? 'two' : 'computer', flares: true, turret: s.engine !== 'prop' && s.engine !== 'ramjet', probe: true, mates: s.mates }; if (m.engine === 'vector' && m.crew === 'computer') m.agile = true; return m;
 }
@@ -85,13 +85,13 @@ function options(raw: Spec, tab: Tab): string {
     return grp('Undercarriage', chips('gear', s.gear, [['wheels', 'Wheels'], ['tundra', 'Tundra tyres', s.frame === 'freighter' ? 'Too heavy for tundra tyres' : ''], ['floats', 'Floats', big ? 'Small planes only' : ''], ['skis', 'Skis', big ? 'Small planes only' : '']]), big ? 'Floats and skis only fit the two smaller planes.' : 'Tundra tyres take off shorter. Floats open water stops.') + sites(s);
   }
   if (raw.kind === 'bomber') {
-    const s = normaliseBomber(raw), n = bombs(s), run = takeoffRun(craftFromBomber(s)), str = { fortress: 4, strato: 6, dart: 4 }[s.frame];
-    if (tab === 'engine') return grp('Engine stage', chips('engine', s.engine, MK), { fortress: ['Four radials, three blades', 'Four turbocharged radials, four blades', 'Four turboprops, six swept blades'], strato: ['Four turbojets', 'Eight turbojets in pairs', 'Four big fans'], dart: ['Four afterburners, two to a side', 'Hotter core, wider throat', 'Most thrust, full petals'] }[s.frame][s.engine - 1]);
+    const s = normaliseBomber(raw), n = bombs(s), run = takeoffRun(craftFromBomber(s)), str = STRING[s.frame];
+    if (tab === 'engine') return grp('Engine stage', chips('engine', s.engine, MK), { fortress: ['Four radials, three blades', 'Four turbocharged radials, four blades', 'Four turboprops, six swept blades'], strato: ['Four turbojets', 'Eight turbojets in pairs', 'Four big fans'], dart: ['Four afterburners, two to a side', 'Hotter core, wider throat', 'Most thrust, full petals'], facet: ['Two quiet turbofans behind grilles', 'Finer grilles, longer heat shelf', 'Finest grilles, most thrust'], wing: ['Four buried turbofans', 'Ceramic exhaust shelves', 'Wider shelves, most thrust'] }[s.frame][s.engine - 1]);
     if (tab === 'cargo') return grp('Bomb bay', chips('bay', s.bay, [[1, `Short, ${bombs({ ...s, bay: 1 })}`], [2, `Long, ${bombs({ ...s, bay: 2 })}`], [3, `Full, ${bombs({ ...s, bay: 3 })}`]]), 'More bombs are heavier: a longer take-off and a slower climb until they are gone.')
       + grp('What it carries', chips('load', s.load, [['iron', 'Iron bombs'], ['guided', 'Laser bombs'], ['glide', 'Glide bombs']]), s.load === 'iron' ? `Dropped ${str} at a time in a line. Pick a target, fly down the line, and the bomb aimer lets them go.` : s.load === 'guided' ? 'One at a time. The aim pod has to keep the laser on the target until each one hits.' : 'One at a time, from further off. They find their own way, with a smaller bang.')
       + grp('Aiming', flag(s, [['pod', 'Aim pod']]), s.load === 'guided' ? 'Laser bombs need it. Taking it off swaps them for iron bombs.' : 'Only laser bombs use it.');
-    if (tab === 'defence') return grp('Gun turrets', GUNS[s.frame] ? chips('guns', s.guns, s.frame === 'fortress' ? [[0, 'None'], [1, 'Top and tail'], [2, 'All round']] : [[0, 'None'], [1, 'Tail guns']]) : '', GUNS[s.frame] ? 'The gunners pick their own targets and shoot at anyone who comes close.' : 'No guns on this one. It outruns trouble instead.') + grp('Against missiles', flag(s, [['flares', 'Flares and chaff']]), 'They go by themselves when a missile gets close.');
-    if (tab === 'special') return grp('Flies with you', chips('mates', s.mates, [['none', 'Nobody'], ['wingman', 'Escort fighter'], ['ai', 'AI wingmen']]), s.mates === 'ai' ? 'Three drones you call in. 75 seconds here, then 60 before they can come back.' : s.mates === 'wingman' ? 'One good fighter pilot beside you the whole flight.' : 'On your own.');
+    if (tab === 'defence') return grp('Gun turrets', GUNS[s.frame] ? chips('guns', s.guns, s.frame === 'fortress' ? [[0, 'None'], [1, 'Top and tail'], [2, 'All round']] : [[0, 'None'], [1, 'Tail guns']]) : '', GUNS[s.frame] ? 'The gunners pick their own targets and shoot at anyone who comes close.' : ghostly(s) ? 'No guns on this one. It stays hidden instead: hard to spot until the bay doors open.' : 'No guns on this one. It outruns trouble instead.') + grp('Against missiles', flag(s, [['flares', 'Flares and chaff']]), 'They go by themselves when a missile gets close.');
+    if (tab === 'special') return grp('Flies with you', chips('mates', s.mates, [['none', 'Nobody'], ['wingman', 'Escort fighter'], ['ai', 'AI wingmen'], ['fleet', 'Fleet command']]), s.mates === 'fleet' ? `Two ${ghostly(s) ? 'stealth fighters and four stealth' : 'fighters and four'} drones you call in all at once. They go after planes and ground targets together. 90 seconds here, then 90 before they can come back.` : s.mates === 'ai' ? 'Three drones you call in. 75 seconds here, then 60 before they can come back.' : s.mates === 'wingman' ? 'One good fighter pilot beside you the whole flight.' : 'On your own.');
     return grp('Fuel at take-off', chips('fuel', s.fuel, [[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, 'Full']]), `Takes off in ${fmt(Math.round(run / 10) * 10)} m with ${n} bombs. Too big and heavy for roads, dirt or ships, so it needs the runway.`);
   }
   const s = normalise(raw), jet = s.engine !== 'prop', aero = s.role === 'aerobatic', inside = jet && inTail(s);
@@ -237,7 +237,7 @@ const TABZ: Partial<Record<Tab, Zone>> = { engine: 'engine', aero: 'aero', weapo
 function shuffle(a: Spec): Spec {
   const r = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], yes = (p: number) => Math.random() < p, st = () => r([1, 2, 3] as const);
   if (a.kind === 'delivery') return { ...a, engine: st(), hold: st(), gear: r(a.frame === 'hopper' || a.frame === 'courier' ? ['wheels', 'tundra', 'floats', 'skis'] as const : a.frame === 'hauler' ? ['wheels', 'tundra'] as const : ['wheels'] as const), winglets: yes(0.5), livery: r(['post', 'bush', 'freight', 'metal', 'galah', 'navy']) };
-  if (a.kind === 'bomber') return normaliseBomber({ ...a, engine: st(), bay: st(), load: r(['iron', 'iron', 'guided', 'glide'] as const), guns: r([0, 1, 2] as const), pod: yes(0.4), flares: yes(0.7), fuel: r([0.5, 0.75, 1]), mates: r(['none', 'wingman', 'ai'] as const), livery: r(['drab', 'forest', 'grey', 'desert', 'metal', 'navy', 'splinter', 'ram', 'pale']) } as Bomber);
+  if (a.kind === 'bomber') return normaliseBomber({ ...a, engine: st(), bay: st(), load: r(['iron', 'iron', 'guided', 'glide'] as const), guns: r([0, 1, 2] as const), pod: yes(0.4), flares: yes(0.7), fuel: r([0.5, 0.75, 1]), mates: r(['none', 'wingman', 'ai', 'fleet'] as const), livery: r(['drab', 'forest', 'grey', 'desert', 'metal', 'navy', 'splinter', 'ram', 'pale']) } as Bomber);
   const jet = yes(0.7), combat = a.role === 'combat', stealth = combat && jet && yes(0.2);
   const out = normalise({ ...a, body: stealth ? 3 : st(), engine: jet ? r(ENGINES.slice(1)).id : 'prop', stage: st(), loc: jet ? (stealth ? r(['tail1', 'tail2', 'stack'] as const) : r(['tail1', 'tail1', 'tail2', 'stack', 'wing', 'dorsal', 'boom'] as const)) : r(['nose', 'nose', 'tail1', 'wing', 'boom', 'pushpull'] as const), intake: stealth ? r(['cheek', 'dorsal', 'chin'] as const) : r(INTAKES)[0],
     wing: jet ? r(WINGS.filter((w) => w[0] !== 'biplane'))[0] : r(['straight', 'biplane', 'straight', 'swept'] as const), fins: stealth ? r(['canted', 'vtail', 'none'] as const) : r(FINS)[0], canards: !stealth && yes(0.35), ventral: yes(0.3), seat: r(['fwd', 'mid', 'aft'] as const), sweep: Math.random(),

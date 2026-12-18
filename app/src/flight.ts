@@ -9,7 +9,7 @@ import { ease, rig, stance } from './rig';
 import { analyse } from './systems';
 import { bases, SITE, type Base, type Site } from './bases';
 import { FARP, FIELD, Land, PAD, SHIP, STRIPS, ground, height, shipAt, wire } from './land';
-import { bomberStats, normaliseBomber } from './bomber';
+import { STRING, bomberStats, ghostly, normaliseBomber } from './bomber';
 import { Cab } from './cab';
 import { Mirrors } from './mirrors';
 import { Friends } from './wing';
@@ -70,7 +70,7 @@ export class Flight {
     const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(62 * 6), 3).setUsage(THREE.DynamicDrawUsage)); this.tracer2 = new THREE.LineSegments(g2, new THREE.LineBasicMaterial({ color: new THREE.Color(3, 0.5, 0.35), transparent: true, opacity: 0.95, fog: false })); this.tracer2.frustumCulled = false; this.scene.add(this.tracer2);
     this.rocketG = merge([solid(tube(0.06, 0.8, -0.8, 8), 'lgrey'), solid(revolve([[1.15, 0], [0.8, 0.06]], 8), 'yellow')]);
     { const g = new THREE.BufferGeometry(), n = mobile ? 34 : 60; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < n; i++) this.moteP.push(V(rnd(70), rnd(45), rnd(110))); this.motes = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, fog: false, depthWrite: false })); this.motes.frustumCulled = false; this.scene.add(this.motes); }
-    this.build(); this.populate(); this.friends = new Friends(this, spec.kind === 'modular' ? normalise(spec).mates! : spec.kind === 'bomber' ? normaliseBomber(spec).mates! : 'none', () => { DETAIL.lite = true; try { if (spec.kind === 'bomber') return this.make(FLEET.find((q) => q.id === (spec.frame === 'fortress' ? 'larrikin' : 'brumby'))!.spec); const a = this.make(this.spec); a.body.position.copy(this.ac.body.position); return a; } finally { DETAIL.lite = false; } }); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.places = bases(this.spec, this.sim.c); this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : this.ops === 'rough' ? (['dirt', 'road'] as Site[]).find((q) => this.places.find((b) => b.id === q)?.ok) ?? 'field' : 'field'; this.start('takeoff');
+    this.build(); this.populate(); this.friends = new Friends(this, spec.kind === 'modular' ? normalise(spec).mates! : spec.kind === 'bomber' ? normaliseBomber(spec).mates! : 'none', () => { DETAIL.lite = true; try { if (spec.kind === 'bomber') return this.make(FLEET.find((q) => q.id === (spec.frame === 'fortress' ? 'larrikin' : ghostly(spec) ? 'nightjar' : 'brumby'))!.spec); const a = this.make(this.spec); a.body.position.copy(this.ac.body.position); return a; } finally { DETAIL.lite = false; } }, this.quiet); this.dash = this.ops === 'vertical' && this.sim.mass / 1000 > this.limits!.up; this.places = bases(this.spec, this.sim.c); this.site = this.ops === 'carrier' ? 'ship' : this.ops === 'vertical' && !this.dash ? 'pad' : this.ops === 'rough' ? (['dirt', 'road'] as Site[]).find((q) => this.places.find((b) => b.id === q)?.ok) ?? 'field' : 'field'; this.start('takeoff');
   }
 
   // ---------------------------------------------------------------- the plane
@@ -125,7 +125,7 @@ export class Flight {
       else if (vert && this.dash) { if (ship) s.place(SHIP.x + SHIP.strip, SHIP.z + 4, null, 0, 0); else s.place(way.x, short ? way.z0 + 14 : -790, null, 0, 0); this.say('Full throttle. It lifts off by itself', 6); }
       else if (vert) { s.place(spot.x, spot.z, null, 0, 0); i.hover = true; s.jet = 1; this.say('Throttle past halfway to lift off', 6); }
       else { s.place(wet ? x : way.x, short ? way.z0 + 14 : -790, null, 0, 0); this.say(this.mobile ? 'Slide the throttle up' : 'Throttle up with W'); }
-    } else if (m === 'air') { const cruise = Math.min(c.vMax * 0.62, c.vLimit * 0.72, 230), vs = s.stall(0), big = this.spec.kind === 'bomber' ? this.spec.frame : null; s.place(x, big ? { fortress: -3000, strato: -5200, dart: -3600 }[big] : -1200, base + (big ? { fortress: 1000, strato: 1700, dart: 600 }[big] : 520), 0, Math.max(cruise, vs * 1.6)); i.throttle = 0.65; i.gearDown = false; s.gear = 1; s.power = 0.65; this.say(this.armed ? 'Targets ahead' : 'You have control'); }
+    } else if (m === 'air') { const cruise = Math.min(c.vMax * 0.62, c.vLimit * 0.72, 230), vs = s.stall(0), big = this.spec.kind === 'bomber' ? this.spec.frame : null; s.place(x, big ? { fortress: -3000, strato: -5200, dart: -3600, facet: -3000, wing: -4200 }[big] : -1200, base + (big ? { fortress: 1000, strato: 1700, dart: 600, facet: 900, wing: 1500 }[big] : 520), 0, Math.max(cruise, vs * 1.6)); i.throttle = 0.65; i.gearDown = false; s.gear = 1; s.power = 0.65; this.say(this.armed ? 'Targets ahead' : 'You have control'); }
     else {
       const down = ship || settle ? this.limits : null, fuel = down ? clamp((down.down * 970 - c.dry) / c.fuelKg, 0.15, c.fuel0) : c.fuel0; s.place(0, 0, 900, 0, 100, fuel); i.gearDown = true;
       if (settle) { const v = s.stall(1) * 1.75; s.place(spot.x, spot.z - 1500, spot.y + s.h0 + 85, 0, v, fuel); i.throttle = s.trim(v, 0); this.say('Tap Hover to slow down, then settle onto the spot', 7); }
@@ -195,7 +195,8 @@ export class Flight {
   /** Nobody picks a fight with you here. */
   private get safe() { const s = this.sim, k = this.tanker; return this.calm || !!s.end || s.onGround || !this.armed || this.grace > 0 || (this.input.gearDown && this.home.distanceTo(s.pos) < 5000) || !!(k && (k.link || k.join)); }
   /** Drones coming for you right now. */ get hunters() { return this.targets.filter((t) => t.job && t.dead <= 0); }
-  /** How far off you are noticed at the moment, m. Half as far while they have no radar plane. */ get notice() { return this.spot * (this.gap > 0 ? 0.5 : 1) * lerp(1, this.sim.c.low ? 0.2 : 0.28, this.low); }
+  /** How far off you are noticed at the moment, m. Half as far while they have no radar plane. */ get notice() { return this.spot * (this.quiet && this.ac.bay.length && this.st.doors > 0.3 ? 3 : 1) * (this.gap > 0 ? 0.5 : 1) * lerp(1, this.sim.c.low ? 0.2 : 0.28, this.low); }
+  /** Built for stealth. */ private get quiet() { const s = this.spec; return s.kind === 'bomber' ? ghostly(s) : s.kind === 'modular' && s.stealth; }
   /** 1 down in the clutter under 80 m, 0 above 450 m. */ get low() { const s = this.sim; return s.onGround ? 1 : 1 - smooth(80, 450, s.agl()); }
   /** Nothing but air between two points. */ private sees(a: THREE.Vector3, b: THREE.Vector3) { for (let k = 1; k < 12; k++) { const t = k / 12, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (a.y + (b.y - a.y) * t < height(x, z) + 1) return false; } return true; }
   private clock(t: Target) { const s = this.sim, g = t.pos.clone().sub(s.pos), a = s.heading - Math.atan2(g.x, g.z); return `${(Math.round((((a * 180) / Math.PI + 720) % 360) / 30) + 11) % 12 + 1} o'clock, ${(g.length() / 1000).toFixed(1)} km`; }
@@ -237,7 +238,7 @@ export class Flight {
   }
   /** You took a hit. Armour halves it. */
   private harm(d: number) {
-    const s = this.sim, sp = this.spec; if (s.end || this.calm) return; this.hp -= d * (sp.kind === 'bomber' ? (sp.frame === 'dart' ? 0.7 : 0.45) : sp.kind === 'modular' && sp.armour ? 0.5 : 1); this.ouch = 0.35;
+    const s = this.sim, sp = this.spec; if (s.end || this.calm) return; this.hp -= d * (sp.kind === 'bomber' ? (sp.frame === 'dart' ? 0.7 : ghostly(sp) ? 0.9 : 0.45) : sp.kind === 'modular' && sp.armour ? 0.5 : 1); this.ouch = 0.35;
     if (this.hp <= 0) { this.hp = 0; s.crash('Shot down', `${sp.kind === 'modular' && !sp.armour ? 'Armour plate halves the damage. ' : ''}${sp.kind === 'modular' && !sp.flares ? 'Flares throw off missiles. ' : ''}Turn hard when they get behind you, or take out their radar plane so they lose sight of you.`); } else if (this.hp < 40 && this.hp + d >= 40) this.say('Badly hit. Head home or shake them off', 4);
   }
   private boom(p: THREE.Vector3, size: number, wet = false) {
@@ -318,7 +319,7 @@ export class Flight {
     this.beam = { t, s: t.pos.distanceTo(b.pos) / Math.max(60, b.vel.length()), ok: !why, why }; if (why && (!was || was.ok)) this.say(`Laser lost: ${why}`, 3); else if (!why && was && !was.ok) this.say('Laser back on', 2);
   }
   /** How many go at each press. Bombers drop a string that walks across the target. */
-  get string() { const s = this.spec, t = this.types[this.pick]; return s.kind === 'bomber' && t?.key === 'iron' ? Math.min(t.left, { fortress: 4, strato: 6, dart: 4 }[s.frame]) : 1; } private more = 0; private moreT = 0; private moreGoal: Target | undefined;
+  get string() { const s = this.spec, t = this.types[this.pick]; return s.kind === 'bomber' && t?.key === 'iron' ? Math.min(t.left, STRING[s.frame]) : 1; } private more = 0; private moreT = 0; private moreGoal: Target | undefined;
   /** goal is the target the crew is dropping on; left out when you press the button yourself */
   fire(goal?: Target) {
     const t = this.types[this.pick], s = this.sim; if (!t || s.end || this.paused) return; const w = STORE[t.key]!;

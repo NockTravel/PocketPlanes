@@ -3,28 +3,36 @@ import * as THREE from 'three';
 import { V, M, Loft, Wing, ball, bar, box, cap, grid, lerp, range, revolve, smooth, strut, tube, type Sta, type V3, type WSta } from './geo';
 import { LIVERIES, type Kit } from './materials';
 import { DETAIL, Node, Pre, STORE_KG, barrel, controlWing, leg, nozzle, pod, propeller, pylon, rect, store, type Prop, type StoreKey, type Zone } from './parts';
+import { buildGhost } from './ghost';
 import { finishAircraft, type Aircraft, type Mate, type Moving, type Turret } from './modular';
 
-export type BFrame = 'fortress' | 'strato' | 'dart';
+export type BFrame = 'fortress' | 'strato' | 'dart' | 'facet' | 'wing';
+/** Place in the number tables below. */
+export const NTH: Record<BFrame, 0 | 1 | 2 | 3 | 4> = { fortress: 0, strato: 1, dart: 2, facet: 3, wing: 4 };
+/** Built to stay off radar. */
+export const ghostly = (s: { frame: BFrame }) => s.frame === 'facet' || s.frame === 'wing';
+/** How many iron bombs go at a time. */
+export const STRING: Record<BFrame, number> = { fortress: 4, strato: 6, dart: 4, facet: 2, wing: 4 };
 export interface Bomber { kind: 'bomber'; frame: BFrame; livery: string; num: number; engine: 1 | 2 | 3; /** how many bombs the bay takes */ bay: 1 | 2 | 3; load: 'iron' | 'guided' | 'glide'; /** gun turrets */ guns: 0 | 1 | 2; /** points the laser */ pod: boolean; flares: boolean; fuel: number; mates?: Mate }
 /** Most turrets each can have: the fast one has none, it runs away instead. */
-export const GUNS: Record<BFrame, 0 | 1 | 2> = { fortress: 2, strato: 1, dart: 0 };
-const ROWS: Record<BFrame, [number, number, number]> = { fortress: [1, 2, 3], strato: [2, 3, 4], dart: [2, 3, 4] }, LEVELS: Record<BFrame, number> = { fortress: 3, strato: 3, dart: 2 };
+export const GUNS: Record<BFrame, 0 | 1 | 2> = { fortress: 2, strato: 1, dart: 0, facet: 0, wing: 0 };
+const ROWS: Record<BFrame, [number, number, number]> = { fortress: [1, 2, 3], strato: [2, 3, 4], dart: [2, 3, 4], facet: [1, 2, 3], wing: [2, 3, 4] }, LEVELS: Record<BFrame, number> = { fortress: 3, strato: 3, dart: 2, facet: 1, wing: 2 };
 export const bombs = (s: Bomber) => ROWS[s.frame][s.bay - 1] * LEVELS[s.frame] * 2;
 
 export function normaliseBomber(a: Bomber): Bomber {
-  const s = { ...a }; s.guns = Math.min(s.guns, GUNS[s.frame]) as 0 | 1 | 2; if (s.load === 'guided') s.pod = true; s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.mates ??= s.frame === 'fortress' ? 'wingman' : 'ai'; return s;
+  const s = { ...a }; s.guns = Math.min(s.guns, GUNS[s.frame]) as 0 | 1 | 2; if (s.load === 'guided') s.pod = true; s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.mates ??= s.frame === 'fortress' ? 'wingman' : 'ai'; if (ghostly(s)) s.guns = 0; return s;
 }
 export interface BomberStats { speed: number; slow: number; climb: number; empty: number; fuel: number; load: number; thrust: number; area: number; minutes: number; spot: number }
 /** t, kN, m2, km/h. left is how many bombs are still aboard. */
 export function bomberStats(a: Bomber, left = bombs(normaliseBomber(a))): BomberStats {
-  const s = normaliseBomber(a), f = { fortress: 0, strato: 1, dart: 2 }[s.frame], e = s.engine - 1, b = s.bay - 1, empty = [11.5, 33, 26][f] + [0.7, 1.9, 1.3][f] * b + s.guns * 0.55 + (s.pod ? 0.19 : 0) + (s.flares ? 0.2 : 0) + [0.25, 1, 0.9][f] * e, fuel = [3.4, 17, 14.5][f], load = (left * STORE_KG[s.load]) / 1000, full = empty + fuel + load;
-  const thrust = [60, 158, 205][f] * (1 + [0.15, 0.13, 0.12][f] * e), speed = [455, 950, 2080][f] * (1 + [0.09, 0.025, 0.07][f] * e) * (1 - 0.01 * b) * (1 - 0.015 * s.guns);
-  return { speed, slow: f === 2 ? 1120 : speed, climb: [7, 16, 62][f] * (1 + 0.2 * e) * Math.sqrt(([17.5, 56, 45][f] as number) / full), empty, fuel: fuel * s.fuel, load, thrust, area: [78, 142, 112][f], minutes: ([26, 19, 8.5][f] / (1 + 0.1 * e)) * s.fuel, spot: [15, 18, 9][f] };
+  const s = normaliseBomber(a), f = NTH[s.frame], e = s.engine - 1, b = s.bay - 1, empty = [11.5, 33, 26, 8.6, 25][f] + [0.7, 1.9, 1.3, 0.4, 1.1][f] * b + s.guns * 0.55 + (s.pod ? 0.19 : 0) + (s.flares ? 0.2 : 0) + [0.25, 1, 0.9, 0.2, 0.8][f] * e, fuel = [3.4, 17, 14.5, 4.6, 15][f], load = (left * STORE_KG[s.load]) / 1000, full = empty + fuel + load;
+  const thrust = [60, 158, 205, 62, 132][f] * (1 + [0.15, 0.13, 0.12, 0.12, 0.12][f] * e), speed = [455, 950, 2080, 990, 960][f] * (1 + [0.09, 0.025, 0.07, 0.02, 0.02][f] * e) * (1 - 0.01 * b) * (1 - 0.015 * s.guns);
+  return { speed, slow: f === 2 ? 1120 : speed, climb: [7, 16, 62, 34, 20][f] * (1 + 0.2 * e) * Math.sqrt([17.5, 56, 45, 14.6, 43][f] / full), empty, fuel: fuel * s.fuel, load, thrust, area: [78, 142, 112, 48, 150][f], minutes: ([26, 19, 8.5, 15, 25][f] / (1 + 0.1 * e)) * s.fuel, spot: [15, 18, 9, 2.4, 2.8][f] };
 }
 
 export function buildBomber(spec: Bomber, kit: Kit): Aircraft {
-  const s = normaliseBomber(spec), lv = LIVERIES[s.livery] ?? LIVERIES.drab, f = s.frame, e = s.engine, lite = DETAIL.lite;
+  if (ghostly(spec)) return buildGhost(normaliseBomber(spec), kit, ROWS[spec.frame][spec.bay - 1]);
+  const s = normaliseBomber(spec) as Bomber & { frame: 'fortress' | 'strato' | 'dart' }, lv = LIVERIES[s.livery] ?? LIVERIES.drab, f = s.frame, e = s.engine, lite = DETAIL.lite;
   const nodes: Node[] = [], mk = (name: string, zone: Zone, ex: V3, pivot = V()) => { const n = new Node(name, zone, pivot, ex); nodes.push(n); return n; };
   const props: Prop[] = [], controls: Moving[] = [], gear: Moving[] = [], flames: Node[] = [], bay: Moving[] = [], swing: Moving[] = [], rack: Aircraft['rack'] = [], turrets: Turret[] = [], stores: StoreKey[] = [];
   const raw: Sta[] = f === 'fortress' ? [

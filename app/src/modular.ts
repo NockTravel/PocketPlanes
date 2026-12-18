@@ -27,7 +27,7 @@ export interface Modular {
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
 export interface Extras { swivel: Moving[]; lift: Moving[]; fold: Moving[]; hook: Moving[]; probe: Moving[]; turrets?: Turret[]; /** pilot's eye, and the tip of the probe */ eye: V3; tip: V3 | null; /** every hardpoint on the plane, loaded or not. side is 1 on the plane's left */ spots?: { id: Slot; side: number; at: V3 }[] }
-export type Mate = 'none' | 'wingman' | 'ai';
+export type Mate = 'none' | 'wingman' | 'ai' | 'fleet';
 /** A gun turret. It swings from rest to aim anywhere within reach of mid: the cosine has to beat min. r is how far out the muzzles are. */
 export interface Turret { node: Node; at: V3; rest: V3; mid: V3; min: number; r: number }
 export interface Moving { node: Node; axis: V3; kind: string; side: number }

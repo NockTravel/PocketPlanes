@@ -45,6 +45,8 @@ export const FLEET: Preset[] = [
   B('bunyip', 'Bunyip', 'Four-engine fortress, slow and bristling', { frame: 'fortress', livery: 'drab', num: 2, guns: 2, flares: false }),
   B('dropbear', 'Drop Bear', 'Eight-jet heavy bomber', { frame: 'strato', livery: 'forest', num: 6, engine: 2, guns: 1 }),
   B('peregrine', 'Peregrine', 'Swing-wing bomber, twice the speed of sound', { frame: 'dart', livery: 'ram', num: 4, engine: 1, guns: 0, load: 'guided', pod: true }),
+  B('boobook', 'Boobook', 'All flat facets, to slip past radar at night', { frame: 'facet', livery: 'ram', num: 1, engine: 1, guns: 0, load: 'guided', pod: true, mates: 'wingman' }),
+  B('manta', 'Manta', 'A stealth bomber that is all wing', { frame: 'wing', livery: 'ram', num: 6, engine: 1, guns: 0, load: 'glide', mates: 'fleet' }),
   D('swamphen', 'Swamphen', 'Bush hopper on floats', { frame: 'hopper', livery: 'bush', num: 1, engine: 2, gear: 'floats', hold: 1 }),
   D('galah', 'Galah', 'Twin turboprop courier', { frame: 'courier', livery: 'post', num: 2, engine: 2, hold: 2 }),
   D('pelican', 'Pelican', 'Four-engine ramp hauler', { frame: 'hauler', livery: 'freight', num: 3, engine: 2, hold: 1 }),
