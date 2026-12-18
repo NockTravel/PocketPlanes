@@ -89,7 +89,7 @@ export class Flight {
     this.scene.add(ac.group); this.stores = ac.stores.slice(); this.side = 1; this.pods = 0;
     if (!this.sim) this.sim = new Sim(this.craft(), ground, s.height, -s.up); else { this.sim.h0 = s.height; this.sim.sit = -s.up; this.sim.retune(this.craft()); }
     this.sim.wire = wire; this.limits = launchMax(this.sim.c); this.eye.copy(ac.eye).add(ac.body.position); this.hide = []; for (const n of ac.nodes) if (/^(Canopy|Cockpit section|Refuelling probe)/.test(n.g.name) || (this.spec.kind !== 'modular' && /^(Nose section|Hold|Tail section|Cowling|Engine$|Nose gear|Chin|Top turret|Aim pod)/.test(n.g.name))) this.hide.push(n.g); this.look(this.inside); if (!this.mobile) { const c = this.sun.shadow.camera, q = Math.max(13, ac.size.len * 0.62, ac.size.span * 0.58); c.left = c.bottom = -q; c.right = c.top = q; c.updateProjectionMatrix(); }
-    this.ammo = { none: 0, mg: 900, cannon: 420, rotary: 700 }[this.gunKind()]; this.count(); this.plume = plume(this.spec);
+    this.ammo = { none: 0, mg: 900, cannon: 420, rotary: 700 }[this.gunKind()]; this.count(); this.plume = plume(this.spec); this.cab?.fresh();
   }
   /** everywhere this plane is built for, worked out at take-off weight */ places: Base[] = [];
   /** a spot to set down on rather than a strip to run along */ private get spotty() { return this.ops === 'vertical' && ['pad', 'farp', 'ship'].includes(this.site); }
@@ -97,6 +97,7 @@ export class Flight {
   get ops() { const s = this.spec; return s.kind === 'modular' ? normalise(s).ops : s.kind === 'patrol' ? normalisePatrol(s).ops : 'runway'; }
   get canTank() { const s = this.spec; return !!this.ac.tip && (s.kind === 'patrol' ? s.probe : s.kind === 'modular' && normalise(s).probe); }
   /** Lowest place on screen where the world can be seen, 0 to 1. */ get floor() { return this.inside && this.cab && !this.lost ? this.cab.edge() : 1; }
+  /** The stores display, css px, and whether this cockpit has a head-up display. */ get panel() { return this.inside && this.cab && !this.lost ? { ...this.cab.rect, glass: this.cab.glass } : null; }
   get time() { return this.t; } get sunDir() { return this.land.sunDir; }
   /** Where to head for a landing. */
   get home() { const c = this.sim.c, z = this.sim.vel.z >= 0 ? -600 : 600; return c.floats ? V(-5200, 2, z) : this.ops !== 'runway' && this.site === 'ship' ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - (this.ops === 'vertical' ? 18 : 92)) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : this.site === 'farp' ? V(FARP.x, FIELD, FARP.z) : this.site === 'field' ? V(0, FIELD + 2, z) : V(this.strip.x, FIELD + 2, z < 0 ? this.strip.z0 + 150 : this.strip.z1 - 150); }
@@ -110,7 +111,7 @@ export class Flight {
     return { radar: r, range: [4000, 7000, 12000, 20000][r], cone: [0.6, 0.6, 0.85, 1.1][r], tracks: two ? 6 : cpu ? 4 : 1, round: r > 0 && (r === 3 || cpu || two), crew: two ? ('two' as const) : cpu ? ('computer' as const) : ('solo' as const) };
   }
   /** Cockpit or chase view. */
-  look(inside: boolean) { this.inside = inside; this.hide.forEach((g) => (g.visible = !inside)); if (inside && !this.mirrors) this.mirrors = new Mirrors(); if (inside && !this.cab) this.cab = new Cab(this.env.texture, this.spec.kind !== 'modular' ? 4 : normalise(this.spec).body); this.cam.near = inside ? 0.45 : 0.8; this.framed = false; }
+  look(inside: boolean) { this.inside = inside; this.hide.forEach((g) => (g.visible = !inside)); if (inside && !this.mirrors) this.mirrors = new Mirrors(); if (inside && !this.cab) this.cab = new Cab(this.env.texture, this.spec); this.cam.near = inside ? 0.45 : 0.8; this.framed = false; }
   /** false when the picture has to be laid out again */ private framed = false;
   private gunKind() { const s = this.spec; if (s.kind !== 'modular') return 'none'; const m = normalise(s); return m.gun === 'none' && has(m.pts, 'gunpod') ? 'rotary' : m.gun; }
   get armed() { return this.hasGun || this.types.length > 0; }

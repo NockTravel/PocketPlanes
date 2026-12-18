@@ -60,7 +60,7 @@ export class Cockpit {
     addEventListener('blur', () => { this.keys.clear(); this.f.gunOn = false; }, s);
     document.addEventListener('visibilitychange', () => { if (document.hidden && !this.menu) this.card(true); }, s);
   }
-  private rebase = false; /** thumb on the brake */ private brk = false;
+  /** where the stores display is */ private spot = ''; private rebase = false; /** thumb on the brake */ private brk = false;
   private look() { this.f.look(!this.f.inside); $('eyes').textContent = this.f.inside ? 'Outside' : 'Cockpit'; $('fly').classList.toggle('inside', this.f.inside); }
   /** The one extra button: whatever makes sense right now. */
   private job(): 'tanker' | 'dump' | '' { const f = this.f, s = f.sim; if (s.onGround || s.end) return ''; if (f.input.dump || (f.tooHeavy > 0.05 && f.input.gearDown && s.fuel > 0.1 && !f.tanker)) return 'dump'; return f.canTank && !f.tanker && !f.input.gearDown && s.fuel < 0.85 && s.jet <= 0 && s.agl() > 60 ? 'tanker' : ''; }
@@ -112,7 +112,7 @@ export class Cockpit {
   frame(dt: number) {
     const f = this.f, el = this.view.renderer.domElement, w = el.clientWidth || 1, h = el.clientHeight || 1; this.frames += this.menu ? 0 : 1;
     if (!this.menu) { this.read(dt); f.update(dt); this.buttons(); if (f.sim.end) { this.ended += dt; if (this.ended > 1.6) this.card(true); } }
-    f.draw(w, h); this.hud(w, h);
+    f.draw(w, h); this.hud(w, h); const B = f.panel, key = B ? [B.x, B.y, B.w, B.h].map(Math.round).join() : ''; if (key !== this.spot) { this.spot = key; if (B) for (const k of ['x', 'y', 'w', 'h'] as const) $('fly').style.setProperty('--b' + k, `${Math.round(B[k])}px`); }
     // keep it smooth: drop resolution a notch when frames run long
     this.slow = this.slow * 0.95 + (dt > 0.024 ? 0.05 : 0); if (!this.menu && this.slow > 0.85 && this.cut < 2 && this.frames > 90) { this.cut++; this.frames = 2; this.pr = Math.max(0.85, this.pr * 0.78); this.view.renderer.setPixelRatio(this.pr); this.slow = 0; }
   }
@@ -170,7 +170,7 @@ export class Cockpit {
     // friends, so you don't shoot at them
     if (air) for (const m of f.friends.list) { const a = at(m.pos), d = m.pos.distanceTo(s.pos); if (d > 90 && a && a.x > 10 && a.x < w - 10 && a.y > 60 && a.y < Math.min(h - 10, sill)) P(() => { c.moveTo(a.x - 7, a.y - 15); c.lineTo(a.x, a.y - 9); c.lineTo(a.x + 7, a.y - 15); }, '#8fd8ff', 2.4); }
     if (air && f.tanker && !f.tanker.leaving && !f.tanker.link) { const p = f.tanker.tip, d = p.distanceTo(s.pos), a = at(p); if (a && a.x > 30 && a.x < w - 30 && a.y > 70 && a.y < h - 30) { P(() => { c.arc(a.x, a.y, clamp(900 / d, 9, 40), 0, 7); }, '#8fd8ff', 2.5); T(`Tanker ${dist(d)}`, a.x, a.y - clamp(900 / d, 9, 40) - 8, 15, INK, 'center'); } else this.edge(p, w, h, 'Tanker', '#8fd8ff', P, T); }
-    if (f.inside && air && !s.hovering && f.spec.kind === 'modular' && f.spec.body > 1) this.ladder(w, h, P, T);
+    if (air && !s.hovering && f.panel?.glass) this.ladder(w, h, P, T);
     // a drop worked out by the crew: put your flight path on the line and the mark slides down it to the release
     if (f.run) {
       const { t, s: left, off, ok } = f.run, sp = Math.hypot(s.vel.x, s.vel.z), to = new THREE.Vector3(t.pos.x - s.pos.x, 0, t.pos.z - s.pos.z).normalize(), climb = Math.atan2(s.vel.y, sp), dir = (p: number) => at(to.clone().multiplyScalar(Math.cos(p) * 4000).setY(Math.sin(p) * 4000).add(s.pos)), A = dir(climb + 0.21), B = dir(climb - 0.1), me = at(s.pos.clone().addScaledVector(s.vel, 12)), col = ok ? '#8ff0c4' : '#ffd257', past = left < -0.3;
