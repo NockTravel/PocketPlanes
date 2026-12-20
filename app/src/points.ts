@@ -32,18 +32,23 @@ export function points(s: Modular): Point[] {
   if (s.body > 1 && !['delta', 'swing', 'diamond', 'lambda', 'biplane'].includes(s.wing)) pair('tip', '* wing tip', 170, true, true);
   return out;
 }
-/** How many of a store one point can hold. 0 means it doesn't fit. */
+/** The most a plane can hang on itself, inside or out, kg. A big strike fighter takes about seven tonnes, a light jet one, a warbird under one. */
+export function maxLoad(s: Modular): number { if (s.role === 'aerobatic') return 0; return (s.engine === 'prop' ? [900, 1500, 2100] : [1200, 4000, 7000])[s.body - 1] * [0.8, 0.9, 1][s.stage - 1]; }
+/** What it carries now, kg. */ export const loadKg = (pts: Modular['pts']) => Object.values(pts ?? {}).reduce((n, l) => n + kgOn(l), 0);
+/** Stores that need a strong point: the outermost of three rows is a light rail for missiles and pods only. */ const HEAVY: StoreKey[] = ['iron', 'guided', 'rockets', 'arm', 'ship', 'torp', 'gunpod', 'tank'];
+/** How many of a store one point can hold. 0 means it doesn't fit. Three to a rack only on the strongest points, two on the middling ones, one elsewhere. */
 export function fits(p: Point, k: StoreKey): number {
   const cap: Partial<Record<StoreKey, number>> = { heat: 2, radar: 2, long: 2, iron: 3, guided: 2, glide: 4, arm: 2, ship: 2, torp: 1, rockets: 3, gunpod: 1, tank: 1, jammer: 1, pod: 1, campod: 1 }; let n = Math.min(cap[k] ?? 0, Math.floor(p.limit / STORE_KG[k]));
   if (kind(p.id) === 'tip') return k === 'heat' || k === 'radar' ? Math.min(n, 1) : 0;
   if (kind(p.id) === 'small') return k === 'heat' || k === 'glide' ? Math.min(n, 1) : 0;
   if (kind(p.id) === 'big') return EXTRAS.includes(k) || k === 'gunpod' || k === 'rockets' || k === 'torp' ? 0 : k === 'glide' ? 4 : Math.min(n, 2);
-  if (p.id === 'belly' && p.limit <= 1000) n = Math.min(n, 2); if (k === 'torp' && !['belly', 'mid'].includes(kind(p.id))) return p.limit >= 900 ? 1 : 0; return n;
+  if (kind(p.id) === 'w3') { if (HEAVY.includes(k)) return 0; n = Math.min(n, 1); } else if (p.limit < 1100) n = Math.min(n, k === 'glide' ? 2 : k === 'heat' || k === 'radar' || k === 'long' ? 2 : 1); else if (p.limit < 1400) n = Math.min(n, k === 'glide' ? 3 : 2);
+  if (k === 'torp' && !['belly', 'mid'].includes(kind(p.id))) return p.limit >= 900 ? 1 : 0; return n;
 }
 /** Keeps only what the plane really has room for. */
 export function clip(s: Modular, pts: Modular['pts']): NonNullable<Modular['pts']> {
-  const out: NonNullable<Modular['pts']> = {}, seen = new Set<StoreKey>();
-  for (const p of points(s)) { const l = pts?.[p.id] ?? pts?.[kind(p.id) as Slot] ?? (p.id === 'belly' ? (pts?.bellyL ?? pts?.bellyR) : undefined); if (!l || seen.has(l[0]) || (seen.size && ONE.includes(l[0]) && !pts?.[p.id] && p.id.endsWith('L'))) continue; /* an old pair of pods becomes one, and two kinds go on opposite sides */ const n = Math.min(l[1], fits(p, l[0])); if (n <= 0) continue; out[p.id] = [l[0], n]; if (ONE.includes(l[0])) seen.add(l[0]); }
+  const out: NonNullable<Modular['pts']> = {}, seen = new Set<StoreKey>(), most = maxLoad(s); let kg = 0;
+  for (const p of points(s)) { const l = pts?.[p.id] ?? pts?.[kind(p.id) as Slot] ?? (p.id === 'belly' ? (pts?.bellyL ?? pts?.bellyR) : undefined); if (!l || seen.has(l[0]) || (seen.size && ONE.includes(l[0]) && !pts?.[p.id] && p.id.endsWith('L'))) continue; /* an old pair of pods becomes one, and two kinds go on opposite sides */ const n = Math.min(l[1], fits(p, l[0]), Math.floor((most - kg) / STORE_KG[l[0]])); if (n <= 0) continue; out[p.id] = [l[0], n]; kg += STORE_KG[l[0]] * n; if (ONE.includes(l[0])) seen.add(l[0]); }
   return out;
 }
 export const has = (pts: Modular['pts'], k: StoreKey) => Object.values(pts ?? {}).some((l) => l && l[0] === k);
@@ -67,13 +72,13 @@ export const uneven = (s: Modular) => points(s).reduce((n, p) => n + (p.id.endsW
 export function even(s: Modular): NonNullable<Modular['pts']> { const from = uneven(s) >= 0 ? 'L' : 'R', out = { ...s.pts } as NonNullable<Modular['pts']>; for (const p of points(s)) { const t = twin(p.id); if (!t || !p.id.endsWith(from)) continue; const l = out[p.id]; if (l && !ONE.includes(l[0])) out[t] = l; else if (!l && !ONE.includes(out[t]?.[0] as StoreKey)) delete out[t]; } return out; }
 /** Hangs a shopping list on the best spots: bombs inboard, missiles outboard, tanks in the middle. */
 export function hang(s: Modular, want: [StoreKey, number][]): NonNullable<Modular['pts']> {
-  const out: NonNullable<Modular['pts']> = {}, P = points(s).filter((p) => !s.stealth || !p.out); // a stealth plane keeps it all inside unless told otherwise
+  const out: NonNullable<Modular['pts']> = {}, P = points(s).filter((p) => !s.stealth || !p.out), most = maxLoad(s); // a stealth plane keeps it all inside unless told otherwise
   for (const [k, total] of want) {
     let left = total; const free = P.filter((p) => !out[p.id] && fits(p, k) > 0), order = ONE.includes(k) ? ['belly', 'mid', 'w2', 'w1', 'w3'] : k === 'tank' ? ['mid', 'belly', 'w1', 'w2'] : ['heat', 'radar'].includes(k) ? ['small', 'tip', 'w3', 'w2', 'big', 'w1', 'belly', 'mid'] : k === 'long' ? ['big', 'w3', 'w2', 'w1', 'belly', 'mid'] : ['big', 'w1', 'w2', 'w3', 'mid', 'belly', 'small'];
     const spots = [...new Set(free.map((p) => kind(p.id)))].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((q) => free.filter((p) => kind(p.id) === q)); // pairs go on together
     for (const both of spots) {
       if (left <= 0) break; if (ONE.includes(k)) { out[both[0].id] = [k, 1]; break; }
-      const n = Math.min(fits(both[0], k), Math.max(1, s.stealth ? Math.ceil(left / both.length) : left > free.length ? Math.ceil(left / free.length) : 1)); for (const p of both) out[p.id] = [k, n]; left -= n * both.length;
+      const room = Math.floor((most - loadKg(out)) / (STORE_KG[k] * both.length)), n = Math.min(fits(both[0], k), room, Math.max(1, s.stealth ? Math.ceil(left / both.length) : left > free.length ? Math.ceil(left / free.length) : 1)); if (n <= 0) continue; for (const p of both) out[p.id] = [k, n]; left -= n * both.length;
     }
   }
   return out;

@@ -82,6 +82,7 @@ export class Flight {
   /** whoever flies with you */ friends!: Friends;
   targets: Target[] = []; shots: Shot[] = []; private bullets: { p: THREE.Vector3; v: THREE.Vector3; t: number; dmg?: number }[] = []; private tracer: THREE.LineSegments; private gunT = 0; private muzzle = 0; private salvo = 0; private salvoT = 0; private pods = 0; private bayT = 0; private stores: StoreKey[] = []; private side = 1; private boomed = false; private env!: THREE.WebGLRenderTarget; private trailT = 0; private lost = false; private lostA = 0; private power = 1; private rocketG: THREE.BufferGeometry;
   constructor(private r: THREE.WebGLRenderer, public kit: Kit, private make: (s: Spec) => Aircraft, public spec: Spec, private mobile: boolean, job?: Job, from?: Site, stockId = 'larrikin') {
+    this.first = spec;
     sail(!!job); this.land = new Land(kit, mobile, !!job && front.river); this.scene.add(this.land.group);
     this.sun.position.copy(this.land.sunDir).multiplyScalar(60); this.scene.add(this.sun, this.sun.target, this.hemi);
     if (!mobile) { this.sun.castShadow = true; this.sun.shadow.mapSize.set(1536, 1536); const c = this.sun.shadow.camera; c.left = c.bottom = -13; c.right = c.top = 13; c.near = 20; c.far = 110; this.sun.shadow.bias = -0.0009; this.sun.shadow.normalBias = 0.04; }
@@ -293,8 +294,9 @@ export class Flight {
     for (let i = 0; i < 12 * n; i++) this.puffs.add(p.clone().add(V(rnd(size * 0.15), size * 0.1, rnd(size * 0.15))), V(rnd(size * 0.45), Math.random() * size * 0.6, rnd(size * 0.45)), 2.5 + Math.random() * 3, size * 0.3, size * 1.1, wet ? [0.85, 0.9, 0.93] : [0.07, 0.065, 0.06], wet ? [0.7, 0.78, 0.82] : [0.24, 0.23, 0.22]);
   }
   /** Damage everything inside a blast. */
+  /** rad is the size of the fireball; what it wrecks is a lot closer in, about a target's width from where it lands. */
   private blast(p: THREE.Vector3, rad: number, dmg: number) {
-    for (const t of this.targets) if (t.dead <= 0 && !t.deep) { const d = t.pos.distanceTo(p) - t.r; if (d < rad) this.hurt(t, dmg * (1 - 0.6 * clamp(d / rad))); }
+    const R = rad * 0.45; for (const t of this.targets) if (t.dead <= 0 && !t.deep) { const d = Math.max(0, t.pos.distanceTo(p) - t.r); if (d < R) this.hurt(t, dmg * (1 - d / R) ** 2); }
   }
   hurt(t: Target, d: number) { if (t.ward) { if (t.dead > 0) return; t.hp -= d * (d > 10 ? 1.3 : 1); if (t.hp <= 0) { t.hp = 0; t.dead = 1e9; this.sortie?.lost(t); } return; } if (t === this.me) { this.harm(Math.min(d, 34)); return; } t.hp -= d; if (t.kind === 'air') t.alert = Math.max(t.alert, 1.5); if (t.sea && d > 40 && t.hp > 0 && t.dead <= 0) this.say(`${t.name} hit and burning, still afloat`, 3); if (t.hp > 0 || t.dead > 0) return; t.dead = this.sortie ? 1e9 : t === this.awacs ? 100 : t.site ? 1e9 : t.deep ? 150 : 25; if (t.site && t.site !== 'x') this.war.lost(t); if (this.sortie) { if (t === this.awacs) { front.blind = 3; keep(); } this.sortie.killed(t, this.theirs); } t.job = false; t.o.visible = false; if (!this.theirs) this.hits++; if (t.kind === 'air' && t !== this.awacs && this.wrecks.length < 5) { const o = t.o.clone(); o.visible = true; this.scene.add(o); this.wrecks.push({ o, vel: t.vel.clone(), spin: V(rnd(1.6), 0, rnd(4) + Math.sign(rnd(1)) * 1.5), t: 0, r: t.r * 0.5 }); } this.boom(t.pos.clone().add(V(0, 2, 0)), t.name === 'Carrier' ? 110 : t.name === 'Ship' || t.deep || t === this.awacs ? 60 : t.kind === 'air' ? 26 : 30); if (t === this.awacs) { for (const q of this.targets) q.job = false; this.say(this.sortie ? 'Their radar plane is down. They only see half as far for three missions' : 'Their radar plane is down. For 100 seconds they can only see you from half as far', 6); } else this.say(this.theirs ? `${this.guards.near(t.pos, 7000) === 'ship' ? 'The ship' : 'The airfield'} shot down a ${t.name.toLowerCase()}` : `${t.name} destroyed`, 2.5); if (this.lock.t === t) this.lock = { t: null, k: 0 }; }
 
@@ -438,9 +440,17 @@ export class Flight {
   }
 
   /** Stop at any base after landing and the ground crew rearm, refuel and patch it up. */ private stopT = 0;
+  /** The cockpit's ground-crew card: on a mission they ask what you want this time. */ crewCall?: () => void; /** what it took off with */ readonly first: Spec;
+  /** Stopped on a base, not out in a field. */ private get parked() { const s = this.sim; return s.onGround && s.touch !== null && s.speed <= 1 && !s.end && !s.c.floats && !(ground(s.pos.x, s.pos.z).kind === 'grass' && this.home.distanceTo(s.pos) > 950); }
+  /** A forward base nobody has stocked yet. */ private get bare() { return !!this.sortie && ['dirt', 'farp'].includes(this.site) && !front.stocked && this.home.distanceTo(this.sim.pos) < 950; }
+  /** A ground crew here can turn this plane round with a new load, mid-mission. */ get crewHere() { return !!this.crewCall && !!this.sortie && (this.spec.kind === 'modular' || this.spec.kind === 'bomber') && this.parked && !this.bare; }
+  /** Rearm with a new load: fuel, repairs, ammunition, and whatever you picked. */
+  refit(s: Spec) { this.spec = s; this.build(); this.rearm(); this.sortie?.again(); this.stopT = 99; }
+  private rearm() { const s = this.sim; this.dmg.clear(); this.ammo = { none: 0, mg: 900, cannon: 420, rotary: 700 }[this.gunKind()]; s.retune(this.craft()); s.fuel = Math.max(s.fuel, Math.min(s.c.fuel0, this.sortie?.m.fuel ?? 1)); this.hp = 100; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; this.friends.reset(false); this.say(`Rearmed and refuelled. ${this.mobile ? 'Steer with the stick and throttle up' : 'Ready to go again'}`, 5); }
   private turnaround(dt: number) {
-    const s = this.sim; if (!s.onGround || s.touch === null || s.speed > 1 || s.end || s.c.floats || (ground(s.pos.x, s.pos.z).kind === 'grass' && this.home.distanceTo(s.pos) > 950)) { this.stopT = 0; return; } const was = this.stopT; this.stopT += dt; const gone = this.ac.rack.some((r) => r.node.g.userData.gone), bare = !!this.sortie && ['dirt', 'farp'].includes(this.site) && !front.stocked && this.home.distanceTo(s.pos) < 950, need = !bare && (gone || s.fuel < s.c.fuel0 - 0.04 || this.hp < 99 || this.ammo < 60); if (bare && was < 0.8 && this.stopT >= 0.8) this.say('Nothing here yet. It needs a delivery first', 4);
-    if (was < 0.8 && this.stopT >= 0.8 && need) this.say('Ground crew are on it', 3); if (was < 4 && this.stopT >= 4) { if (need) { if (gone) this.build(); this.dmg.clear(); this.ammo = { none: 0, mg: 900, cannon: 420, rotary: 700 }[this.gunKind()]; s.retune(this.craft()); s.fuel = Math.max(s.fuel, Math.min(s.c.fuel0, this.sortie?.m.fuel ?? 1)); this.hp = 100; this.flares = this.spec.kind !== 'delivery' && this.spec.flares ? 8 : 0; this.friends.reset(false); this.say(`Rearmed and refuelled. ${this.mobile ? 'Steer with the stick and throttle up' : 'Ready to go again'}`, 5); } }
+    const s = this.sim; if (!this.parked) { this.stopT = 0; return; } const was = this.stopT; this.stopT += dt; const gone = this.ac.rack.some((r) => r.node.g.userData.gone), bare = this.bare;
+    if (this.crewHere && this.sortie!.turnable) { if (was < 1.2 && this.stopT >= 1.2) this.crewCall!(); return; } const need = !bare && (gone || s.fuel < s.c.fuel0 - 0.04 || this.hp < 99 || this.ammo < 60); if (bare && was < 0.8 && this.stopT >= 0.8) this.say('Nothing here yet. It needs a delivery first', 4);
+    if (was < 0.8 && this.stopT >= 0.8 && need) this.say('Ground crew are on it', 3); if (was < 4 && this.stopT >= 4) { if (need) { if (gone) this.build(); this.rearm(); } }
   }
 
   // ---------------------------------------------------------------- tanker

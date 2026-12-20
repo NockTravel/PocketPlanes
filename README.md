@@ -110,6 +110,8 @@ Each point has a weight limit in kg. That decides what fits and how many. Every 
 | Jet age, Modern | One heavy | Inner, middle, outer, tips | |
 | Stealth | | Same, but hanging anything outside gives you away | Two large bays, two small |
 
+**How much it carries.** Three to a rack only on the strongest points (1,400 kg and up), two on the middling ones, one elsewhere. The outermost of three wing rows is a light rail for missiles and pods only. On top of that each plane has a total it can lift, inside or out (`maxLoad`): warbirds 0.7 to 2.1 t, a light jet about 1 t, a medium jet 3.2 to 4 t, a big one 5.6 to 7 t. So a warbird takes about 3 bombs, a medium jet 6 and a big strike fighter 11. Heavy bombers take 12 to 24.
+
 Weapons: heat, radar and long-range missiles, anti-radar missiles, anti-ship missiles, torpedoes, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
 
 `report.spot` is how far off enemies notice the plane, in km. Drones run and weave once they do.
@@ -236,7 +238,8 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 | Something under the water | Sub hunter | Our carrier moves up and becomes a base |
 | Guard the ship | Guns or air-to-air | Fewer fighters |
 | Bring them home (escort) | Guns or air-to-air | Two friendly bombers destroy their target |
-| Flatten the yard | Bombs | Fewer fighters. Big bomber: one pass, but slow and easy to see. Small plane: quick, but several passes |
+| Flatten the yard | Bombs | Fewer fighters. 16 stores, 8 to win. A heavy bomber gets nearly all of them in one pass. A strike fighter gets about 10, so a clean sweep takes a second trip |
+| The long way round | Bombs and a refuelling probe | Their fighters have nowhere close to land. Runway and road are cratered and you only get 15% fuel, so you meet the tanker on the way to their airfield 13 nm past the forward base. Two iron bombs or one guided bomb per hangar, four of six to win |
 | A long way out | Anti-ship weapons | Their carrier gone, half their fighters with it. Half fuel and no tanker, so start from the ship |
 | A strip by the river (optional) | Any cargo plane | A second strip and mat further north |
 | Clear the channel (optional) | Anything that shoots | A second station for the carrier, far north |
@@ -244,6 +247,12 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 The war is kept in `front.ts` (`localStorage`, `pocket-planes-war`). Destroyed sites stay destroyed, also in free flight, until they are rebuilt (one every four missions) or the front moves. Two short-range missile sites and a depot are the **front line**: with all three gone the forward base opens. When every land site is gone the front moves, everything is dealt out again and it gets harder. Deliveries cross ground that missile sites and fighters cover, so the briefing counts them and it pays to clear them first. Friendly bombers get shot at by missile sites too.
 
 A `Sortie` is one mission being flown. It spawns planes and buildings, writes the corner line and the markers, and decides when it's won. Enemies with `plan` fly themselves, `post` is where a fighter circles, `prey` is one of ours it goes for. Named aces (black, yellow tips) turn up after a few kills.
+
+### Weapons for one flight (`loadout.ts`)
+
+The briefing has a **Weapons** section: plus and minus for each store the plane can take, a carried-weight bar, As built, Empty and a refuelling probe switch. It only changes this flight, so a stock plane stays stock. A store with no free hardpoint left is hidden, and a line says why. In a career only unlocked stores show, plus whatever the plane came with.
+
+**Ground crew.** Land and stop at any base with a crew in the middle of a mission and a card comes up with the same picker. Rearm with the same load or a different one, then take off again. In Flatten the yard, once 8 stores are down, the card also offers to finish there. Fuel is topped up only to the mission's limit.
 
 ### Career (`career.ts`)
 
@@ -323,6 +332,9 @@ Pick who flies with you on the Special tab.
 They have their own button: it calls them in, then sends them at your target or the nearest one. The small button beside it picks missiles or bombs. AI wingmen need a flight computer or a second seat. Anyone they go after breaks off from chasing you. Code: `wing.ts`.
 
 ### Dropping bombs
+
+A bomb wrecks what it lands within about a target's width of: an iron bomb's fireball is 62 m across, but it only destroys things within about 28 m, and less the further out they are. A hardened target needs a direct hit or two close ones.
+
 
 - **Iron bombs, on your own:** the yellow mark shows where they would land. Press the button yourself.
 - **Iron bombs with a RIO or flight computer:** tap Pick target, then fly so the ring sits on the line. The bar slides down the line, and the bomb goes when it reaches the ring. Too far off the line and they hold it. You can still drop by hand.

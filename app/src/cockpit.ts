@@ -1,4 +1,5 @@
 // Flight controls and head-up display. Left thumb: stick, centred wherever it lands. Right thumb: throttle that stays put, plus fire.
+import { picker, tap } from './loadout';
 import * as THREE from 'three';
 import { Flight, type Site, type Start } from './flight';
 import { ground } from './land';
@@ -22,7 +23,7 @@ export class Cockpit {
   private push = false; private full = false; /** where vertical planes last flew from */ private base: Site | '' = ''; private cut = 0; private nums: Record<string, string> = {}; private kr = 0; private kp = 0; private slow = 0; private pr: number; private pr0: number; private shown = ''; private thr = -1; private heat = -1; private menu = true; private ended = 0; private frames = 0;
   constructor(private view: Viewer, spec: Spec, private name: string, mobile: boolean, private leave: (to?: 'room') => void, private job?: Job, from?: Site, stockId?: string) {
     this.pr = this.pr0 = view.renderer.getPixelRatio(); if (mobile) { this.pr = Math.min(this.pr, 1.5); view.renderer.setPixelRatio(this.pr); }
-    this.f = new Flight(view.renderer, view.kit, (s) => build(s, view.kit), spec, mobile, job, from, stockId); this.f.paused = true;
+    this.f = new Flight(view.renderer, view.kit, (s) => build(s, view.kit), spec, mobile, job, from, stockId); this.f.paused = true; this.f.crewCall = () => this.crew();
     try { const v = localStorage.getItem(KEY) ?? ''; this.push = v.includes('push'); this.full = v.includes('full'); this.f.calm = v.includes('calm'); this.base = (/at-(pad|field|ship|road|dirt|farp)/.exec(v)?.[1] ?? '') as Site | ''; if (!job && this.base && this.f.places.some((b) => b.id === this.base && b.ok) && !(['pad', 'farp'].includes(this.base) && this.f.dash)) { this.f.site = this.base; this.f.start('takeoff'); this.f.paused = true; } } catch { /* default is fine */ }
     this.g = $<HTMLCanvasElement>('hud').getContext('2d')!; this.wire(); this.card(true); this.buttons();
   }
@@ -81,6 +82,7 @@ export class Cockpit {
 
   // ---------------------------------------------------------------- start, pause and crash card
   private card(open: boolean) {
+    if (!open && this.kit) { const k = this.kit; this.kit = null; this.f.refit(k); } // closing the ground crew's card always rearms
     this.menu = open; this.f.paused = open; this.f.gunOn = false; this.stick = null; this.brk = false; $('brake').classList.remove('on'); this.drawStick(); this.keys.clear(); $('card').hidden = !open; $('fly').classList.toggle('menu', open); if (!open) { this.f.say(this.f.note.text); return; }
     const end = this.f.sim.end, fresh = !this.frames, touch = matchMedia('(pointer:coarse)').matches;
     const how = touch ? 'Left thumb: touch anywhere for the stick. Right thumb: throttle and fire. With the wheels down, the fire button becomes the brake. The thin bar beside the throttle is engine heat.' : 'Arrows fly, W and S set the throttle, Space fires guns or brakes with the wheels down, F fires stores, Q swaps, E picks the next target, R calls or sends your wing, C changes their weapon, G moves the wheels, V looks from the cockpit, H hovers, T calls the tanker. Or drag anywhere for the stick.';
@@ -92,6 +94,12 @@ export class Cockpit {
       + `<div class="from"><button data-a="takeoff" class="${end || fresh ? 'go' : ''}">Take off</button><button data-a="air">Start in the air</button><button data-a="approach">Practise landing</button></div>`
       + `<div class="opt"><button data-a="full-ctl" aria-pressed="${this.full}">${this.full ? 'Steering: full control' : 'Steering: smooth'}</button><button data-a="push" aria-pressed="${this.push}">${this.push ? 'Push up to climb' : 'Pull down to climb'}</button>${this.f.armed ? `<button data-a="calm" aria-pressed="${this.f.calm}">${this.f.calm ? 'Enemies: leave you alone' : 'Enemies: hunt you'}</button>` : ''}<button data-a="map">Map: ${this.f.war.found} of ${this.f.war.total} found</button>${document.fullscreenEnabled ? '<button data-a="full">Full screen</button>' : ''}<button data-a="leave">Back to hangar</button></div>`;
     $('card').querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
+  }
+  /** Stopped at a base in the middle of a mission: the crew rearm you, and you can change what you carry. */ private kit: Spec | null = null;
+  private crew(fresh = true) {
+    const f = this.f, M = f.sortie!; if (fresh) this.kit = f.spec; this.menu = true; f.paused = true; f.gunOn = false; this.stick = null; this.brk = false; this.keys.clear(); this.drawStick(); $('card').hidden = false; $('fly').classList.add('menu');
+    $('card').innerHTML = `<h2>Ground crew</h2><p>${M.more ? `${M.good} of 16 stores down. ` : ''}Fuel, repairs and ammunition are taken care of. Keep the same load, or change it for the next part.</p>${picker(this.kit!, f.first, true, 'As before')}<div class="stick"><button class="go" data-a="refit">Rearm and refuel</button>${M.more && M.good >= 8 ? `<button data-a="done">Finish with ${M.good} of 16</button>` : ''}</div>`;
+    if (fresh) $('card').querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
   }
   /** Before, during and after a mission. */
   private mission(fresh: boolean, how: string) {
@@ -107,7 +115,9 @@ export class Cockpit {
   private seg(title: string, a: string, o: [string, string, string?][], now: string) { return `<div class="seg${o.length > 3 ? ' many' : ''}" role="group" aria-label="${title}"><span>${title}</span>${o.map(([v, t, off]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${v === now}" ${off ? 'disabled' : ''}>${t}</button>`).join('')}</div>${o.filter((q) => q[2]).map((q) => `<p class="why">${q[1]}: ${q[2]!.charAt(0).toLowerCase()}${q[2]!.slice(1)}.</p>`).join('')}`; }
   private resume() { this.card(false); }
   private choose(b: HTMLElement | null) {
+    if (b?.dataset.fit && this.kit) { const nw = tap(this.kit, this.f.first, b), d = b.dataset; if (nw) { this.kit = nw; this.crew(false); const q = $('card').querySelector<HTMLButtonElement>(`[data-fit="${d.fit}"]${d.d ? `[data-d="${d.d}"]` : ''}`); (q && !q.disabled ? q : $('card').querySelector<HTMLElement>('.go'))?.focus({ preventScroll: true }); } return; }
     const a = b?.dataset.a; if (!a) return;
+    if (a === 'refit') { this.card(false); return; } if (a === 'done') { this.kit = null; this.card(false); this.f.sortie!.finish(true, '', true); return; }
     if (a === 'leave') this.leave(); else if (a === 'room') this.leave('room'); else if (a === 'finish') { this.card(false); this.f.sortie!.finish(true); } else if (a === 'again') { this.f.start('takeoff'); this.ended = 0; this.frames = 0; this.card(true); this.buttons(); } else if (a === 'resume') this.resume(); else if (a === 'map') this.map(); else if (a === 'redo') { this.f.war.redo(); this.map(); } else if (a === 'back') this.card(true);
     else if (a === 'hour' || a === 'skies') { (wx.free as any)[a === 'hour' ? a : 'air'] = b!.dataset.v; keepSky(); this.f.weather(wx.free); this.card(true); $('card').querySelector<HTMLElement>(`[data-a=${a}][data-v=${b!.dataset.v}]`)!.focus({ preventScroll: true }); }
     else if (a === 'push' || a === 'full-ctl' || a === 'calm' || a === 'site' || a === 'dash') { if (a === 'push') this.push = !this.push; else if (a === 'calm') this.f.calm = !this.f.calm; else if (a === 'site' || a === 'dash') { if (a === 'site') { this.f.site = b!.dataset.v as Site; if (['pad', 'farp', 'farp2'].includes(this.f.site)) this.f.dash = false; else if (this.f.ops === 'vertical' && this.f.site === 'road') this.f.dash = true; } else { this.f.dash = b!.dataset.v === 'run'; if (this.f.dash && ['pad', 'farp', 'farp2'].includes(this.f.site)) this.f.site = this.f.site === 'farp' ? 'road' : 'field'; else if (!this.f.dash && this.f.site === 'road') this.f.site = 'farp'; } if (!this.frames || this.f.sim.end) { this.f.start('takeoff'); this.f.paused = true; } } else this.full = !this.full; try { localStorage.setItem(KEY, `${this.push ? 'push' : 'pull'} ${this.full ? 'full' : 'smooth'}${this.f.calm ? ' calm' : ''}${this.f.places.length > 1 ? ' at-' + this.f.site : this.base && ' at-' + this.base}`); } catch { /* fine */ } this.card(true); $('card').querySelector<HTMLElement>(`[data-a=${a}]${b!.dataset.v ? `[data-v=${b!.dataset.v}]` : ''}`)!.focus(); }

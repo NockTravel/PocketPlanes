@@ -4,7 +4,7 @@ import './fonts.css';
 import { LIVERIES } from './materials';
 import { normalise, type Modular, hanging } from './modular';
 import { normaliseDelivery, type Delivery } from './delivery';
-import { EXTRAS, NAMES, ONE, SHORT, WEAPONS, fits, hang, kgOn, points, swap, twin, type Slot } from './points';
+import { EXTRAS, NAMES, ONE, SHORT, WEAPONS, fits, hang, kgOn, points, swap, twin, type Slot, loadKg, maxLoad } from './points';
 import { icon } from './icons';
 import { STORE_KG, type StoreKey } from './parts';
 import { change, storeNeeds, inTail, isJet, isTwin, layouts, missing, twinLayout } from './rules';
@@ -144,7 +144,7 @@ function options(raw: Spec, tab: Tab): string {
       return `<button data-arm="${k}" aria-pressed="${n > 0}" aria-label="${NAMES[k]}${most ? `, ${n} of ${most}` : ', does not fit here'}" ${most ? '' : 'disabled'} class="${lack.length ? 'lock' : ''}" ${lack.length ? `title="Needs ${esc(lack[0].say)}"` : ''}>${icon(k, true)}<span>${SHORT[k]}</span><i>${range(most).map((i) => `<u class="${i < n ? 'on' : ''}"></u>`).join('')}</i></button>`;
     };
     const pack = (t: string, pts: Modular['pts']) => `<button data-k="pts" data-v="${esc(JSON.stringify(pts))}">${t}</button>`, G = ['none', 'mg', 'cannon', 'rotary'] as const, gun = { none: 'None', mg: 'Twin', cannon: 'Cannon', rotary: 'Rotary' };
-    return `<div class="grp"><div class="inf"><div><b>${p.name}</b><span>${fmt(kg)} of ${fmt(p.limit)} kg</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></div><div class="${heavy ? 'bad' : says === 'total' ? '' : 'warn'}"><b>${fmt(report?.mass ?? 0, 1)} t</b><span>${says}</span></div></div>`
+    return `<div class="grp"><div class="inf"><div><b>${p.name}</b><span>${fmt(kg)} of ${fmt(p.limit)} kg</span><i style="--w:${Math.round((kg / p.limit) * 100)}%"></i></div><div class="${heavy ? 'bad' : says === 'total' ? '' : 'warn'}"><b>${fmt(loadKg(s.pts) / 1000, 1)} of ${fmt(maxLoad(s) / 1000, 1)} t</b><span>${says === 'total' ? 'carried' : says}</span></div></div>`
       + `<div class="arm">${WEAPONS.concat(EXTRAS).map(tile).join('')}<button data-arm="" aria-pressed="${!l}"><span>Empty</span></button></div>`
       + `<div class="fit"><button data-k="gun" data-v="&quot;${G[(G.indexOf(s.gun) + 1) % 4]}&quot;" aria-label="Guns: ${gun[s.gun]}. Tap to change"><small>Guns</small>${gun[s.gun]}</button><button data-mirror aria-pressed="${mirror}" aria-label="Mirror: load both sides the same">Mirror</button>${pack('Air to air', hang(s, s.body === 1 ? [['heat', 2], ['tank', 1]] : [['tank', 1], ['heat', 2], [s.radar ? 'radar' : 'heat', 4]]))}${pack('Ground', hang(s, s.body === 1 ? [['iron', 1], ['rockets', 4]] : s.stealth ? [['heat', 2], ['glide', 4]] : [['pod', 1], ['heat', 2], ['guided', 4], ['rockets', 2]]))}${s.body > 1 ? pack('Ships', hang(s, [['heat', 2], ['ship', 4]])) : pack('Ships', hang(s, [['torp', 2]]))}${pack('Clear', {})}</div>` + '</div>';
   }
@@ -321,12 +321,12 @@ let cockpit: Cockpit | null = null; let room!: Room;
 /** Everything that could fly a mission: your own builds, then the stock planes. A build with parts you haven't unlocked stays home. */
 const rides = () => [...state.mine.map((m) => entry(m.id)), ...FLEET].map((p) => { const s = state.specs[p.id] ?? stock(p.id), base = FLEET.find((q) => q.id === (own(p.id)?.base ?? p.id))!.spec; return { id: p.id, base: own(p.id)?.base ?? p.id, name: p.name, spec: s, owned: mineToFly(p.id) && !bill(s, base).length }; });
 const craftNow = () => { const s = spec(); return s.kind === 'modular' ? craftFrom(report!, normalise(s).engine === 'prop') : s.kind === 'bomber' ? craftFromBomber(s) : s.kind === 'patrol' ? craftFromPatrol(s) : craftFromDelivery(s); };
-async function fly(mobile: boolean, job?: Job, from?: Site) {
+async function fly(mobile: boolean, job?: Job, from?: Site, kit?: Spec) {
   if (cockpit) return; const w = $('wait'); w.hidden = false; w.style.transition = 'none'; w.style.opacity = '1'; w.style.pointerEvents = 'auto'; await wait(30, `Rolling out ${preset().name}`);
   const done = () => { w.style.transition = ''; w.style.opacity = '0'; w.style.pointerEvents = 'none'; setTimeout(() => (w.hidden = true), 450); };
   $('app').classList.add('flying'); $('app').classList.remove('picking'); $('fly').hidden = false; await wait(45);
   try {
-    cockpit = new Cockpit(view, spec(), preset().name, mobile, (to) => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); if (to) room.open(); else { $('bFly').focus(); panel(); } }, job, from, own()?.base ?? state.id);
+    cockpit = new Cockpit(view, kit ?? spec(), preset().name, mobile, (to) => { cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); view.renderer.shadowMap.needsUpdate = true; view.poke(6); if (to) room.open(); else { $('bFly').focus(); panel(); } }, job, from, own()?.base ?? state.id);
     await wait(70); await cockpit.ready(); await wait(100); done();
   } catch (e) { console.error(e); cockpit?.close(); cockpit = null; $('fly').hidden = true; $('app').classList.remove('flying'); done(); note(['The flight test could not start on this device.']); }
 }
@@ -358,7 +358,7 @@ async function boot() {
     if (b.dataset.arm !== undefined && sta) { // none, one, two, three, and round again
       const k = b.dataset.arm as StoreKey | '', m = normalise(spec() as Modular), had = m.pts![sta], p = points(m).find((q) => q.id === sta)!, n = k && had?.[0] === k ? (had[1] + 1) % (fits(p, k) + 1) : 1, top = $('opts').scrollTop; let pts: NonNullable<Modular['pts']> = { ...m.pts };
       const put = (id: Slot) => { if (k && n) pts[id] = [k, n]; else delete pts[id]; }, t = twin(sta); if (k && n && ONE.includes(k)) pts = swap(pts, k, null); // only ever one jammer or aim pod, so it moves
-      put(sta); if (mirror && t && !(k && ONE.includes(k))) put(t); set('pts', pts); $('opts').scrollTop = top; document.querySelector<HTMLElement>(`[data-arm="${k}"]`)?.focus({ preventScroll: true }); return;
+      put(sta); if (mirror && t && !(k && ONE.includes(k))) put(t); { const most = maxLoad(m); while (k && loadKg(pts) > most && (pts[sta]?.[1] ?? 0) > 0) { const c = pts[sta]![1] - 1; for (const id of mirror && t ? [sta, t] : [sta]) { if (c > 0) pts[id] = [k, c]; else delete pts[id]; } } if (k && n && !pts[sta]) { note([`That's all it can carry: ${fmt(most / 1000, 1)} t. Take something else off first.`]); return; } } set('pts', pts); $('opts').scrollTop = top; document.querySelector<HTMLElement>(`[data-arm="${k}"]`)?.focus({ preventScroll: true }); return;
     }
     if (b.dataset.k) { const { k, v } = b.dataset, top = [$('opts').scrollTop, 0]; set(k!, JSON.parse(v!)); $('opts').scrollTop = top[0]; document.querySelector<HTMLElement>(`#opts [data-k="${k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); }
   };
@@ -379,7 +379,7 @@ async function boot() {
   $('planes').onclick = (e) => { const gone = (e.target as HTMLElement).closest<HTMLElement>('[data-scrap]')?.dataset.scrap; if (gone) { scrap(gone); return; } const id = (e.target as HTMLElement).closest('button')?.dataset.id; if (id) { undo = null; pick(id); drawer(false); } };
   $('bView').onclick = () => { const on = !$('stage').classList.contains('tools'); if (on) { note([]); openRisk = ''; risksOpen = false; risks(); } tools(on); };
   $('bFly').onclick = () => { const f = fare(); if (!f.cost) { fly(mobile); return; } const name = preset().name; if (f.go()) { panel(); fleet(false); undo = null; note([f.text.startsWith('Buy') ? `${name} is yours.` : 'Unlocked. They fit every plane you own.']); } else note([`That costs ${fmt(f.cost)} credits and you have ${fmt(career.credits)}. Missions pay credits.`]); };
-  room = new Room({ rides, now: () => state.id, pick: (id) => { if (id !== state.id) pick(id); else panel(); }, craft: craftNow, fly: (j, b) => fly(mobile, j, b), changed: () => { thumbs.forEach((c) => delete c.dataset.ok); undo = null; load(false); if (!(window as any).__still) fleet(false); } });
+  room = new Room({ rides, now: () => state.id, pick: (id) => { if (id !== state.id) pick(id); else panel(); }, craft: craftNow, fly: (j, b, k) => fly(mobile, j, b, k), changed: () => { thumbs.forEach((c) => delete c.dataset.ok); undo = null; load(false); if (!(window as any).__still) fleet(false); } });
   $('bWar').onclick = () => { tools(false); room.open(); };
   $('pay').onclick = () => { if (!due || !buy(due.parts)) return; const p = due.patch; due = null; apply(p); };
   $<HTMLInputElement>('explode').oninput = (e) => { view.want.explode = +(e.target as HTMLInputElement).value; view.poke(); };
@@ -391,7 +391,7 @@ async function boot() {
   $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const m = own(); if (!m) { undo = null; note([`${preset().name} is a stock plane, so there is nothing to reset.`]); return; } mark(); state.specs[m.id] = stock(m.id); load(true); note([`${m.name} is back to a stock ${entry(m.base).name}.`]); save(); stale(); });
   $('bShuffle').onclick = () => { if (career.on) { note(['Random builds are off in a career. Switch to everything unlocked under Missions, Record.']); return; } mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, pack, unpack, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, wx, report: () => report, Sim, craftFrom, craftFromDelivery, bases, top };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, pack, unpack, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, wx, report: () => report, hang, maxLoad, Sim, craftFrom, craftFromDelivery, bases, top };
 (window as any).__land = { ground, height };
 boot();
 export type { Delivery };
