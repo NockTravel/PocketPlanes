@@ -69,6 +69,8 @@ export class Sim {
   /** Call again when the load changes: bombs gone means lighter, cleaner and faster. Dropped tanks take their fuel with them. */
   retune(c: Craft) { if (c !== this.c) this.fuel = Math.min(1, (this.fuel * this.c.fuelKg) / c.fuelKg); this.c = c; this.cd = this.thrustAt(1, c.vMax) / (c.vMax * c.vMax); this.weigh(); }
   private weigh() { const c = this.c; this.mass = c.dry + c.fuelKg * this.fuel; this.gLimit = Math.max(1.5, c.gMax * Math.min(1, 0.85 / ((0.00013 * this.mass + c.hung) / c.strength))); }
+  /** the speed it turns fastest at: any slower the wing runs out of lift, any faster it hits its g limit and the circle gets wider */
+  get corner() { return this.stall(0) * Math.sqrt(Math.max(1, this.gLimit)); }
   stall(flap = this.flap) { return Math.sqrt((2 * this.mass * G) / (RHO * this.c.area * (1.5 + (this.c.short ? 0.85 : 0.5) * (this.c.tail?.flaps ?? 1) * flap))); }
   get speed() { return this.vel.length(); }
   get kmh() { return this.speed * KMH; }

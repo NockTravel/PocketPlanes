@@ -27,3 +27,14 @@ export function foeGeo(kind: Foe, ace = false): THREE.BufferGeometry {
 }
 /** A crate under a parachute. */
 export function crateGeo() { if (cache.has('crate')) return cache.get('crate')!; const c: Geo[] = [solid(box(2, 1.7, 2, V(0, 0, 0)), 'crate'), solid(box(2.06, 0.22, 2.06, V(0, 0.2, 0)), 'dark'), solid(revolve([[8.4, 0], [8.1, 1.8], [7, 3.2], [5.6, 3.7]], 22).rotateX(-Math.PI / 2), 'white'), solid(revolve([[7.95, 1.9], [7.2, 3.1]], 22).scale(1.02, 1.02, 1).rotateX(-Math.PI / 2), 'orange')]; for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) c.push(solid(box(0.05, 5.6, 0.05, V(x * 1.6, 3.2, z * 1.6), [z * 0.32, 0, -x * 0.32]), 'dark')); const g = merge(c); cache.set('crate', g); return g; }
+
+/** How each kind of enemy fighter flies. wi: its best turn, rad/s, at corner speed vc (a share of its top speed); slower it has less lift, faster it hits its g limit.
+ *  A: how hard the engine pulls, m/s², at full throttle from a standstill. B: speed lost each second in its hardest turn, m/s². Where those meet is the turn it can keep up. */
+export interface Perf { wi: number; vc: number; A: number; B: number }
+export const PERF: Record<Foe | 'drone', Perf> = {
+  /** early swept-wing jet: turns well and keeps it up, slow to pick up speed */ swept: { wi: 0.46, vc: 0.6, A: 9, B: 10 },
+  /** delta: fast and quick to accelerate, but a hard turn soaks up its speed. It slashes and runs */ dart: { wi: 0.4, vc: 0.7, A: 14, B: 24 },
+  /** big twin: turns hard and has the power to keep turning */ twin: { wi: 0.48, vc: 0.6, A: 16, B: 15 },
+  bomber: { wi: 0.2, vc: 0.7, A: 6, B: 8 },
+  drone: { wi: 0.4, vc: 0.6, A: 9, B: 11 },
+};

@@ -219,6 +219,39 @@ The right thumb gets a slim throttle and a small stack of buttons. Turn the phon
 - **Their AWACS** circles behind the range. It sees you from further off and lets three come at once. Shoot it down and for 100 seconds they only notice you from half as far, and everyone chasing you loses you.
 - **Your AWACS**, Overwatch, calls out who is coming and from where, whatever radar you carry.
 - Turn hard to spoil their aim and dodge missiles. Flares go by themselves, armour halves the damage, and the laser turret burns a missile now and then.
+- Shoot at a fighter on patrol and it fights back.
+
+#### Dogfights (`dogfight()` in `flight.ts`, `PERF` in `foes.ts`)
+
+Enemy fighters fly on their energy, the same way yours do.
+
+- **Turn rate depends on speed.** Each one turns best at its corner speed. Slower, the wing runs out of lift. Faster, it hits its g limit and the circle gets wider.
+- **Hard turns and climbs cost speed.** Diving gains it back. Too slow, the nose drops.
+- **They don't match your speed any more.** If you slow down quickly (airbrake, throttle off), one sitting close behind you will fly past.
+- **What they do depends on where you are:**
+  - In front of them, they attack.
+  - Behind them, they break hard into you, with a reversal now and then.
+  - Fast deltas often dive away instead and come back for another pass.
+- **They only react once they've seen you.** Green pilots react late and only at close range. Aces react early. Few check behind and below, so come up from under their tail.
+
+| Kind | Best turn | Keeps turning | Speed | How to fight it |
+|---|---|---|---|---|
+| Swept-wing jet | 26°/s | well | slow to pick up | Don't turn with it slowly. Use speed and the vertical. |
+| Delta | 23°/s | badly | fast, quick to accelerate | Turn with it and it soon runs out of speed. Don't chase it when it runs. |
+| Big twin | 28°/s | well | lots of power | The hardest one. Pick your moment or use missiles. |
+
+Pilot skill scales these from 0.85× (green) to 1.2× (aces).
+
+Your own planes differ just as much. At their corner speed:
+
+| Your planes | Best turn | Corner speed |
+|---|---|---|
+| Light warbirds | 39 to 46°/s | 200 to 290 kt |
+| Early jets | about 40°/s | about 270 kt |
+| Modern fighters | about 35°/s | about 340 kt |
+| Heavy jets | about 24°/s | over 400 kt |
+
+At 600 kt a modern fighter manages only about 18°/s, and at full afterburner much less. In a fight the HUD shows **Best turn N kt** in amber when you're well off your corner speed.
 - Planes with no weapons are left alone. So is anyone landing at home or on the tanker. The pause card can switch hunting off.
 
 `hunt()`, `shootAt()` and `guard()` in `flight.ts` do this.
