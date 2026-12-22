@@ -68,6 +68,12 @@ A preset marked `classic` keeps its own engine stage when Max level is on, so it
 
 Twin fins sit out on tail booms unless the engines are side by side. On warbirds they go on the ends of the tailplane. Swing wings pivot where both leading edges touch the same circle (`hinge()`), so they line up at every angle. A twin fuselage has one bubble, or one on each body with a RIO.
 
+On jet and modern bodies with a low tailplane (single, twin or canted fins), the tailplane is shaped to the swing wing. Its leading edge runs parallel to the wing's trailing edge when the wing is swept right back, and it sits as close behind as the glove and the spread wing allow (`swTE` and `spTE` in `modular.ts`). T-tails, cross tails, V-tails and warbirds keep their usual tailplane.
+
+**Stealth swing wing.** Stealth on a swing wing gives it stealth shoulders: one straight edge runs from the nose chine out to the glove tip, in line with the panel when it is swept. The glove's trailing edge is cut forward, and the panel loses its dog-tooth and gets a square-cut tip. It is still easier to see than a fixed stealth wing, because the pivots and gaps never fully hide: +5 to the radar signature swept, +16 spread. The flight model follows the wing as it moves, so a stealth swing-wing plane is noticed from further off while its wings are forward.
+
+**Canards** sit just ahead of the wing's leading edge and a little above it, and their trailing edge clears it all the way out. If the wing reaches far forward, they move up beside the cockpit instead, but never onto the nose's taper. Fitting canards shortens the wing root extension on straked and cropped wings, and the chine on a swing wing, since canards do the extension's job. On a twin fuselage each body keeps only its outer canard and its outer V-tail fin.
+
 The tail skin wraps the nozzles exactly, and between a side-by-side pair it closes down to an edge. Stealth builds end in teeth round the nozzles. Weapons bay doors stay shut in the hangar except on the Weapons tab, or with View > Doors.
 
 ### Tails (`tails.ts`)
@@ -121,7 +127,7 @@ Weapons: heat, radar and long-range missiles, anti-radar missiles, anti-ship mis
 | | Adds | Limit |
 | --- | --- | --- |
 | Short strips | Fat tyres, stronger legs, mudguard, bigger flaps, reverse thrust | Road 1,200 m, dirt strip 800 m |
-| Carrier | Hook, launch bar, folding wings (they spread before the catapult arms), tougher wheels | What the catapult can throw, and what a wire can stop |
+| Carrier | Hook, launch bar, folding wings (they spread before the catapult arms), tougher wheels | What the catapult can throw, and what a wire can stop with 15% fuel left |
 | Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run |
 
 Where each can go:
@@ -137,6 +143,8 @@ Where each can go:
 The Take-off tab shows how much room the plane needs today. The choice is on the pause card, and it also sets where home is. `bases.ts` decides. Stop at any base after landing and the ground crew rearm, refuel and patch the plane up.
 
 The brake is an airbrake in the air and wheel brakes on the ground, where it shuts the throttle too.
+
+**Carrier limits.** The catapult (`CAT.E` 12 MJ, plus the engine over 95 m) launches most fighters fully loaded. A wire (`WIRE` 32 MJ) stops a typical modern jet with some fuel and stores left, and only snaps at more than 1.35 times that. The Ops tab warns when a plane can't land aboard with 15% fuel, or can only once its stores are gone. Swing wings take off and land spread, with slats and flaps right along them (1.35 times the flap lift). That makes them the best carrier wing, like the F-14.
 
 `launchMax()` in `sim.ts` works out the limits. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
 

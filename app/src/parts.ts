@@ -32,12 +32,14 @@ export class Node extends Pre {
   kids: Node[] = [];
   /** +1 or -1 for parts that bend with the left or right wing */
   flex = 0;
+  /** +1 or -1 for parts that a twin fuselage keeps only on that side's outer body */
+  outer = 0;
   constructor(public name: string, public zone: Zone, public pivot: V3 = V(), public explode: V3 = V()) { super(); }
   child(name: string, pivot: V3, zone: Zone = this.zone, explode: V3 = V()) { const n = new Node(name, zone, pivot, explode); this.kids.push(n); return n; }
   /** Deep copy. Records old to new in `map` so moving parts can be found again. */
   copy(map: Map<Node, Node>): Node {
     const c = new Node(this.name, this.zone, this.pivot.clone(), this.explode.clone());
-    c.flex = this.flex; c.items = this.items.map(([b, g]) => [b, g.clone()]); c.kids = this.kids.map((k) => k.copy(map)); map.set(this, c);
+    c.flex = this.flex; c.outer = this.outer; c.items = this.items.map(([b, g]) => [b, g.clone()]); c.kids = this.kids.map((k) => k.copy(map)); map.set(this, c);
     return c;
   }
   /** Slides the module sideways but keeps its paint pattern as if it were still on the centreline. */

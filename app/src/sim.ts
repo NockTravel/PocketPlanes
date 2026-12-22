@@ -34,7 +34,7 @@ export function craftFromPatrol(a: Patrol, left?: number): Craft {
   return { dry: (d.empty + d.load) * 1000, fuelKg: cap * 1000, fuel0: s.fuel, burn: (d.fuel * 1000) / (d.minutes * 60), thrust: d.thrust * 1000, area: d.area, vMax: d.speed / KMH, vLimit: (d.speed * [1.25, 1.06, 1.18][f]) / KMH, gMax: [3.6, 5.5, 2.7][f], hung: 0, strength: (0.00013 * full) / 0.8, roll: [60, 85, 34][f], heat: [0.5, 0.93, 0.6][f], heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: f === 1, thin: f === 1, prop: f === 0 && s.engine < 3, floats: false, ops: s.ops };
 }
 /** The ship's catapult: stroke in metres, energy in joules, hardest shove in m/s2. And the most energy an arrestor wire soaks up. */
-export const CAT = { L: 95, E: 4.4e6, a: 31 }, WIRE = 22e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;
+export const CAT = { L: 95, E: 12e6, a: 31 }, WIRE = 32e6, /** share of full thrust that points down in a hover */ LIFT = 0.8;
 /** A short run: how far it has on the ship, and the share of thrust that holds it up with the nozzles halfway. */
 export const DASH = { L: 140, up: 0.56 };
 const slow = (c: Craft) => (2 * G) / (RHO * c.area * (1.5 + 0.5 * (c.tail?.flaps ?? 1))); // stall speed squared per kg, flaps down
@@ -235,7 +235,7 @@ export class Sim {
     }
     if (i.brake || (i.throttle < 0.03 && this.airborneOnce)) this.down = true; // weight goes onto the wheels, so they can grip
     const lift = clamp((V0 / Vs) ** 2 * (this.down ? 0.18 : 0.7), 0, 1);
-    if (g.kind === 'deck' && c.ops === 'carrier' && this.down && !this.trap && !this.missed && V0 > 12) { const w = this.wire?.(this.pos.x, this.pos.z) ?? 0; if (w > 0) { if (0.5 * m * V0 * V0 > WIRE * 1.12) { this.missed = true; this.event = 'snap'; } else { this.trap = (V0 * V0) / 150; this.event = 'trap' + w; } } else if (w < 0) { this.missed = true; this.event = 'bolter'; } }
+    if (g.kind === 'deck' && c.ops === 'carrier' && this.down && !this.trap && !this.missed && V0 > 12) { const w = this.wire?.(this.pos.x, this.pos.z) ?? 0; if (w > 0) { if (0.5 * m * V0 * V0 > WIRE * 1.35) { this.missed = true; this.event = 'snap'; } else { this.trap = (V0 * V0) / 150; this.event = 'trap' + w; } } else if (w < 0) { this.missed = true; this.event = 'bolter'; } }
     const stop = this.trap ? 0 : i.brake ? (c.wet ? 0.42 : 0.62) : i.throttle < 0.03 ? (c.wet ? 0.18 : 0.25) : 0, res = this.trap + (rough + stop) * G * (1 - lift) + (this.cd * 1.5 * V0 * V0) / m + (this.reverse = i.brake && c.short && V0 > 8 && this.fuel > 0 ? Math.min(5, (0.42 * c.thrust) / m) : 0), push = this.trap ? 0 : (T * Math.cos((this.jet * Math.PI) / 2)) / m;
     const V = Math.max(0, V0 + push * dt - Math.min(res * dt, V0 + push * dt)); if (this.trap && V < 0.5) { this.trap = 0; this.missed = true; }
     this.heading -= this.sx * 0.75 * clamp(V / 6) * (1 / (1 + V / 22)) * dt;

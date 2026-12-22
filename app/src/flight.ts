@@ -143,7 +143,8 @@ export class Flight {
 
   start(m: Start) {
     const hurt = this.dmg.faults.size > 0; this.dmg.clear(); for (const w of this.wrecks) this.scene.remove(w.o); this.wrecks = []; if (this.ac.rack.some((r) => r.node.g.userData.gone)) this.build(); else if (hurt) this.sim.retune(this.craft());
-    this.spread = 0; const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; this.run = null; this.beam = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
+    this.spread = 0; if (this.ac.swing.length && (this.sw || this.swSet)) { this.sw = this.swV = 0; this.sim.retune(this.craft()); } // swing wings start spread, so speeds worked out below are for the wing it will fly with
+    const s = this.sim, c = s.c, i = this.input, wet = c.floats, x = wet ? -5200 : 0, base = wet ? 0 : FIELD, ship = this.site === 'ship' && this.ops !== 'runway', vert = this.ops === 'vertical'; this.mode = m; this.boomed = false; this.ac.group.visible = true; this.paused = false; this.dismiss(true); this.chosen = null; this.run = null; this.beam = null; i.dump = false; i.hover = false; this.told.clear(); this.call = 7;
     s.place(0, 0, 900, 0, 100); const spot = ship ? V(SHIP.x + SHIP.strip, SHIP.y, SHIP.z - 18) : this.site === 'pad' ? V(PAD.x, FIELD, PAD.z) : this.site === 'farp' ? V(FARP.x, FIELD, FARP.z) : this.site === 'farp2' ? V(FARP2.x, FIELD, FARP2.z) : V(0, FIELD, RUN - 600), settle = vert && this.spotty, way = this.strip, short = way !== STRIPS.field;
     if (m === 'takeoff') {
       i.throttle = 0; i.gearDown = true; s.gear = 0; s.power = 0;
