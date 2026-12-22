@@ -25,7 +25,7 @@ const modern: Need = { say: 'the Modern body', got: 'the Modern body', ok: (s) =
 const strong: Need = { say: 'an afterburner or better', got: 'an afterburner', ok: (s) => ['afterburner', 'vector', 'ramjet'].includes(s.engine), fit: (s) => ({ engine: 'afterburner', loc: s.loc === 'nose' ? 'tail1' : s.loc === 'pushpull' ? 'wing' : s.loc }) };
 const one: Need = { say: 'a single fuselage', got: 'a single fuselage', ok: (s) => s.loc !== 'boom', fit: () => ({ loc: 'tail2' }) };
 const slick: Need = { say: 'swept or delta-type wings', got: 'swept wings', ok: (s) => !['straight', 'biplane', 'ellipse', 'taper'].includes(s.wing), fit: () => ({ wing: 'swept' }) };
-const deltaish: Need = { say: 'a delta or cropped delta wing', got: 'a delta wing', ok: (s) => ['delta', 'cropped', 'diamond', 'lambda'].includes(s.wing), fit: () => ({ wing: 'delta' }) };
+const deltaish: Need = { say: 'a delta or cropped delta wing', got: 'a delta wing', ok: (s) => ['delta', 'double', 'cropped', 'diamond', 'lambda'].includes(s.wing), fit: () => ({ wing: 'delta' }) };
 const blend: Need = { say: 'a diamond or lambda wing', got: 'a lambda wing', ok: (s) => s.wing === 'diamond' || s.wing === 'lambda', fit: () => ({ wing: 'lambda' }) };
 const brain: Need = { say: 'a flight computer', got: 'a flight computer', ok: (s) => s.crew === 'computer', fit: () => ({ crew: 'computer' }) };
 const lifter: Need = { say: 'an engine that runs at a standstill', got: 'a turbofan', ok: (s) => isJet(s) && s.engine !== 'ramjet', fit: () => ({ engine: 'turbofan' }) };

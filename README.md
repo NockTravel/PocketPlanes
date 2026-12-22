@@ -78,6 +78,8 @@ Engines set apart leave a tunnel between them with two hardpoints in a row, fron
 
 **Side-by-side seats.** With a RIO or WSO on a jet or modern body, the two can sit side by side under one wide canopy with a frame down the middle, like the F-111 and Su-34. The pilot sits on the left. The nose is broader and flatter. It is about 3% slower, rolls 5% slower, weighs a little more and shows up slightly more on radar. Your RIO also spots things behind you only out to 4,200 m instead of 5,000 m. It's on the Crew tab, and in a career it's a 250-credit tech after the second seat.
 
+**Double delta.** A sharply swept inner wing runs out to a kink, then a gentler delta, as on the Draken and F-16XL. It has a little more area and strength than a plain delta, and rolls a bit slower. It counts as a delta for the tailless tail.
+
 **Canards** sit just ahead of the wing's leading edge and a little above it, and their trailing edge clears it all the way out. They never go further forward than just behind the cockpit. Where a long root extension or chine reaches past that, they sit on it, as on the Su-33 and J-20, and the wing keeps its shape. Their root follows the skin at their height, so they meet faceted stealth bodies as well as round ones. On a twin fuselage each body keeps only its outer canard and its outer V-tail fin.
 
 The tail skin wraps the nozzles exactly, and between a side-by-side pair it closes down to an edge. Stealth builds end in teeth round the nozzles. Weapons bay doors stay shut in the hangar except on the Weapons tab, or with View > Doors.
@@ -121,8 +123,12 @@ Each point has a weight limit in kg. That decides what fits and how many. Every 
 | Twin fuselage | Heavy between the bodies, and under each | By body | |
 | Jet age, Modern | One heavy | Inner, middle, outer, tips | |
 | Stealth | | Same, but hanging anything outside gives you away | Two large bays, two small |
+| Engines set apart | Two in a row in the tunnel, and one under each engine | By body | |
+| Chin, cheek or shoulder intake (jets) | Plus a pod station on each side of the intake trunk, for an aim pod, jammer or camera only (F-16, F/A-18) | | |
 
-**How much it carries.** Three to a rack only on the strongest points (1,400 kg and up), two on the middling ones, one elsewhere. The outermost of three wing rows is a light rail for missiles and pods only. On top of that each plane has a total it can lift, inside or out (`maxLoad`): warbirds 0.7 to 2.1 t, a light jet about 1 t, a medium jet 3.2 to 4 t, a big one 5.6 to 7 t. So a warbird takes about 3 bombs, a medium jet 6 and a big strike fighter 11. Heavy bombers take 12 to 24.
+**How much it carries.** Three to a rack only on the strongest points (1,400 kg and up), two on the middling ones, one elsewhere. The outermost of three wing rows is a light rail for missiles only: pods need a proper pylon. Point limits grow 10% with two engines and run from 92% at stage 1 to 100% at stage 3. The plane's total also grows 20% with two engines.
+
+**Drop tanks** need plumbing. They hang only on the belly, the tunnel, the engine stations, and the innermost wing pylons. A swing wing with its engines set apart keeps them between and under the engines, as on the F-14 and MiG-29. On top of that each plane has a total it can lift, inside or out (`maxLoad`): warbirds 0.7 to 2.1 t, a light jet about 1 t, a medium jet 3.2 to 4 t, a big one 5.6 to 7 t. So a warbird takes about 3 bombs, a medium jet 6 and a big strike fighter 11. Heavy bombers take 12 to 24.
 
 Weapons: heat, radar and long-range missiles, anti-radar missiles, anti-ship missiles, torpedoes, rockets, iron, laser and glide bombs, gun pod. Extras: drop tank, jammer pod, targeting pod.
 
@@ -134,7 +140,7 @@ Weapons: heat, radar and long-range missiles, anti-radar missiles, anti-ship mis
 | --- | --- | --- |
 | Short strips | Fat tyres, stronger legs, mudguard, bigger flaps, reverse thrust | Road 1,200 m, dirt strip 800 m |
 | Carrier | Hook, launch bar, folding wings (they spread before the catapult arms), tougher wheels | What the catapult can throw, and what a wire can stop with 15% fuel left |
-| Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run |
+| Vertical | Lift fan, nozzles that swing down | What the engine can lift straight up, or about half as much again with a short run. Afterburners stay off in the hover. One engine drives a lift fan that adds a lot (F-35B), so single-engine jump jets lift up to 1.1 times full thrust, or 1.5 for a turbofan or turbojet. Two engines just swivel their nozzles: 0.62 of full thrust with afterburners, 0.85 with vectoring engines, 0.95 otherwise |
 
 Where each can go:
 

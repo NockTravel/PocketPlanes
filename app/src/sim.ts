@@ -14,11 +14,11 @@ const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (
 
 export interface Craft { /** rain on the runway: the wheels grip less */ wet?: boolean; /** wheels that never fold away */ fixed?: boolean;
   /** kg without fuel, kg of fuel when full, share at take-off, kg burned a second flat out */ dry: number; fuelKg: number; fuel0: number; burn: number;
-  thrust: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
+  thrust: number; /** N it can point down in a hover, if not all of it */ lift?: number; area: number; /** m/s the engine can reach, and m/s the airframe can take */ vMax: number; vLimit: number; gMax: number; /** t under the wings, and wing strength: together with weight these set the safe g */ hung: number; strength: number; roll: number;
   heat: number; heatSeconds: number; balance: number; /** 1 left wing heavy, -1 right */ lean: number; /** thrust a top intake loses in a hard pull */ blank: number; burner: boolean; prop: boolean; floats: boolean; ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** short-strip kit: bigger flaps and reverse thrust */ short?: boolean; /** flies on its nozzles past the stall */ agile?: boolean; /** low-level kit */ low?: boolean; /** how the tail flies */ tail?: Tail; /** only reaches full speed in thin air, high up */ thin?: boolean;
 }
 type Lean = Omit<Report, 'run' | 'warns' | 'launchMax' | 'landMax' | 'dashMax'>;
-export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough', agile: r.agile, low: r.low, tail: r.tail });
+export const craftFrom = (r: Lean, prop: boolean): Craft => ({ dry: r.dry * 1000, fuelKg: r.fuelCap * 1000, fuel0: r.fuel, burn: (r.burnRate * 1000) / 60, thrust: r.thrust * 1000, lift: r.lift * 1000, area: r.area, vMax: r.engineSpeed / KMH, vLimit: r.speedLimit / KMH, gMax: r.gMax, hung: r.hung, strength: r.strength, roll: r.roll, heat: r.heat, heatSeconds: r.heatSeconds, balance: r.balance, lean: r.lean, blank: r.blank, burner: r.burner, prop, floats: false, ops: r.ops, short: r.ops === 'rough', agile: r.agile, low: r.low, tail: r.tail });
 export function craftFromDelivery(s: Delivery): Craft {
   const d = deliveryStats(s), f = { hopper: 0, courier: 1, hauler: 2, freighter: 3 }[s.frame], mass = (d.empty + d.load * 0.6) * 1000;
   return { dry: mass * 0.88, fuelKg: mass * 0.12, fuel0: 1, burn: (mass * 0.12) / (240 * 60), thrust: mass * G * [0.36, 0.34, 0.3, 0.32][f] * (1 + 0.12 * (s.engine - 1)), area: [17, 34, 105, 165][f], vMax: d.speed / KMH, vLimit: (d.speed * 1.25) / KMH, gMax: 3.8, hung: 0, strength: mass, roll: [75, 55, 38, 32][f], heat: 0.5, heatSeconds: Infinity, balance: 0, lean: 0, blank: 0, burner: false, prop: s.frame !== 'freighter', floats: s.gear === 'floats', ops: 'runway' };
@@ -42,7 +42,7 @@ const slow = (c: Craft) => (2 * G) / (RHO * c.area * (1.5 + 0.5 * (c.tail?.flaps
 export function launchMax(c: Craft): { up: number; down: number; /** with a short run, vertical planes only */ run?: number } | null {
   if (c.ops === 'vertical') { // lift from the jet, plus what the wings give at the speed it reaches by the bow
     const t = DASH.up * c.thrust, w = (0.9 * G * 1.55 * DASH.L * c.thrust) / slow(c), run = (t + Math.sqrt(t * t + 4.12 * G * w)) / (2.06 * G) / 1000;
-    return { run, up: (c.thrust * LIFT) / (G * 1.06) / 1000, down: (c.thrust * LIFT) / (G * 1.02) / 1000 }; }
+    return { run, up: ((c.lift ?? c.thrust) * LIFT) / (G * 1.06) / 1000, down: ((c.lift ?? c.thrust) * LIFT) / (G * 1.02) / 1000 }; }
   if (c.ops === 'carrier') return { up: Math.sqrt((2 * CAT.E + 1.5 * CAT.L * c.thrust) / (0.98 * slow(c))) / 1000, down: Math.sqrt((2 * WIRE) / (1.5 * slow(c))) / 1000 };
   return null;
 }
@@ -200,7 +200,7 @@ export class Sim {
   private hang(dt: number, i: Input) {
     const c = this.c, m = this.mass, sn = Math.sin(this.heading), cs = Math.cos(this.heading), v = this.vel, vf = v.x * sn + v.z * cs, vs = -v.x * cs + v.z * sn, Vs = this.stall(1), up = i.throttle, agl = this.agl();
     let climb = up > 0.58 ? ((up - 0.58) / 0.42) * 9 : up < 0.42 ? (-(0.42 - up) / 0.42) * 7 : 0; if (climb < 0) climb = Math.max(climb, -(0.9 + Math.max(0, agl) * 0.2)); if (!i.hover) climb = 2.2;
-    const aim = i.hover ? (i.brake ? 0 : this.sy < 0 ? -this.sy * 38 : -this.sy * 10) : Vs * 1.7, lift = c.thrust * LIFT * (this.fuel > 0 ? (this.hot > 1 ? 0.6 : 1) : 0);
+    const aim = i.hover ? (i.brake ? 0 : this.sy < 0 ? -this.sy * 38 : -this.sy * 10) : Vs * 1.7, lift = (c.lift ?? c.thrust) * LIFT * (this.fuel > 0 ? (this.hot > 1 ? 0.6 : 1) : 0);
     let ay = clamp((climb - v.y) * 2, -5, 6); const wing = Math.min(G + ay, G * Math.max(0, vf / Vs) ** 2); let need = Math.max(0, G + ay - wing) * m; const short = need > lift * 1.001; this.heavy = (G - G * Math.max(0, vf / Vs) ** 2) * m > lift; if (short) { need = lift; ay = lift / m + wing - G; }
     const left = Math.sqrt(Math.max(0, lift * lift - need * need)) / m, af = clamp((aim - vf) * (i.brake ? 1.4 : 0.8), i.brake ? -9.5 : -6.5, Math.min(i.hover ? 5 : 8, left + 0.6));
     this.engine(dt, Math.min(1, Math.hypot(need, m * Math.max(0, af)) / Math.max(lift, 1)) * 0.92); if (this.end) return;
@@ -222,7 +222,7 @@ export class Sim {
     const dash = c.ops === 'vertical' && !i.hover && !this.down && i.throttle > 0.6; // a short run: nozzles come halfway down as it picks up speed
     this.jet = clamp(this.jet + clamp((i.hover ? 1 : dash && V0 > 9 ? 0.5 : 0) - this.jet, -dt * 0.8, dt * 0.8));
     if (i.hover) { // nozzles down: brakes on, and up it goes if the engine can lift the weight
-      const go = i.throttle > 0.58, k = this.engine(dt, go ? 0.92 : 0.1); this.wash = this.jet * clamp((this.power - 0.1) * 1.4); this.heavy = go && this.jet > 0.95 && c.thrust * LIFT * k < m * G * 1.02;
+      const go = i.throttle > 0.58, k = this.engine(dt, go ? 0.92 : 0.1); this.wash = this.jet * clamp((this.power - 0.1) * 1.4); this.heavy = go && this.jet > 0.95 && (c.lift ?? c.thrust) * LIFT * k < m * G * 1.02;
       const V = Math.max(0, V0 - 5 * dt); this.vel.setLength(V0 > 0.01 ? V : 0); this.pos.addScaledVector(this.vel, dt); this.n = 1; this.shake = go ? 0.15 : 0; this.nose = this.alpha = lerp(this.alpha, this.sit, 1 - Math.exp(-dt * 4)); this.q.setFromAxisAngle(Y, this.heading);
       if (go && !this.heavy && this.jet > 0.95 && this.power > 0.5) { this.onGround = false; this.vel.y = 0.6; this.pos.y += 0.06; this.touch = null; } return;
     }

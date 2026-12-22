@@ -10,7 +10,7 @@ export type Engine = 'prop' | 'turbofan' | 'turbojet' | 'afterburner' | 'vector'
 /** Engine layout. One engine: nose, tail1. Two: tail2 side by side, apart in their own ducts under the body, stack, wing, dorsal, boom (twin fuselage), pushpull. */
 export type Loc = 'nose' | 'tail1' | 'tail2' | 'apart' | 'stack' | 'wing' | 'dorsal' | 'boom' | 'pushpull';
 export type Intake = 'nose' | 'chin' | 'cheek' | 'dorsal' | 'shoulder';
-export type WingShape = 'straight' | 'ellipse' | 'taper' | 'strake' | 'biplane' | 'swept' | 'delta' | 'cropped' | 'forward' | 'swing' | 'diamond' | 'lambda';
+export type WingShape = 'straight' | 'ellipse' | 'taper' | 'strake' | 'biplane' | 'swept' | 'delta' | 'double' | 'cropped' | 'forward' | 'swing' | 'diamond' | 'lambda';
 export type Fins = 'single' | 'ttail' | 'cross' | 'twin' | 'canted' | 'vtail' | 'tailless' | 'none';
 export interface Modular {
   kind: 'modular'; role: 'combat' | 'aerobatic'; livery: string; num: number;
@@ -81,7 +81,7 @@ function frame(s: Modular): Frame {
   const twin = s.loc === 'tail2', stack = s.loc === 'stack', ne = s.engine === 'prop' && (s.loc === 'nose' || s.loc === 'pushpull'), inT = s.loc === 'tail1' || twin || stack, push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull'), jetT = inT && !push;
   const zc = T.zc[s.seat], zT = (inT || push ? T.zT : T.zShut) - sc * 0.6 * k + (s.fins === 'none' ? (push ? 0.8 : 1.9) : s.fins === 'tailless' ? 0.6 : 0) * k, intake = s.intake === 'nose' && inT && !ne;
   { // Set the wing back. With a tailplane it stops just ahead of it; with no tailplane it runs back to the end of the body, and the body itself is shorter.
-    const te = T.wz - { straight: 2.9, ellipse: 3.1, taper: 3.05, strake: 4.1, biplane: 2.35, swept: 3.35, delta: 5.85, cropped: 5.1, forward: 4, swing: 4.4, diamond: 6.05, lambda: 7.05 }[s.wing] * T.kp, bare = s.fins === 'none' || s.fins === 'tailless', wb = s.body === 1;
+    const te = T.wz - { straight: 2.9, ellipse: 3.1, taper: 3.05, strake: 4.1, biplane: 2.35, swept: 3.35, delta: 5.85, double: 5.9, cropped: 5.1, forward: 4, swing: 4.4, diamond: 6.05, lambda: 7.05 }[s.wing] * T.kp, bare = s.fins === 'none' || s.fins === 'tailless', wb = s.body === 1;
     const stabLE = wb ? zT + (inT || push ? 1.6 : 1.95) - 0.45 * T.kf : zT + (inT || push ? 2.75 : 2.5) * k - T.kf, want = wb ? 0.3 : ne ? 0.2 : blended(s) ? 0.4 : s.wing === 'swing' ? 0.5 : s.body === 2 ? 0.55 : s.wing === 'forward' ? 1.3 : ['swept', 'straight', 'ellipse', 'taper'].includes(s.wing) ? 0.85 : 0.7;
     const back = s.fins === 'none' ? (push ? clamp(te - zT - 0.35 * k, 0, 1.6 * k) : clamp(te - zT + 0.8 * k, 0.8 * k, 2.1 * k)) : bare ? clamp(te - zT - 0.5 * k, 0.6 * k, 1.9 * k) : s.fins === 'vtail' || s.fins === 'ttail' || s.fins === 'cross' ? want : Math.min(want, Math.max(0.1, te - stabLE - 0.15 * k));
     T.wz -= back; T.zM -= back * 0.55; T.back = back;
@@ -141,6 +141,7 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
     case 'biplane': { const sp = b + 3.95 * k * (aero ? 0.94 : 1); return { st: [P(x0, -0.75, 1.6, 0.2), P(b, -0.75, 1.6, 0.19), P(sp, -0.75, 1.5, 0.15, 0.16)], round: 0.95, ur: 0.82, camber: 0.02, cuts: [{ ...ail, u0: 0.5, u1: 0.86 }] }; }
     case 'swept': return { st: [P(x0, 0.6, 3.9, 0.36), P(b, 0.35, 3.7, 0.34), P(b + 4.5 * k, -3.35, 1.35, 0.1, -0.1)], round: 0.25, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
     case 'delta': return { st: [P(x0, 1.2, 7.0, 0.36), P(b, 0.75, 6.6, 0.34), P(b + 3.75 * k, -5.0, 0.55, 0.035, -0.06)], round: 0.1, ur: 0.985, camber: 0, cuts: [{ u0: 0.22, u1: 0.55, c: 0.87, name: 'flap' }, { u0: 0.57, u1: 0.9, c: 0.72, name: 'aileron' }] };
+    case 'double': return { st: [P(x0, 2.9, 8.7, 0.3), P(b, 2.55, 8.35, 0.3), P(b + 0.95 * k, -0.6, 5.25, 0.25), P(b + 3.55 * k, -4.6, 0.6, 0.035, -0.04)], round: 0.08, ur: 0.985, camber: 0, cuts: [{ u0: 0.32, u1: 0.56, c: 0.87, name: 'flap' }, { u0: 0.59, u1: 0.9, c: 0.72, name: 'aileron' }] }; // double delta: a sharply swept inner wing out to a kink, then a gentler delta (Draken, F-16XL)
     case 'cropped': { const f = s.stealth ? 1 : 0; return { st: [P(x0, 2.6 - rx, 8.0 - rx, 0.2), P(b, 2.3 - f * 0.3 - rx, 7.4 - f * 0.3 - rx, 0.2), P(b + 0.55 * k, 0.15 + f * 0.75, 4.9 + f * 0.75, 0.26), P(b + (3.65 + f * 0.35) * k, -3.2 - f * 0.1, f ? 0.9 : 1.15, 0.07, -0.05 - f * 0.12)], round: f ? 0.02 : 0.15, ur: 0.98, camber: 0.002, cuts: [flap, ail] }; }
     case 'forward': return { st: [P(x0, 0.75, 4.9, 0.28), P(b, 0.5, 4.5, 0.28), P(b + 0.6 * k, -0.95, 2.85, 0.25), P(b + 4.2 * k, 0.6, 1.25, 0.08)], round: 0.15, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
     case 'diamond': case 'lambda': { // the leading edge hugs the body outline from the nose back, then breaks into the wing
@@ -260,7 +261,11 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
       const lf = new Loft([at(zm, 0.44 * sz * k, 0.46 * sz * k, 5.5, -0.06), at(zm - 1.1 * k, 0.47 * sz * k, 0.48 * sz * k, 4.6, -0.05), at(lerp(zm, az, 0.55), r * 1.05, r * 1.03, 3), at(az + 0.7 * k, r * 1.05, r * 1.05, 2.2), at(az, r, r, 2)]); mouth(lf, zm, n, (o) => 0.62 * (o.y - ay), az); n.s('dark', cap(lf.ring(az, 40), V(0, 0, -1))); n.s('steel', box(0.5 * k, 0.03, 0.5, V(x, ay + 0.5 * sz * k, zm + 0.1)));
       const p = V(x, ay, az), nz = nozzle(s.engine as Exclude<Engine, 'prop'>, s.stage, F.re), h = n.child('nozzle', p.clone().add(V(0, 0, HINGE)), 'engine'); h.place(nz.pre, M(p)); n.place(nz.core, M(p)); n.place(core(F.re * 0.96, 3 * k, s.stage), M(V(x, ay, az + 0.35))); const fl = h.child('flame', p, 'engine'); fl.place(nz.flame, M(p)); flames.push(fl); if (s.engine === 'vector') nozzles.push({ node: h, axis: V(1, 0, 0), kind: 'nozzle', side: sd });
     }
-    if (apart) nMid.add('paint', ...new Loft([{ z: F.wz - 1.0 * k, y: F.wy - 0.06, w: F.bw, t: 0.08, b: 0.1, n: 4 }, { z: F.wz - 2.6 * k, y: F.wy - 0.08, w: ax, t: 0.12, b: 0.14, n: 4 }, { z: az + 0.9 * k, y: F.wy - 0.12, w: ax * 0.98, t: 0.12, b: 0.14, n: 4 }, { z: az - 0.2 * k, y: F.wy - 0.16, w: ax * 0.72, t: 0.04, b: 0.05, n: 4 }]).skin(range(F.wz - 1.0 * k, az - 0.2 * k, 24), { na: 40 })); // the flat body over the tunnel
+    if (apart) { // the flat body over the tunnel joins the engines to the fuselage, its top level with the nacelles (F-14's 'pancake'), and a flat tail between the nozzles
+      const r = F.re + 0.015, yc = ay + r * 0.5, W = ax + r * 0.92, flat = (z: number): Sta => ({ z, y: yc, w: W, t: r * 0.56, b: r * 0.5, n: 4.5 });
+      nMid.add('paint', ...new Loft([{ z: F.wz - 0.6 * k, y: F.wy - 0.06, w: F.bw, t: 0.08, b: 0.1, n: 4 }, { z: F.wz - 1.9 * k, y: yc + r * 0.1, w: W * 0.97, t: r * 0.46, b: r * 0.4, n: 4.5 }, flat(F.wz - 2.6 * k), flat(az + 0.55 * k), { z: az + 0.05 * k, y: yc, w: W * 0.99, t: r * 0.55, b: r * 0.48, n: 4.5 }]).skin(range(F.wz - 0.6 * k, az + 0.05 * k, 26), { na: 48 }));
+      nMid.add('paint', ...new Loft([{ z: az + 0.4 * k, y: yc + r * 0.1, w: ax - r * 1.02, t: 0.07, b: 0.07, n: 6 }, { z: az - 0.6 * k, y: yc + r * 0.05, w: (ax - r * 1.02) * 0.92, t: 0.05, b: 0.05, n: 6 }, { z: az - 1.1 * k, y: yc, w: (ax - r * 1.02) * 0.6, t: 0.03, b: 0.03, n: 6 }]).skin(range(az + 0.4 * k, az - 1.1 * k, 8), { na: 32 }));
+    }
     if (way === 'cheek') for (const sd of [1, -1]) {
       const n = mk('Intake ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.0, 0, 0.3)), st = s.stealth, zE = D[0] - 1.1 * k, size = big * (s.stage * 0.04 + 0.92);
       // The duct is a swelling of the body, not a box beside it: its inner half is buried, its top tucks under the wing root, and it fades out towards the tail.
@@ -412,7 +417,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       const dx = lerp(ow.x0, ow.x1, neo ? 0.5 : 0.62); for (const top of [true, false]) o.add('decal', ow.decal(dx, 0.4, 0.85 * K, 0.85 * K, top, 0.007, R(top && sd < 0 ? num : badge)));
       tip = ow; tips.push(ow.mid(1, 0.5));
     } else {
-      const big = s.wing === 'delta' || s.wing === 'cropped' || blended(s), dx = lerp(w.x0, w.x1, foldU ? foldU * 0.6 : big ? 0.56 : 0.66), S = w.sec(w.u(dx)), dd = Math.min(S.ch * (big ? 0.42 : 0.56), (w.x1 - w.x0) * (foldU ? foldU * 0.62 : 0.3));
+      const big = s.wing === 'delta' || s.wing === 'double' || s.wing === 'cropped' || blended(s), dx = lerp(w.x0, w.x1, foldU ? foldU * 0.6 : big ? 0.56 : 0.66), S = w.sec(w.u(dx)), dd = Math.min(S.ch * (big ? 0.42 : 0.56), (w.x1 - w.x0) * (foldU ? foldU * 0.62 : 0.3));
       for (const top of [true, false]) n.add('decal', w.decal(dx, big ? 0.46 : 0.4, dd, dd, top, 0.007, R(top && sd < 0 && s.wing !== 'biplane' ? num : badge)));
       { const q = w.sec(0.3); n.add('decal', w.decal(lerp(w.x0, w.x1, blended(s) ? 0.4 : 0.3), blended(s) ? 0.78 : 0.68, 0.13, 0.5, true, 0.007, R('nostep'))); void q; }
       tips.push(w.mid(1, 0.45));
@@ -576,8 +581,13 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
         if (small) { put1(n, small[0], V(sd * 0.56, yb - 0.04, zm + 0.5), V(sd * 0.3, -0.6, 0), false, 0.7); stores.push(small[0]); }
       }
     }
-    const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' || s.loc === 'apart' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
+    const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' || s.loc === 'apart' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' || s.wing === 'double' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
     for (const p of P) {
+      if (p.id.startsWith('chin') || p.id.startsWith('nac')) { // a pod station on the intake trunk, or a tank station under a set-apart engine
+        const sd = p.id.endsWith('L') ? 1 : -1, l = s.pts![p.id], chin = p.id.startsWith('chin'), z = chin ? Math.min(zc - 0.3 * k, F.T.zi - 0.9 * k) : F.wz - 1.2 * k;
+        let x = chin ? (s.intake === 'cheek' ? body.at(z).w + 0.25 * F.T.cs : body.at(z).w * 0.55) : ax, y = chin ? F.belly(z) : ay - F.re; for (const d of duct) { const q = d.at(z); if (Math.abs(Math.abs(q.x) - x) < 0.5) y = Math.min(y, q.y - q.b); }
+        x *= sd; spots.push({ id: p.id, side: sd, at: V(x, y - 0.1, z) }); if (l) { belly(nMid, x, l, { y: y + 0.02, z }); lowest = Math.min(lowest, y - 0.6); } continue;
+      }
       if (p.id === 'mid' && s.loc === 'apart') { // the front of the tunnel between set-apart engines
         const l = s.pts!.mid, z = under.z + 2.3 * k, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); spots.push({ id: 'mid', side: 0, at: V(0, y - 0.1, z) });
         if (l) { belly(nMid, 0, l, { y, z }); lowest = Math.min(lowest, y - 0.13 - (l[0] === 'tank' ? 0.72 : 0.5) - (l[1] === 3 ? 0.2 : 0)); } continue;

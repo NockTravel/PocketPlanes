@@ -398,7 +398,7 @@ async function boot() {
   $('app').addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('.rs')) return; const m = own(); if (!m) { undo = null; note([`${preset().name} is a stock plane, so there is nothing to reset.`]); return; } mark(); state.specs[m.id] = stock(m.id); load(true); note([`${m.name} is back to a stock ${entry(m.base).name}.`]); save(); stale(); });
   $('bShuffle').onclick = () => { if (career.on) { note(['Random builds are off in a career. Switch to everything unlocked under Missions, Record.']); return; } mark(); const said = claim(); state.specs[state.id] = shuffle(spec()); load(true); note(['Random build fitted.', ...said]); save(); stale(); };
 }
-(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, pack, unpack, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, wx, report: () => report, hang, maxLoad, Sim, craftFrom, craftFromDelivery, bases, top };
+(window as any).__pp = { get view() { return view; }, state, pick, set, load, shuffle, pack, unpack, analyse, normalise, change, FLEET, fly, get cockpit() { return cockpit; }, get room() { return room; }, career, front, wx, report: () => report, hang, maxLoad, points, fits, Sim, craftFrom, craftFromDelivery, bases, top };
 (window as any).__land = { ground, height };
 boot();
 export type { Delivery };
