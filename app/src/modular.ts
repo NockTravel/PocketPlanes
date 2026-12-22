@@ -1,6 +1,6 @@
 // The one modular airframe behind every combat and aerobatic plane.
 import * as THREE from 'three';
-import { V, M, Loft, Wing, ball, bar, box, cap, clamp, grid, lerp, range, revolve, smooth, strut, tube, type Geo, type Sta, type V3, type WSta } from './geo';
+import { V, M, Loft, Wing, ball, bar, box, cap, clamp, grid, lerp, range, revolve, smooth, strut, tube, SWING, type Geo, type Sta, type V3, type WSta } from './geo';
 import { LIVERIES, type Kit } from './materials';
 import { settle } from './rules';
 import { clip, fits, hang, has, points, type Load, type Slot } from './points';
@@ -124,7 +124,7 @@ function frame(s: Modular): Frame {
 }
 
 /** Leading edge of a modern swing wing: spread, and swept right back. The rig turns the panel by the difference. */
-const SPREAD = 0.3, SWEPT = SPREAD + 0.84;
+const SPREAD = 0.3, SWEPT = SPREAD + SWING;
 /** The pivot sits the same distance behind both leading edges, the fixed shoulder's and the moving panel's. Both then touch one circle round it, and the panel's edge runs out of the shoulder's with no step at any angle.
  *  All metres: x out from the side of the body, z ahead of the wing's place. edge is where the shoulder stops: the point the swept panel carries on from. */
 function hinge(neo: boolean, K: number) { const px = (neo ? 0.95 : 0.72) * K, pz = (neo ? -2.65 : -2.7) * K, low = neo ? SPREAD : 0.26, x0 = (neo ? 0.6 : 0.5) * K, z0 = (neo ? -1.5 : -1.55) * K, r = (x0 - px) * Math.sin(low) + (z0 - pz) * Math.cos(low), hi = low + 0.84, m = Math.tan(hi); return { px, pz, m, edge: { x: px + r * Math.sin(hi), z: pz + r * Math.cos(hi) } }; }
@@ -409,7 +409,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
       if (neo) for (const up of [true, false]) { const u = w.u(pv.x * sd), S = w.sec(u), y = w.at(u, clamp((S.z - pv.z) / S.ch), up).y; n.add('paint', ball(1, V(pv.x, y, pv.z - 0.1 * K), V(0.2 * K, 0.035 * K, 0.95 * K), 20)); } // the pivot hides under a low fairing
       else { const u = w.u(pv.x * sd), S = w.sec(u), hh = w.at(u, clamp((S.z - pv.z) / S.ch), true).y - F.wy + 0.012; n.s('steel', tube(0.26, hh, -hh, 28).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); n.s('dark', tube(0.09, hh + 0.006, -hh - 0.006, 16).applyMatrix4(M(pv, [Math.PI / 2, 0, 0]))); }
       swing.push({ node: o, axis: V(0, 1, 0), kind: 'swing', side: sd });
-      if (sd > 0) { const a = 0.84, c = Math.cos(a), sn = Math.sin(a); swTE = [0.3, 0.5, 0.7, 0.85, 0.95, 1].map((u) => { const p = ow.at(u, 1, true), x = p.x - pv.x, z = p.z - pv.z; return { x: pv.x + x * c + z * sn, z: pv.z - x * sn + z * c }; }); spTE = [0, 0.15, 0.3, 0.5, 0.7, 1].map((u) => { const p = ow.at(u, 1, true); return { x: p.x, z: p.z }; }); }
+      if (sd > 0) { const a = SWING, c = Math.cos(a), sn = Math.sin(a); swTE = [0.3, 0.5, 0.7, 0.85, 0.95, 1].map((u) => { const p = ow.at(u, 1, true), x = p.x - pv.x, z = p.z - pv.z; return { x: pv.x + x * c + z * sn, z: pv.z - x * sn + z * c }; }); spTE = [0, 0.15, 0.3, 0.5, 0.7, 1].map((u) => { const p = ow.at(u, 1, true); return { x: p.x, z: p.z }; }); }
       const dx = lerp(ow.x0, ow.x1, neo ? 0.5 : 0.62); for (const top of [true, false]) o.add('decal', ow.decal(dx, 0.4, 0.85 * K, 0.85 * K, top, 0.007, R(top && sd < 0 ? num : badge)));
       tip = ow; tips.push(ow.mid(1, 0.5));
     } else {
@@ -480,16 +480,18 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
   if (hasT && s.fins !== 'vtail') for (const sd of [1, -1] as const) {
     const high = (s.fins === 'ttail' || s.fins === 'cross') && finTop, x0 = high ? 0 : apart ? ax + F.re * 0.72 + 0.3 * K : shelf ? body.at(tz - 1).w + 0.3 * K : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw0 = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z0 = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
-    // Behind a swing wing the tailplane's leading edge runs parallel to the wing's trailing edge when it is swept right back, as close behind it as the glove and the spread wing allow
-    let z = z0, sw = sw0; if (s.wing === 'swing' && !old && !high && swTE.length > 4 && (s.fins === 'single' || s.fins === 'twin' || s.fins === 'canted')) {
-      const a = swTE[1], e = swTE[4], m = clamp((a.z - e.z) / (e.x - a.x), 0.55, 1.3), line = (x: number) => a.z - (x - a.x) * m, g0 = pf.st[0], glove = g0.z - g0.ch, tipX = x0 + 0.3 + sp;
-      let zr = Math.min(glove - 0.18 * K, line(x0) - 0.22 * K); for (const p of spTE) if (p.x > x0 - 0.2 && p.x < tipX + 0.4) zr = Math.min(zr, p.z - 0.18 * K + (p.x - x0) * m);
-      z = Math.max(zr, z0 - 0.6 * K); sw = (tipX - x0) * m;
+    // Behind a swing wing (F-111, F-14, MiG-23): a big all-moving tailplane with a long root reaching forward to just behind the glove, its leading edge swept to follow the
+    // wing's trailing edge when it is swept right back, a short tip, and the tips hanging out behind the tail. The root's trailing edge stays where it was.
+    let z = z0, sw = sw0, ch0 = c0, ch1 = c0 * (old ? 0.6 : 0.42), span = sp;
+    if (s.wing === 'swing' && !old && !high && swTE.length > 4 && (s.fins === 'single' || s.fins === 'twin' || s.fins === 'canted')) {
+      const a = swTE[1], e = swTE[4], m = clamp((a.z - e.z) / (e.x - a.x), 0.95, 1.2), g0 = pf.st[0], glove = g0.z - g0.ch, back = z0 - c0; span = sp * 1.08;
+      let le = Math.min(glove - 0.28 * K, back + c0 * 1.75); for (const p of spTE) if (p.x > x0 - 0.2 && p.x < x0 + 0.3 + span + 0.4) le = Math.min(le, p.z - 0.2 * K + (p.x - x0) * m); // clear of the spread wing too
+      z = Math.max(le, back + c0 * 1.2); ch0 = z - back; sw = (0.3 + span) * m; ch1 = ch0 * 0.3;
     }
-    const w = new Wing([{ x: x0, y, z, ch: c0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + sp, y, z: z - sw, ch: c0 * (old ? 0.6 : 0.42), th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
-    stab = { y, z, ch: c0, th: 0.11 * K };
+    const w = new Wing([{ x: x0, y, z, ch: ch0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + span, y, z: z - sw, ch: ch1, th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
+    stab = { y, z, ch: ch0, th: 0.11 * K };
     if (old) controlWing(n, w, [{ u0: 0.2, u1: 0.94, c: 0.6, name: 'elevator' }], controls);
-    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf && !apart) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - c0 * 0.55).w * 0.995, y, z - c0 * 0.55), [0, Math.PI / 2, 0]))); }
+    else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf && !apart) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - ch0 * 0.55).w * 0.995, y, z - ch0 * 0.55), [0, Math.PI / 2, 0]))); }
   }
   if (s.canards) for (const sd of [1, -1] as const) {
     // A jet's canards sit just ahead of the wing's leading edge (or its root extension) and a little above it, close-coupled. If the wing reaches far forward they move up beside the cockpit instead (long-coupled), never past the nose's taper. Its trailing edge clears the wing's leading edge all the way out.
@@ -546,7 +548,7 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   const stores: StoreKey[] = [], rack: { key: StoreKey; node: Node; wing: boolean; out: boolean }[] = [], muzzles: V3[] = [], P = points(full), inside: Node[] = [], spots: NonNullable<Extras['spots']> = []; let lowest = 0;
   /** where one, two, three or four stores sit under a pylon */ const spread = (n: number): [number, number, number][] => (n === 1 ? [[0, 0, 0]] : n === 2 ? [[0.19, -0.05, 0], [-0.19, -0.05, 0]] : n === 3 ? [[0.23, -0.05, 0], [-0.23, -0.05, 0], [0, -0.2, 0]] : [[0.16, -0.05, 0.75], [-0.16, -0.05, 0.75], [0.16, -0.05, -0.75], [-0.16, -0.05, -0.75]]);
   const put1 = (host: Node, it: StoreKey, at: V3, ex: V3, wing: boolean, k = 1) => { const c = host.child('store', at, 'weapons', ex); c.place(store(it), M(at, [0, 0, 0], k)); rack.push({ key: it, node: c, wing, out: host.name !== 'Weapons bay' }); if (it === 'gunpod') muzzles.push(V(at.x, at.y - 0.23, at.z + 1.8)); };
-  let under = { y: 0, z: 0 }; /** a load under a body, x from the middle of the plane */ const belly = (host: Node, x: number, [it, n]: Load) => { const { y, z } = under; host.add('paint', pylon(V(x, y + 0.06, z), 0.2, 1.2)); for (const [dx, dy, dz] of spread(n)) { put1(host, it, V(x + dx * 1.15, y - 0.14 + dy, z + 0.1 + dz), V(0, -1.3, 0), false); stores.push(it); } };
+  let under = { y: 0, z: 0 }; /** a load under a body, x from the middle of the plane */ const belly = (host: Node, x: number, [it, n]: Load, at = under) => { const { y, z } = at; host.add('paint', pylon(V(x, y + 0.06, z), 0.2, 1.2)); for (const [dx, dy, dz] of spread(n)) { put1(host, it, V(x + dx * 1.15, y - 0.14 + dy, z + 0.1 + dz), V(0, -1.3, 0), false); stores.push(it); } };
   if (!aero) {
     const gunN = mk('Guns', 'weapons', V(0, 0, 0)), zs = F.ne ? F.zN - 0.3 : front - 0.35;
     if (s.gun === 'mg') for (const sd of [1, -1]) {
@@ -576,6 +578,10 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
     const warb = F.wb || s.wing === 'biplane', rowX: Record<string, number> = s.wing === 'swing' ? { w1: 0.25, w2: 1.0 } : s.loc === 'wing' || s.loc === 'apart' ? { w2: warb ? 2.5 : 2.6, w3: 3.4 } : F.wb ? { w1: 1.35, w2: 2.5 } : s.wing === 'delta' ? { w1: 0.75, w2: 1.6, w3: 2.35 } : { w1: 0.8, w2: 1.75, w3: 2.75 }, lim = wings[0].x1 - (s.wing === 'swing' ? 0.1 : 0.4) * k;
     for (const p of P) {
+      if (p.id === 'mid' && s.loc === 'apart') { // the front of the tunnel between set-apart engines
+        const l = s.pts!.mid, z = under.z + 2.3 * k, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); spots.push({ id: 'mid', side: 0, at: V(0, y - 0.1, z) });
+        if (l) { belly(nMid, 0, l, { y, z }); lowest = Math.min(lowest, y - 0.13 - (l[0] === 'tank' ? 0.72 : 0.5) - (l[1] === 3 ? 0.2 : 0)); } continue;
+      }
       if (!p.out || p.id === 'mid') continue; const l = s.pts![p.id], [it, n] = l ?? ['none' as StoreKey, 0], deep = it === 'tank' ? 0.72 : it === 'iron' || it === 'guided' || it === 'rockets' ? 0.55 : 0.42;
       if (p.id.startsWith('belly')) { // a twin fuselage hangs these once the body has been doubled
         const z = -0.55 * k - (F.T.back ?? 0) * 0.5, y = Math.min(F.belly(z), ...duct.filter((d) => Math.abs(d.at(z).x) < 0.1).map((d) => d.at(z).y - d.at(z).b)); under = { y, z }; if (l) lowest = Math.min(lowest, y - 0.13 - deep - (n === 3 ? 0.2 : 0)); if (p.id !== 'belly') continue;

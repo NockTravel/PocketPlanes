@@ -24,6 +24,7 @@ export function points(s: Modular): Point[] {
   const pair = (id: Pair, name: string, limit: number, o = true, wing = false) => { for (const [q, side] of [['L', 'left'], ['R', 'right']] as const) { const t = name.replace('*', side); add(`${id}${q}`, t[0].toUpperCase() + t.slice(1), limit, o, wing); } };
   if (s.stealth) { pair('big', '* large bay', 1000, false); pair('small', '* small bay', 130, false); }
   else if (s.loc === 'boom') { add('mid', 'Between the bodies', [1500, 2000, 2400][b]); pair('belly', '* body', [1000, 1200, 1600][b]); }
+  else if (s.loc === 'apart') { add('belly', 'Back of the tunnel', [1000, 1100, 1600][b]); add('mid', 'Front of the tunnel', [800, 1100, 1400][b]); } // engines set apart leave a tunnel between them with room for two in a row, like the F-14's Phoenix pallets
   else add('belly', 'Under the body', [1000, 1100, 1600][b]);
   const rows = [[250, 120], [900, 400, 200], [1500, 1000, 400]][b].slice(), names = rows.length === 2 ? ['inner', 'outer'] : ['inner', 'middle', 'outer'];
   if (s.wing === 'swing' && rows.length > 2) { rows.pop(); names.splice(1, 1); } // only the fixed part of a swing wing carries anything

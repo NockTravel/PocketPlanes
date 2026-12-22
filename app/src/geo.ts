@@ -392,3 +392,6 @@ export const mirrorX = (g: Geo) => {
   return c;
 };
 export const merge = (g: Geo[]): Geo => (g.length === 1 ? g[0] : mergeGeometries(g, false)!);
+
+/** how far a swing wing turns from spread to swept right back, radians: 17 to 72 degrees, like the F-111 and MiG-23 */
+export const SWING = 0.96;

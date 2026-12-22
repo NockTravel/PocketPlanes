@@ -506,7 +506,8 @@ export class Flight {
   private dismiss(now = false) { const k = this.tanker; if (!k) return; if (!now) { k.leaving = true; k.link = false; k.t = 0; return; } this.scene.remove(k.o, k.hose, k.cone); for (const q of [k.o, k.hose, k.cone] as THREE.Mesh[]) q.geometry.dispose(); (k.hose.material as THREE.Material).dispose(); this.tanker = null; }
   private moveTanker(dt: number) {
     const k = this.tanker; if (!k || !dt) return; k.t += dt; const far = Math.hypot(k.pos.x, k.pos.z), f = V(Math.sin(k.heading), 0, Math.cos(k.heading));
-    if (far > 8500) { const want = Math.atan2(-k.pos.x, -k.pos.z); let d = want - k.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); k.heading += clamp(d, -0.03, 0.03) * dt; }
+    // it heads home only once it's done: while you join and take fuel it holds a straight line, or you'd be dragged round its turn
+    if (far > 8500 && k.leaving) { const want = Math.atan2(-k.pos.x, -k.pos.z); let d = want - k.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); k.heading += clamp(d, -0.03, 0.03) * dt; }
     const y = k.leaving ? k.pos.y + 60 : Math.max(620, this.clear(k.pos, f)), vy = clamp((y - k.pos.y) * 0.12, -6, k.leaving ? 14 : 9), sp = k.speed + (k.leaving ? Math.min(60, k.t * 9) : 0); k.vel.lerp(f.multiplyScalar(sp).setY(vy), 1 - Math.exp(-dt * 0.8)); k.pos.addScaledVector(k.vel, dt);
     k.o.position.copy(k.pos); k.o.rotation.set(-0.02, k.heading, Math.sin(this.t * 0.4) * 0.012, 'YXZ'); if ((k.leaving && k.t > 14) || k.pos.distanceTo(this.sim.pos) > 9000) this.dismiss(true);
   }

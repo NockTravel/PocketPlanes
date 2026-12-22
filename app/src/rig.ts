@@ -1,6 +1,6 @@
 // Moves an aircraft's parts. Shared by the hangar and by flight.
 import * as THREE from 'three';
-import { lerp, smooth } from './geo';
+import { lerp, smooth, SWING } from './geo';
 import type { Kit } from './materials';
 import type { Aircraft } from './modular';
 import type { Node } from './parts';
@@ -18,7 +18,7 @@ export function rig(ac: Aircraft, kit: Kit, s: RigState, t: number, dt: number) 
     const a = { aileron: -s.roll * 0.3 * c.side + (elevons ? s.pitch * 0.2 : 0) + slab * 0.6, flap: -s.flap * 0.5, elevator: s.pitch * 0.26, stab: s.pitch * 0.2 - s.roll * 0.07 * c.side, canard: -s.pitch * 0.22, rudder: s.yaw * 0.24 + (fins ? slab * 0.42 * c.side : 0), ruddervator: s.pitch * 0.18 * c.side + s.yaw * 0.14 }[c.kind] ?? 0;
     c.node.g.quaternion.setFromAxisAngle(c.axis, a);
   }
-  for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.sweep * 0.84);
+  for (const c of ac.swing) c.node.g.quaternion.setFromAxisAngle(c.axis, c.side * s.sweep * SWING);
   for (const c of ac.nozzles) c.node.g.quaternion.setFromAxisAngle(c.axis, s.pitch * 0.24 - s.roll * 0.2 * c.side);
   for (const c of ac.swivel) c.node.g.quaternion.setFromAxisAngle(c.axis, -1.5 * s.jet + (c.kind === 'vector' ? (s.pitch * 0.24 - s.roll * 0.2 * c.side) * (1 - s.jet) : 0));
   const open = smooth(0, 0.35, s.jet); for (const c of ac.lift) c.node.g.quaternion.setFromAxisAngle(c.axis, c.kind === 'lid' ? -1.15 * open : c.side * 1.45 * open);

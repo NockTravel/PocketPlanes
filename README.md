@@ -68,9 +68,11 @@ A preset marked `classic` keeps its own engine stage when Max level is on, so it
 
 Twin fins sit out on tail booms unless the engines are side by side. On warbirds they go on the ends of the tailplane. Swing wings pivot where both leading edges touch the same circle (`hinge()`), so they line up at every angle. A twin fuselage has one bubble, or one on each body with a RIO.
 
-On jet and modern bodies with a low tailplane (single, twin or canted fins), the tailplane is shaped to the swing wing. Its leading edge runs parallel to the wing's trailing edge when the wing is swept right back, and it sits as close behind as the glove and the spread wing allow (`swTE` and `spTE` in `modular.ts`). T-tails, cross tails, V-tails and warbirds keep their usual tailplane.
+Swing wings turn from 17° to 72° (`SWING` in `geo.ts`), like the F-111 and MiG-23. On jet and modern bodies with a low tailplane (single, twin or canted fins), the tailplane is shaped after the F-111, F-14 and MiG-23. It is a big all-moving surface with a long root reaching forward to just behind the glove, and its leading edge follows the wing's trailing edge when the wing is swept right back. It has short tips that hang out past the tail, and its trailing edge stays where it was (`swTE` and `spTE` in `modular.ts`). T-tails, cross tails, V-tails and warbirds keep their usual tailplane.
 
 **Stealth swing wing.** Stealth on a swing wing gives it stealth shoulders: one straight edge runs from the nose chine out to the glove tip, in line with the panel when it is swept. The glove's trailing edge is cut forward, and the panel loses its dog-tooth and gets a square-cut tip. It is still easier to see than a fixed stealth wing, because the pivots and gaps never fully hide: +5 to the radar signature swept, +16 spread. The flight model follows the wing as it moves, so a stealth swing-wing plane is noticed from further off while its wings are forward.
+
+Engines set apart leave a tunnel between them with two hardpoints in a row, front and back, like the F-14's Phoenix pallets.
 
 **Canards** sit just ahead of the wing's leading edge and a little above it, and their trailing edge clears it all the way out. If the wing reaches far forward, they move up beside the cockpit instead, but never onto the nose's taper. Fitting canards shortens the wing root extension on straked and cropped wings, and the chine on a swing wing, since canards do the extension's job. On a twin fuselage each body keeps only its outer canard and its outer V-tail fin.
 
@@ -146,7 +148,7 @@ The brake is an airbrake in the air and wheel brakes on the ground, where it shu
 
 **Carrier limits.** The catapult (`CAT.E` 12 MJ, plus the engine over 95 m) launches most fighters fully loaded. A wire (`WIRE` 32 MJ) stops a typical modern jet with some fuel and stores left, and only snaps at more than 1.35 times that. The Ops tab warns when a plane can't land aboard with 15% fuel, or can only once its stores are gone. Swing wings take off and land spread, with slats and flaps right along them (1.35 times the flap lift). That makes them the best carrier wing, like the F-14.
 
-`launchMax()` in `sim.ts` works out the limits. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker.
+`launchMax()` in `sim.ts` works out the limits. Fuel is part of the weight and burns off in flight. Any plane with a refuelling probe can call a tanker. It flies a straight line while you join and take fuel, and only turns for home once it's done.
 
 ### Heavy class
 
