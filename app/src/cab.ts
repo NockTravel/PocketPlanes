@@ -40,7 +40,7 @@ function plan(ac: Aircraft, tint: [number, number, number]): Plan {
   return { cv: make(...tint), red: make(255, 80, 60), k, zm };
 }
 /** Short names for a small screen. */ const CODE: Partial<Record<StoreKey, string>> = { heat: 'HEAT', radar: 'RADAR', long: 'LONG', iron: 'BOMB', guided: 'LASER', glide: 'GLIDE', arm: 'ANTI-RAD', ship: 'ANTI-SHIP', torp: 'TORP', rockets: 'ROCKET', tank: 'TANK', campod: 'CAMERA', camera: 'CAMERA', buoy: 'BUOY', crate: 'CRATE' };
-const RANGES = [2, 4, 8, 12].map((v) => v * 1852), MAPS = [5, 10, 20, 40].map((v) => v * 1852);
+const RANGES = [2, 4, 8, 12, 20].map((v) => v * 1852), MAPS = [5, 10, 20, 40].map((v) => v * 1852);
 
 export class Cab {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(60, 1, 0.05, 6); private o: Office;
@@ -90,11 +90,11 @@ export class Cab {
   private clear(c: CanvasRenderingContext2D, round: boolean) { c.clearRect(0, 0, 256, 256); c.save(); c.beginPath(); if (round) c.arc(128, 128, 124, 0, 7); else c.roundRect(3, 3, 250, 250, this.o.level === 4 ? 4 : 10); c.clip(); c.fillStyle = round ? '#07170e' : this.o.level > 2 ? '#06121a' : '#050b0c'; c.fillRect(0, 0, 256, 256); }
 
   private radar(f: Flight) {
-    const { c, t } = this.face.map, L = this.o.level, A = f.aware, N = 256, s = f.sim, F = this.font, mode = A.radar ? f.mfd : 'map';
+    const { c, t } = this.face.map, L = this.o.level, A = f.aware, N = 256, s = f.sim, F = this.font, mode = A.set ? f.mfd : 'map', off0 = !A.radar;
     if (mode + L !== this.was) { this.was = mode + L; this.gt = 0; }
     const hdg = (((-s.heading * 180) / Math.PI) % 360 + 360) % 360;
-    if (!A.radar) { this.clear(c, L < 2); c.lineWidth = 2; this.type(c); c.textAlign = 'center'; }
-    if (!A.radar) { // a compass until there's a radar to look at
+    if (!A.set) { this.clear(c, L < 2); c.lineWidth = 2; this.type(c); c.textAlign = 'center'; }
+    if (!A.set) { // a compass until there's a radar to look at
       const ink = L < 1 ? INK : GREEN; if (L < 1) { c.fillStyle = '#12161a'; c.fillRect(0, 0, N, N); } c.strokeStyle = c.fillStyle = ink; c.lineWidth = 3;
       for (let d = 0; d < 360; d += 10) { const a = ((d - hdg) * Math.PI) / 180, x = Math.sin(a), y = -Math.cos(a), l = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[d], len = l ? 18 : d % 30 ? 7 : 13; c.beginPath(); c.moveTo(128 + x * 114, 128 + y * 114); c.lineTo(128 + x * (114 - len), 128 + y * (114 - len)); c.stroke(); if (l) c.fillText(l, 128 + x * 76, 128 + y * 76 + F * 0.35); }
       this.home(c, f, 128, 128, 92); c.fillStyle = L < 1 ? '#ff7d33' : GREEN; c.beginPath(); c.moveTo(128, 96); c.lineTo(138, 142); c.lineTo(128, 136); c.lineTo(118, 142); c.fill(); c.fillStyle = ink; c.fillText(String(Math.round(hdg) % 360).padStart(3, '0'), 128, 150 + F * 0.8); c.restore(); t.needsUpdate = true; return;
@@ -102,24 +102,25 @@ export class Cab {
     if (mode === 'map') { this.moving(f); return; }
     // the radar: air contacts only, or the ground with its radars picked out for an anti-radar missile
     const air = mode === 'air', rnd = A.round, pic = L < 2, arm = !air && f.types[f.pick]?.key === 'arm', list = f.seen.filter((m) => (m.t.kind === 'air') === air);
-    const far = list.filter((q) => q.d < A.range)[Math.min(3, list.length - 1)]?.d ?? A.range, scale = RANGES.find((v) => v >= Math.min(A.range, far * 1.25)) ?? RANGES[3], cx = N / 2, cy = rnd ? N / 2 : N - 34, R = rnd ? 112 : 196, dim = L > 2 ? 'rgba(127,212,255,.4)' : 'rgba(143,240,168,.32)';
+    const far = list.filter((q) => q.d < A.range)[Math.min(3, list.length - 1)]?.d ?? A.range, scale = RANGES.find((v) => v >= Math.min(Math.max(A.range, A.link ? 37000 : 0), far * 1.25)) ?? RANGES[3], cx = N / 2, cy = rnd ? N / 2 : N - 34, R = rnd ? 112 : 196, dim = L > 2 ? 'rgba(127,212,255,.4)' : 'rgba(143,240,168,.32)';
     this.clear(c, pic); c.strokeStyle = dim; c.lineWidth = 2; this.type(c); c.textAlign = 'center';
     if (L > 2 && !air) this.chart(c, f, cx, cy, scale / R, s.heading); // colour sets draw the ground and the coast under the ground picture
     c.strokeStyle = dim; for (const k of [0.5, 1]) { c.beginPath(); c.arc(cx, cy, R * k, rnd ? 0 : -Math.PI / 2 - A.cone, rnd ? 7 : -Math.PI / 2 + A.cone); c.stroke(); }
     if (rnd) { if (L < 3) { c.beginPath(); c.moveTo(cx - R, cy); c.lineTo(cx + R, cy); c.moveTo(cx, cy - R); c.lineTo(cx, cy + R); c.stroke(); } } else for (const q of [-1, 1]) { c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.sin(A.cone) * R * q, cy - Math.cos(A.cone) * R); c.stroke(); }
-    if (L < 3) { const w = rnd ? f.time * 2.4 : Math.sin(f.time * 2.2) * A.cone; c.strokeStyle = 'rgba(143,240,168,.5)'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.sin(w) * R, cy - Math.cos(w) * R); c.stroke(); }
-    const at = (p: THREE.Vector3) => { const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz), a = s.heading - Math.atan2(dx, dz); return { x: cx + Math.sin(a) * (d / scale) * R, y: cy - Math.cos(a) * (d / scale) * R, d, a: Math.atan2(Math.sin(a), Math.cos(a)) }; }, off = (q: { d: number; a: number }) => q.d > scale || (!rnd && Math.abs(q.a) > A.cone);
+    if (L < 3 && !off0) { const w = rnd ? f.time * 2.4 : Math.sin(f.time * 2.2) * A.cone; c.strokeStyle = 'rgba(143,240,168,.5)'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.sin(w) * R, cy - Math.cos(w) * R); c.stroke(); }
+    const at = (p: THREE.Vector3) => { const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz), a = s.heading - Math.atan2(dx, dz); return { x: cx + Math.sin(a) * (d / scale) * R, y: cy - Math.cos(a) * (d / scale) * R, d, a: Math.atan2(Math.sin(a), Math.cos(a)) }; }, off = (q: { d: number; a: number }, by = 'radar') => q.d > scale || (!rnd && Math.abs(q.a) > (by === 'radar' ? A.cone : 1.25));
     if (!air && L > 2) for (const q of f.war.sites) if (q.found && q.sam && q.dead <= 0) { const p = at(q.pos); if (p.d > scale + q.sam.range) continue; c.beginPath(); c.arc(p.x, p.y, (q.sam.range / scale) * R, 0, 7); c.fillStyle = arm ? 'rgba(255,75,51,.24)' : 'rgba(255,75,51,.16)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.7)'; c.stroke(); }
     // ground sites found earlier but out of sight just now, dim
     if (!air && L > 1) for (const q of f.war.sites) if (q.found && q.dead <= 0 && !list.some((m) => m.t === q)) { const p = at(q.pos); if (off(p)) continue; c.strokeStyle = 'rgba(245,241,228,.45)'; c.lineWidth = 2; c.strokeRect(p.x - 4, p.y - 4, 8, 8); }
-    for (const m of list) { const q = at(m.t.pos); if (off(q)) continue; const lock = f.lock.t === m.t, plane = m.t.kind === 'air', emit = !plane && m.t.emit, faint = arm && !emit; c.fillStyle = c.strokeStyle = pic ? GREEN : lock || m.t.job ? RED : plane ? AMBER : faint ? 'rgba(255,210,87,.45)' : emit && arm ? RED : L > 2 ? '#ffd257' : GREEN; c.lineWidth = 3; c.beginPath();
-      if (plane) { if (m.rank < A.tracks) { const h = s.heading - Math.atan2(m.t.vel.x, m.t.vel.z), len = 10 + Math.min(16, m.t.vel.length() / 18); c.moveTo(q.x, q.y); c.lineTo(q.x + Math.sin(h) * len, q.y - Math.cos(h) * len); c.stroke(); } c.beginPath(); c.arc(q.x, q.y, pic ? 7 : 6, 0, 7); c.fill(); }
+    for (const m of list) { const q = at(m.t.pos); if (off(q, m.by)) continue; const solid = m.by === 'radar' || m.by === 'eyes' || pic; const lock = f.lock.t === m.t, plane = m.t.kind === 'air', emit = !plane && m.t.emit, faint = arm && !emit; c.fillStyle = c.strokeStyle = pic ? GREEN : lock || m.t.job ? RED : plane ? AMBER : faint ? 'rgba(255,210,87,.45)' : emit && arm ? RED : L > 2 ? '#ffd257' : GREEN; c.lineWidth = 3; c.beginPath();
+      if (plane) { if (m.rank < A.tracks || m.by === 'link') { const h = s.heading - Math.atan2(m.t.vel.x, m.t.vel.z), len = 10 + Math.min(16, m.t.vel.length() / 18); c.moveTo(q.x, q.y); c.lineTo(q.x + Math.sin(h) * len, q.y - Math.cos(h) * len); c.stroke(); } c.beginPath(); c.arc(q.x, q.y, pic ? 7 : 6, 0, 7); if (solid) c.fill(); else { c.lineWidth = 2.5; c.stroke(); } }
       else if (emit) { c.moveTo(q.x, q.y - 8); c.lineTo(q.x + 8, q.y); c.lineTo(q.x, q.y + 8); c.lineTo(q.x - 8, q.y); c.closePath(); c.stroke(); if (arm) { const k = (f.time * 1.6 + m.t.seed) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.arc(q.x, q.y, 9 + k * 12, 0, 7); c.stroke(); c.globalAlpha = 1; } }
       else c.fillRect(q.x - 4, q.y - 4, 8, 8);
       if (lock) { c.beginPath(); c.arc(q.x, q.y, 14, 0, 7); c.stroke(); } }
-    c.strokeStyle = BLUE; c.lineWidth = 3; if (L > 1) for (const m of f.friends.list) { const q = at(m.pos); if (q.d < scale) { c.beginPath(); c.arc(q.x, q.y, 5, 0, 7); c.stroke(); } } if (air && f.tanker) { const q = at(f.tanker.pos); if (q.d < scale) c.strokeRect(q.x - 7, q.y - 7, 14, 14); }
+    c.strokeStyle = BLUE; c.lineWidth = 3; if (L > 1) for (const m of f.friends.list) { const q = at(m.pos); if (q.d < scale) { const h = s.heading - Math.atan2(m.vel.x, m.vel.z); c.beginPath(); c.arc(q.x, q.y, 5, 0, 7); c.moveTo(q.x + Math.sin(h) * 5, q.y - Math.cos(h) * 5); c.lineTo(q.x + Math.sin(h) * 16, q.y - Math.cos(h) * 16); c.stroke(); } } if (air && f.tanker) { const q = at(f.tanker.pos); if (q.d < scale) c.strokeRect(q.x - 7, q.y - 7, 14, 14); }
     if (rnd) this.home(c, f, cx, cy, R); c.fillStyle = L > 2 ? INK : GREEN; c.textAlign = 'left'; this.type(c, F * 0.95); c.fillText(`${scale / 1852}`, pic ? 34 : 12, pic ? 74 : F + 4); if (!pic) { c.textAlign = 'right'; c.fillText(String(Math.round(hdg) % 360).padStart(3, '0'), 244, F + 4); }
-    c.textAlign = 'left'; c.fillStyle = air ? (L > 2 ? AMBER : GREEN) : arm ? RED : L > 2 ? '#ffd257' : GREEN; c.fillText(air ? 'A-A' : arm ? 'ARM' : 'A-G', pic ? 34 : 12, pic ? 200 : 244);
+    c.textAlign = 'left'; c.fillStyle = air ? (L > 2 ? AMBER : GREEN) : arm ? RED : L > 2 ? '#ffd257' : GREEN; c.fillText(air ? 'A-A' : arm ? 'ARM' : 'A-G', pic ? 34 : 12, pic ? 200 : 244); const k = f.lock.t ?? f.chosen; if (air && k && !pic) { c.textAlign = 'right'; c.fillStyle = L > 2 ? INK : GREEN; c.fillText(`${Math.round((k.pos.y * 3.281) / 1000)}K`, 244, 244); }
+    if (off0) { c.textAlign = 'center'; c.fillStyle = L > 2 ? AMBER : GREEN; this.type(c, F * 0.9); c.fillText(A.link ? 'RADAR OFF \u00b7 LINK' : 'RADAR OFF', 128, rnd ? 128 + R * 0.55 : 150); }
     if (rnd) { c.fillStyle = L > 2 ? INK : GREEN; c.beginPath(); c.moveTo(cx, cy - 10); c.lineTo(cx + 7, cy + 8); c.lineTo(cx, cy + 4); c.lineTo(cx - 7, cy + 8); c.fill(); }
     c.restore(); t.needsUpdate = true;
   }

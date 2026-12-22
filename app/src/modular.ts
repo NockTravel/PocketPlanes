@@ -20,7 +20,7 @@ export interface Modular {
   wing: WingShape; fins: Fins; canards: boolean; ventral: boolean; seat: 'fwd' | 'mid' | 'aft'; sweep: number;
   gun: 'none' | 'mg' | 'cannon' | 'rotary'; missile: 'none' | 'heat' | 'radar' | 'long'; missiles: number; bomb: 'none' | 'iron' | 'guided' | 'glide' | 'rockets'; bombs: number; tanks: boolean;
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
-  armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
+  armour: boolean; flares: boolean; jammer: boolean; turret: boolean; /** what looks ahead besides the radar: a long-range camera, an infrared tracker, or both */ sensor?: 'none' | 'camera' | 'irst' | 'both'; /** takes the radar plane's picture over a datalink */ link?: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
   crew: 'solo' | 'two' | 'computer'; /** with a second seat: side by side under one wide canopy instead of one behind the other (F-111, Su-34) */ abreast?: boolean; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; /** where a prop in the nose keeps its radiator */ scoop?: 'chin' | 'belly' | 'wings'; /** the glass, or a raised back that runs from behind the seat to the fin */ canopy?: 'framed' | 'bubble' | 'spine'; /** keeps the looks of its time when everything is upgraded */ classic?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
@@ -50,7 +50,7 @@ export function normalise(a: Modular): Modular {
   if (!['carrier', 'vertical', 'rough'].includes(s.ops)) s.ops = 'runway';
   s.agile = !!s.agile; s.low = !!s.low && s.role !== 'aerobatic';
   s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || s.crew === 'solo' ? 'wingman' : 'ai');
-  s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe; s.abreast = !!s.abreast && s.crew === 'two' && s.body > 1 && s.loc !== 'boom';
+  s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe; s.abreast = !!s.abreast && s.crew === 'two' && s.body > 1 && s.loc !== 'boom'; s.sensor = s.stage > 1 && ['camera', 'irst', 'both'].includes(s.sensor!) && s.role !== 'aerobatic' ? s.sensor : 'none'; s.link = !!s.link && s.stage > 1 && s.role !== 'aerobatic';
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
   const t = settle({ ...s, pts: clip(s, s.pts) }); t.pts = clip(t, t.pts); t.tanks = has(t.pts, 'tank'); t.jammer = has(t.pts, 'jammer');
   return t;
@@ -233,7 +233,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
     if (!DETAIL.lite && s.radar === 3) { ant.s('dark', at(box(r * 1.2, r * 1.1, 0.26), 0.14)).s('steel', at(tube(r * 0.98, 0.05, -0.05, 40), 0.36, 0.28)); for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (x * x + y * y < 37) ant.s((x + y) % 2 ? 'copper' : 'gold', at(box(r * 0.115, r * 0.1, 0.02, V(x * r * 0.148, y * r * 0.148, 0.055)), 0.36, 0.28)); }
     if (s.radar === 3) { // infra-red search ball and cheek arrays
       const z = Math.min(zc + co.front! + 0.17, zB - 0.14), y = body.skinY(z, 0);
-      if (!s.stealth) nFwd.s('grey', ball(0.1, V(0.1, y + 0.02, z))).s('lens', ball(0.075, V(0.1, y + 0.045, z + 0.04)));
+      void y; // the infra-red ball is its own option now (Sensors)
       for (const sd of [1, -1]) { const g = grid((u, v, o) => { body.p(zB - 0.22 - u * 0.5, sd > 0 ? 0.97 + (v - 0.5) * 0.06 : 0.53 + (v - 0.5) * 0.06, o); }, range(0, 1, 6), range(0, 1, 4), { off: 0.008, flip: false }); nFwd.s(s.stealth ? 'carbon' : 'grey', g); }
     }
   }
@@ -544,6 +544,24 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     }
     const zb = F.wb ? (F.ne ? -0.9 : 0.9) : F.T.zG + 0.2 * k, yb = Math.min(F.belly(zb)), e = mk('Sensor turret', 'special', V(0, -1.0, 0.8)); // electro-optic ball
     e.s('dark', tube(0.16, 0.05, -0.05, 20).applyMatrix4(M(V(0, yb - 0.01, zb), [Math.PI / 2, 0, 0]))); e.s('grey', ball(0.165, V(0, yb - 0.11, zb))); e.s('lens', ball(0.085, V(0, yb - 0.15, zb + 0.095))); e.s('eye', ball(0.024, V(0.08, yb - 0.11, zb + 0.14), V(1, 1, 1), 10));
+  }
+  if (s.sensor && s.sensor !== 'none') { // a long-range camera under the chin (F-14), an infrared ball ahead of the windscreen (MiG-29), both in one chin pod (F-14D), or one faceted window on a stealth jet (F-35)
+    const n = mk(s.sensor === 'camera' ? 'Long-range camera' : s.sensor === 'irst' ? 'Infrared search' : 'Camera and infrared', 'radar', V(0, -0.9, 1.4)), chin = s.stealth || s.sensor !== 'irst';
+    if (chin) {
+      const front = F.zN - (s.radar >= 2 ? 1.9 : 1.5) * k, z = Math.min(front, Math.max(F.T.zG + 0.9 * k, s.intake === 'chin' ? F.T.zi + 0.8 * k : -1e9)), y = F.belly(z), w = s.sensor === 'both' ? 0.24 * k : 0.13 * k;
+      if (s.stealth) { // flat-sided fairing with one sapphire window, sloped back
+        n.add('paint', ...new Loft([{ z: z + 0.5 * k, y: y + 0.03, w: 0.04, t: 0.02, b: 0.02, f: 1 }, { z: z + 0.15 * k, y: y - 0.02, w: w * 1.3, t: 0.05, b: 0.08, f: 1 }, { z: z - 0.35 * k, y: y - 0.01, w: w * 1.2, t: 0.05, b: 0.07, f: 1 }, { z: z - 0.75 * k, y: y + 0.03, w: 0.05, t: 0.02, b: 0.02, f: 1 }]).skin(range(z + 0.5 * k, z - 0.75 * k, 10), { na: 24 }));
+        n.s('lens', box(w * 1.6, 0.012, 0.24 * k, V(0, y - 0.052, z + 0.32 * k), [-0.3, 0, 0]));
+      } else {
+        const r = s.sensor === 'both' ? 0.15 * k : 0.12 * k, yc = y - r * 0.75, z0 = z + 0.42 * k, z1 = z - 0.55 * k;
+        n.add('paint', ...new Loft([{ z: z0, y: yc, w: w, t: r, b: r, n: s.sensor === 'both' ? 2.6 : 2.1 }, { z: z0 - 0.2 * k, y: yc, w: w, t: r, b: r, n: s.sensor === 'both' ? 2.6 : 2.1 }, { z: z1 + 0.25 * k, y: yc + r * 0.25, w: w * 0.9, t: r * 0.8, b: r * 0.6, n: 2.4 }, { z: z1, y: y - 0.02, w: 0.04, t: 0.02, b: 0.02 }]).skin(range(z0, z1, 10), { na: 28 }));
+        const two = s.sensor === 'both', disc = (rr: number, x: number, dz: number, key: 'dark' | 'lens') => n.s(key, tube(rr, 0.012, 0, 20).applyMatrix4(M(V(x, yc, z0 + dz), [0, 0, 0])));
+        if (two) { n.s('dark', box(w * 1.7, r * 1.55, 0.014, V(0, yc, z0 + 0.004))); for (const x of [w * 0.47, -w * 0.47]) disc(r * 0.58, x, 0.012, 'lens'); } else { disc(r * 0.92, 0, 0.004, 'dark'); disc(r * 0.6, 0, 0.012, 'lens'); }
+      }
+    } else { // the ball sits just ahead of the windscreen, off to the right
+      const z = c1 + 0.14 * k, w = body.at(z).w, x = -Math.min(0.14 * k, w * 0.3), y = body.skinY(z, x), r = 0.1 * k;
+      n.s('grey', ball(r, V(x, y + 0.015, z))); n.s('lens', ball(r * 0.75, V(x, y + 0.04, z + r * 0.4)));
+    }
   }
   if (s.supercruise && !noseIn) { // chine fences and dump vents mark the long-legged body
     for (const sd of [1, -1]) { const g = grid((u, v, o) => body.p(F.zT + lerp(2.1, 1.5, u) * k, sd > 0 ? lerp(0.1, 0.2, v) : lerp(0.4, 0.3, v), o), range(0, 1, 4), range(0, 1, 8), { off: 0.006, flip: sd < 0 }); nAft.s('hot', g); }

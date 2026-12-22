@@ -219,6 +219,8 @@ Stock planes never change. The first time you change one, your version is saved 
 | Pick a target, next target (needs a flight computer or RIO) | Pick target, Next target | E |
 | Wingmen: call or attack, change weapon | Round blue button, the pill beside it | R, C |
 | Cockpit view | Cockpit | V |
+| Radar screen mode: map, air, ground | Tap the radar screen (cockpit view) | M |
+| Radar off or on | Hold the radar screen, or the pause card | O |
 | Nozzles down or back | Hover, Fly | H |
 | Call the tanker, dump fuel | Button appears when it's useful | T |
 | Missiles, bombs, rockets, tanks | Tap the round button, Swap to change | F, Q to change |
@@ -401,6 +403,10 @@ Turns are about 45% tighter than the wings alone would manage below the speed of
 Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. A touch of rudder starts the turn while the wings are still rolling. Let go and the wings level: a climb carries on while there is speed for it, a dive pulls out, and with the wheels down it holds the approach path.
 
 The radar screen in the cockpit has three modes. Tap it to step round them: **A-A** shows only aircraft, with a line for where each tracked one is heading. **A-G** shows the ground, with SAM rings, sites found earlier (dim), and radars drawn as diamonds; with an anti-radar missile picked it reads **ARM**, rings the radars and dims everything else. **MAP** is north up and scales itself to take in home and the job: bases (H is home), sites found, the job markers, friends, the tanker and your own arrow. Picking a weapon switches the screen to suit (air-to-air missiles to A-A, bombs and air-to-ground missiles to A-G). Planes with no radar keep the compass.
+
+**Sensors** (radar tab, Jet age and Modern). A **long-range camera** under the chin (the F-14's) picks out planes and ground targets far ahead in a narrow cone, 8 nm (11 on Modern), in daylight and with nothing in the way. **Infrared search** (a glass ball ahead of the windscreen, as on the MiG-29 and Typhoon) follows hot planes within about 60° of the nose without any radar, 5 nm (8 on Modern), further for afterburners, less for planes down low against the ground, night or day; it also lets heat missiles lock a third further out. **Both** go in one chin pod (F-14D). On a stealth jet they share one faceted window under the nose (F-35). The **datalink** shows every aircraft your radar plane can see: it orbits behind your lines and loses only low flyers behind hills.
+
+**Radar off.** Hold the radar screen (or use the pause card) and the radar goes quiet. Enemies notice you about a quarter later, missile sites included. Radar and anti-ship missiles cannot lock, and your own radar contacts disappear: what is left is your eyes, the sensors and the datalink. On the radar screen a filled dot is your own radar (or your eyes), a ring is the camera, infrared or the datalink. Datalink tracks and wingmen carry a line for where they're heading; in A-A the locked target's height is at the bottom right, in thousands of feet.
 
 The cockpit view has two small mirrors (`mirrors.ts`). Anyone behind you is ringed in them. Full control, on the pause card, makes the stick roll and pull directly.
 
