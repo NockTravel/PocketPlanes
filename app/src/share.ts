@@ -10,12 +10,12 @@ const SHARED = { mates: ['none', 'wingman', 'ai', 'fleet'], flares: yes, probe: 
 const ALLOWED: Record<Spec['kind'], Record<string, unknown[]>> = {
   modular: { ...SHARED, body: n3, engine: ['prop', 'turbofan', 'turbojet', 'afterburner', 'vector', 'ramjet'], stage: n3, loc: ['nose', 'tail1', 'tail2', 'apart', 'stack', 'wing', 'dorsal', 'boom', 'pushpull'], intake: ['nose', 'chin', 'cheek', 'dorsal', 'shoulder'],
     wing: ['straight', 'ellipse', 'taper', 'strake', 'biplane', 'swept', 'delta', 'cropped', 'forward', 'swing', 'diamond', 'lambda'], fins: ['single', 'ttail', 'cross', 'twin', 'canted', 'vtail', 'tailless', 'none'], canards: yes, ventral: yes, seat: ['fwd', 'mid', 'aft'],
-    gun: ['none', 'mg', 'cannon', 'rotary'], missile: ['none', 'heat', 'radar', 'long'], bomb: ['none', 'iron', 'guided', 'glide', 'rockets'], tanks: yes, armour: yes, turret: yes, radar: [0, 1, 2, 3], ops: ['runway', 'carrier', 'vertical', 'rough'], crew: ['solo', 'two', 'computer'], agile: yes, low: yes, scoop: ['chin', 'belly', 'wings'], canopy: ['framed', 'bubble', 'spine'], classic: yes, stealth: yes, supercruise: yes, smoke: yes },
+    gun: ['none', 'mg', 'cannon', 'rotary'], missile: ['none', 'heat', 'radar', 'long'], bomb: ['none', 'iron', 'guided', 'glide', 'rockets'], tanks: yes, armour: yes, turret: yes, radar: [0, 1, 2, 3], ops: ['runway', 'carrier', 'vertical', 'rough'], crew: ['solo', 'two', 'computer'], abreast: yes, agile: yes, low: yes, scoop: ['chin', 'belly', 'wings'], canopy: ['framed', 'bubble', 'spine'], classic: yes, stealth: yes, supercruise: yes, smoke: yes },
   bomber: { ...SHARED, engine: n3, bay: n3, load: ['iron', 'guided', 'glide'], guns: [0, 1, 2], pod: yes },
   patrol: { ...SHARED, engine: n3, role: ['cargo', 'radar', 'sub', 'camera'], kit: n3, ops: ['runway', 'carrier'] },
   delivery: { engine: n3, hold: n3, gear: ['wheels', 'tundra', 'floats', 'skis'], doors: yes, winglets: yes },
 };
-/** May be left out altogether. */ const OPT = ['mates', 'scoop', 'canopy', 'classic', 'agile', 'low'];
+/** May be left out altogether. */ const OPT = ['mates', 'scoop', 'canopy', 'classic', 'agile', 'low', 'abreast'];
 /** The value if the hangar could have set it, otherwise nothing. */
 function clean(kind: Spec['kind'], k: string, v: unknown): unknown {
   if (k === 'livery') return typeof v === 'string' && Object.prototype.hasOwnProperty.call(LIVERIES, v) ? v : undefined; if (k === 'num') return Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? v : undefined;

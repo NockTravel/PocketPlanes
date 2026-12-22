@@ -69,6 +69,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 #room .fly{width:100%;min-height:52px;border-radius:8px;background:var(--hot);color:var(--hotink);font:400 21px/1 "Saira Stencil One",Impact,sans-serif;margin-top:4px}#room .fly:disabled{opacity:.45}
 #room .br{display:grid;grid-template-columns:repeat(5,auto);gap:5px}#room .br button{padding:0 4px;font-size:14.5px;justify-self:stretch}.tr{position:relative;display:grid;gap:26px;padding:4px 0}.tr svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.tr path{fill:none;stroke:rgba(245,241,228,.25);stroke-width:2}.tr path.on{stroke:#8ff0c4}.rw{display:flex;justify-content:center;gap:8px;position:relative}.nd{flex:0 1 150px;border-radius:8px;background:var(--panel);padding:7px 6px 8px;display:grid;gap:1px;align-content:center;min-height:58px;box-shadow:inset 0 0 0 1.5px var(--line)}.nd b{font-size:14.5px;line-height:1.15}.nd small{font-size:13.5px;color:#ffd257;font-weight:600}.nd.own{background:#1d6b53;box-shadow:none}.nd.own small{color:#bff5dc}.nd.shut b{color:var(--dim)}.nd.rdy{box-shadow:inset 0 0 0 2px #ffd257}.nd[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:1px}
 .pick{position:sticky;bottom:0;background:var(--panel);border-radius:10px;padding:12px 14px 14px;display:grid;gap:6px;box-shadow:0 -8px 24px rgba(4,18,18,.45)}.pick b{font-size:18px}.rec{display:grid;gap:1px;border-radius:8px;overflow:hidden}.rec div{display:flex;justify-content:space-between;gap:12px;background:var(--panel);padding:9px 14px}.rec span{color:var(--dim)}
+#menu{position:fixed;inset:0;z-index:60;display:grid;place-items:center;overflow:auto;padding:24px 16px;background:rgba(10,38,37,.84);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}#menu .mi{width:min(440px,100%);display:grid;gap:12px}#menu .mt{font:400 40px/1 "Saira Stencil One",Impact,sans-serif;text-align:center}#menu .ms{margin:0 0 8px;text-align:center;color:var(--dim)}#menu button{display:grid;gap:4px;text-align:left;background:var(--raise);border-radius:10px;padding:14px 18px;box-shadow:0 8px 24px rgba(8,24,24,.28);border-left:6px solid transparent}#menu button b{font:400 26px/1.05 "Saira Stencil One",Impact,sans-serif}#menu button span{font-size:15px;color:var(--dim)}#menu button[data-m=war]{border-left-color:var(--hot)}#menu button[aria-current=true]{outline:2px solid var(--ink);outline-offset:2px}@media (max-height:520px){#menu .mi{width:min(780px,100%);grid-template-columns:repeat(3,1fr);align-items:stretch}#menu .mt,#menu .ms{grid-column:1/-1}#menu .mt{font-size:30px}#menu .ms{margin:0 0 4px}#menu button{align-content:start}#menu button b{font-size:22px}}#bMenu{background:var(--panel);border-radius:8px;padding:0 14px;font-weight:600;min-height:40px;font-size:15px;box-shadow:0 8px 24px rgba(8,24,24,.28)}
 #wait{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:var(--panel);gap:12px;transition:opacity .4s}
 #wait b{font:400 34px/1 "Saira Stencil One",Impact,sans-serif}
 #wait i{display:block;width:220px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -78,7 +79,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 <main id="stage">
   <div id="top">
     <div id="left"><button id="plate" aria-expanded="false" aria-controls="fleet"><h1 id="pname">Pocket Planes</h1><span id="pblurb">Opening the hangar</span></button><div id="risks" aria-label="Risks" hidden></div></div>
-    <div id="right"><nav id="classes" class="classes" aria-label="Plane class"></nav><button id="bFly">Fly it</button><button id="bWar">Missions</button><b id="wallet" hidden></b></div>
+    <div id="right"><nav id="classes" class="classes" aria-label="Plane class"></nav><button id="bFly">Fly it</button><button id="bWar">Missions</button><button id="bMenu">Menu</button><b id="wallet" hidden></b></div>
   </div>
   <div id="note" role="status" hidden><span id="noteText"></span><button id="undo">Undo</button><button id="pay" hidden>Unlock</button></div>
   <svg id="pyl" aria-hidden="true"></svg>
@@ -170,6 +171,11 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
   <button id="pause" aria-label="Pause"></button>
   <div id="card" role="dialog" aria-label="Flight test"></div>
 </div>
+  <div id="menu" hidden><div class="mi"><b class="mt">Pocket Planes</b><p class="ms">Build it, fly it, win the war.</p>
+    <button data-m="war"><b>Campaign</b><span id="mWar">Earn credits, buy planes and parts, and push the front back. The war remembers what you did.</span></button>
+    <button data-m="jobs"><b>Missions</b><span>Any mission in any plane. Everything unlocked.</span></button>
+    <button data-m="free"><b>Sandbox</b><span>Build anything in the hangar, then fly where you like.</span></button>
+  </div></div>
   <div id="wait"><b>Pocket Planes</b><i></i><span id="waitText">Rolling out the fleet</span></div>
 </main>
 <style>

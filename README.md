@@ -6,6 +6,8 @@ TypeScript + Three.js + Vite. Every model is generated in code, so there are no 
     npm run dev      # local server
     npm run build    # writes the self-contained index.html at the repo root
 
+The first screen offers **Campaign** (career on: credits, the tech tree and the war), **Missions** (any mission in any plane, everything unlocked) and **Sandbox** (straight to the hangar, everything unlocked). The Menu button in the hangar brings it back, and a link with a plane in it skips it.
+
 `index.html` at the root is the built page that GitHub Pages serves. It also runs offline. Don't edit it by hand: change the source in `app/` and build.
 
 ## How the planes fit together
@@ -68,13 +70,15 @@ A preset marked `classic` keeps its own engine stage when Max level is on, so it
 
 Twin fins sit out on tail booms unless the engines are side by side. On warbirds they go on the ends of the tailplane. Swing wings pivot where both leading edges touch the same circle (`hinge()`), so they line up at every angle. A twin fuselage has one bubble, or one on each body with a RIO.
 
-Swing wings turn from 17° to 72° (`SWING` in `geo.ts`), like the F-111 and MiG-23. On jet and modern bodies with a low tailplane (single, twin or canted fins), the tailplane is shaped after the F-111, F-14 and MiG-23. It is a big all-moving surface with a long root reaching forward to just behind the glove, and its leading edge follows the wing's trailing edge when the wing is swept right back. It has short tips that hang out past the tail, and its trailing edge stays where it was (`swTE` and `spTE` in `modular.ts`). T-tails, cross tails, V-tails and warbirds keep their usual tailplane.
+Swing wings turn from 17° to 72° (`SWING` in `geo.ts`), like the F-111 and MiG-23. On jet and modern bodies with a low tailplane (single, twin or canted fins), the tailplane is shaped after the F-111, F-14 and MiG-23. It is a big all-moving surface whose leading edge runs parallel to the wing's trailing edge at full sweep, just behind it, so wing and tail read as one arrowhead. Its root reaches forward under the glove to get there. The trailing edge is nearly straight across, a touch behind the nozzles, with square tips (`swTE` and `spTE` in `modular.ts`). T-tails, cross tails, V-tails and warbirds keep their usual tailplane.
 
 **Stealth swing wing.** Stealth on a swing wing gives it stealth shoulders: one straight edge runs from the nose chine out to the glove tip, in line with the panel when it is swept. The glove's trailing edge is cut forward, and the panel loses its dog-tooth and gets a square-cut tip. It is still easier to see than a fixed stealth wing, because the pivots and gaps never fully hide: +5 to the radar signature swept, +16 spread. The flight model follows the wing as it moves, so a stealth swing-wing plane is noticed from further off while its wings are forward.
 
 Engines set apart leave a tunnel between them with two hardpoints in a row, front and back, like the F-14's Phoenix pallets.
 
-**Canards** sit just ahead of the wing's leading edge and a little above it, and their trailing edge clears it all the way out. If the wing reaches far forward, they move up beside the cockpit instead, but never onto the nose's taper. Fitting canards shortens the wing root extension on straked and cropped wings, and the chine on a swing wing, since canards do the extension's job. On a twin fuselage each body keeps only its outer canard and its outer V-tail fin.
+**Side-by-side seats.** With a RIO or WSO on a jet or modern body, the two can sit side by side under one wide canopy with a frame down the middle, like the F-111 and Su-34. The pilot sits on the left. The nose is broader and flatter. It is about 3% slower, rolls 5% slower, weighs a little more and shows up slightly more on radar. Your RIO also spots things behind you only out to 4,200 m instead of 5,000 m. It's on the Crew tab, and in a career it's a 250-credit tech after the second seat.
+
+**Canards** sit just ahead of the wing's leading edge and a little above it, and their trailing edge clears it all the way out. They never go further forward than just behind the cockpit. Where a long root extension or chine reaches past that, they sit on it, as on the Su-33 and J-20, and the wing keeps its shape. Their root follows the skin at their height, so they meet faceted stealth bodies as well as round ones. On a twin fuselage each body keeps only its outer canard and its outer V-tail fin.
 
 The tail skin wraps the nozzles exactly, and between a side-by-side pair it closes down to an edge. Stealth builds end in teeth round the nozzles. Weapons bay doors stay shut in the hangar except on the Weapons tab, or with View > Doors.
 

@@ -470,7 +470,7 @@ function pilot(at: V3, helmet: PalKey = 'helmet'): Pre {
   return new Pre().place(p, M(at));
 }
 
-export interface CockpitOpt { zc: number; width: number; height: number; seats: 1 | 2; style: 'bubble' | 'framed' | 'sleek'; tub: number; front?: number; back?: number; open?: boolean }
+export interface CockpitOpt { zc: number; width: number; height: number; seats: 1 | 2; style: 'bubble' | 'framed' | 'sleek'; tub: number; front?: number; back?: number; open?: boolean; /** two seats side by side under one wide canopy, pilot on the left (F-111, Su-34) */ abreast?: boolean }
 /** Sinks the tub into the body skin. Call before skinning. */
 export function carveTub(body: Loft, o: CockpitOpt) {
   const { zF, zR } = cockpitSpan(o);
@@ -482,19 +482,19 @@ export function carveTub(body: Loft, o: CockpitOpt) {
     p.y = Math.min(p.y, lerp(p.y, deck - o.tub - 0.05, clamp(d / 0.14)));
   };
 }
-export const cockpitSpan = (o: CockpitOpt) => ({ zF: o.zc + (o.front ?? 1.2), zR: o.zc - (o.back ?? (o.seats === 2 ? 2.5 : 1.35)) });
+export const cockpitSpan = (o: CockpitOpt) => ({ zF: o.zc + (o.front ?? 1.2), zR: o.zc - (o.back ?? (o.seats === 2 && !o.abreast ? 2.5 : 1.35)) });
 const footprint = (o: CockpitOpt, z: number) => {
   const { zF, zR } = cockpitSpan(o), u = clamp((zF - z) / (zF - zR));
   return o.width * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(u, 0.72))), 0.5);
 };
 export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
-  const { zF, zR } = cockpitSpan(o), L = zF - zR, glass = new Pre(), fixed = new Pre();
-  const pk = o.seats === 2 ? 0.36 : 0.46, pe = o.seats === 2 ? 0.68 : pk, base = new Map<number, number>();
+  const { zF, zR } = cockpitSpan(o), L = zF - zR, glass = new Pre(), fixed = new Pre(), tandem = o.seats === 2 && !o.abreast, xs = o.abreast ? o.width * 0.47 : 0; // xs: how far each seat sits off the middle
+  const pk = tandem ? 0.36 : 0.46, pe = tandem ? 0.68 : pk, base = new Map<number, number>();
   const sill = (z: number) => { const k = Math.round(z * 4000); if (!base.has(k)) base.set(k, body.skinY(z, footprint(o, z))); return base.get(k)!; };
   const H = (u: number) => o.height * (u < pk ? Math.pow(Math.sin((Math.PI / 2) * (u / pk)), o.style === 'framed' ? 0.8 : 0.95) : Math.pow(Math.cos((Math.PI / 2) * clamp((u - pe) / (1 - pe))), o.style === 'bubble' ? 0.75 : 1));
   const S = (u: number, b: number, q: V3) => {
     const z = zF - u * L, w = footprint(o, z), A = Math.PI * b, ex = o.style === 'framed' ? 0.8 : 0.9;
-    const top = body.skinY(z, 0), y0 = sill(z), h = top - y0 + H(u) * (o.seats === 2 ? 1 + 0.08 * smooth(0.3, 0.55, u) : 1);
+    const top = body.skinY(z, 0), y0 = sill(z), h = top - y0 + H(u) * (tandem ? 1 + 0.08 * smooth(0.3, 0.55, u) : 1);
     q.set(w * Math.sign(Math.cos(A)) * Math.pow(Math.abs(Math.cos(A)), ex), y0 + h * Math.pow(Math.sin(A), 0.86), z);
   };
   const us = range(0, 1, 36).map((t) => 0.5 - 0.5 * Math.cos(t * Math.PI)), bs = range(0, 1, 28);
@@ -504,7 +504,8 @@ export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
   rail(0, 0.05); rail(0.95, 1);
   if (o.style !== 'sleek') arc(0.27, 0.011);
   if (o.style === 'framed') { arc(0.42, 0.007); arc(0.57, 0.007); arc(0.72, 0.007); rail(0.485, 0.515); }
-  if (o.seats === 2) arc(0.56, 0.01);
+  if (tandem) arc(0.56, 0.01);
+  if (o.abreast) { rail(0.488, 0.512); if (o.style !== 'sleek') arc(0.62, 0.009); } // a frame down the middle between the two hatches
   // tub lining, crew, coaming, instruments
   fixed.s('tub', grid((z, v, q) => {
     const w = footprint(o, z) * 0.955, k = v * 2 - 1, top = body.at(z).y + body.at(z).t, d = clamp((1 - Math.abs(k)) / 0.2);
@@ -516,22 +517,24 @@ export function cockpit(body: Loft, o: CockpitOpt): { glass: Pre; fixed: Pre } {
   }, range(zF - 0.002, zR + 0.002, 70).map((z, i) => (i % 70 ? z : z)), range(0, 1, 7), { flip: sd < 0, uv: (_a, _b, p) => [p.z / 4, p.y / 4] }));
   const deck = (z: number) => body.at(z).y + body.at(z).t - o.tub;
   // seats drop until the helmet and headrest clear the glass, whatever the canopy
-  const roof = (z: number) => { const q = V(), u = (zF - z) / L; let y = 9; for (const b of [0.37, 0.5]) { S(u, b, q); y = Math.min(y, q.y); } return y; };
-  const seat = (z: number, lift: number, h: PalKey) => { const y = Math.min(deck(z) + lift, roof(z - 0.04) - 0.955, roof(z + 0.12) - 0.9, roof(z - 0.27) - 0.94); fixed.place(pilot(V(0, y, z), h), M()); return roof(z - 0.04) - y - 0.933; };
-  const room = [seat(o.zc - 0.12, 0.02, 'helmet')]; { const z = o.zc - 0.1; fixed.eye = V(0, Math.min(deck(z) + 0.02, roof(z) - 0.955) + 0.82, z); }
-  if (o.seats === 2) room.push(seat(o.zc - 1.3, 0.1, 'orange'));
+  const ex = o.style === 'framed' ? 0.8 : 0.9, bAt = (x: number) => { const c = Math.pow(clamp(Math.abs(x) / Math.max(o.width, 0.05), 0, 0.98), 1 / ex); return Math.acos(Math.sign(x) * c) / Math.PI; }; // where across the canopy a seat at x sits
+  const roof = (z: number, x = 0) => { const q = V(), u = (zF - z) / L; let y = 9; const b0 = x ? bAt(x) : 0.37; for (const b of x ? [b0 - 0.06, b0, b0 + 0.06] : [0.37, 0.5]) { S(u, b, q); y = Math.min(y, q.y); } return y; };
+  const seat = (z: number, lift: number, h: PalKey, x = 0) => { const y = Math.min(deck(z) + lift, roof(z - 0.04, x) - 0.955, roof(z + 0.12, x) - 0.9, roof(z - 0.27, x) - 0.94); fixed.place(pilot(V(x, y, z), h), M()); return roof(z - 0.04, x) - y - 0.933; };
+  const room = [seat(o.zc - 0.12, 0.02, 'helmet', xs)]; { const z = o.zc - 0.1; fixed.eye = V(xs, Math.min(deck(z) + 0.02, roof(z, xs) - 0.955) + 0.82, z); }
+  if (tandem) room.push(seat(o.zc - 1.3, 0.1, 'orange'));
+  if (o.abreast) room.push(seat(o.zc - 0.12, 0.02, 'orange', -xs));
   fixed.room = Math.min(...room);
   const dash = (z: number, lift: number) => {
     const y = deck(z) + lift, w = footprint(o, z);
     fixed.s('black', ...new Loft([{ z: z + 0.5, y, w: w * 0.6, t: 0.03, b: 0.14, n: 3 }, { z: z + 0.12, y, w: w * 0.84, t: 0.11, b: 0.28, n: 3.5 }, { z, y, w: w * 0.84, t: 0.11, b: 0.28, n: 3.5 }]).skin(range(z + 0.5, z, 5), { na: 24 }));
     fixed.s('dark', box(w * 1.6, 0.34, 0.02, V(0, y - 0.1, z + 0.005)));
-    for (const [x, yy] of [[-0.13, -0.06], [0.13, -0.06], [0, -0.17]]) fixed.s('screen', box(0.15, 0.1, 0.012, V(x, y + yy, z - 0.01)));
+    for (const c of o.abreast ? [xs, -xs] : [0]) for (const [x, yy] of [[-0.13, -0.06], [0.13, -0.06], [0, -0.17]]) fixed.s('screen', box(0.15, 0.1, 0.012, V(c + x, y + yy, z - 0.01)));
   };
   dash(o.zc + 0.5, 0.36);
-  if (o.seats === 2) dash(o.zc - 0.68, 0.42);
+  if (tandem) dash(o.zc - 0.68, 0.42);
   const hy = deck(o.zc + 0.55) + 0.56;
-  fixed.s('dark', box(0.13, 0.05, 0.2, V(0, hy - 0.07, o.zc + 0.58)));
-  glass.add('glass', box(0.15, 0.13, 0.004, V(0, hy + 0.02, o.zc + 0.55), [-0.5, 0, 0]));
+  fixed.s('dark', box(0.13, 0.05, 0.2, V(xs, hy - 0.07, o.zc + 0.58)));
+  glass.add('glass', box(0.15, 0.13, 0.004, V(xs, hy + 0.02, o.zc + 0.55), [-0.5, 0, 0]));
   return { glass, fixed };
 }
 

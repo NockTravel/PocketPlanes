@@ -22,7 +22,7 @@ export interface Modular {
   /** what hangs where. The five fields before this only describe presets; once read, this is the loadout */ pts?: Partial<Record<Slot, Load>>;
   armour: boolean; flares: boolean; jammer: boolean; turret: boolean;
   radar: 0 | 1 | 2 | 3; /** where it flies from */ ops: 'runway' | 'carrier' | 'vertical' | 'rough'; /** share of full internal fuel at take-off */ fuel: number; /** can take fuel from a tanker */ probe: boolean;
-  crew: 'solo' | 'two' | 'computer'; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; /** where a prop in the nose keeps its radiator */ scoop?: 'chin' | 'belly' | 'wings'; /** the glass, or a raised back that runs from behind the seat to the fin */ canopy?: 'framed' | 'bubble' | 'spine'; /** keeps the looks of its time when everything is upgraded */ classic?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
+  crew: 'solo' | 'two' | 'computer'; /** with a second seat: side by side under one wide canopy instead of one behind the other (F-111, Su-34) */ abreast?: boolean; /** who flies with you. Left out, it follows the crew: AI drones need someone or something to direct them */ mates?: Mate; /** holds together past the stall on vectored thrust */ agile?: boolean; /** stiffer wings and a radar that follows the ground, for going in low */ low?: boolean; /** where a prop in the nose keeps its radiator */ scoop?: 'chin' | 'belly' | 'wings'; /** the glass, or a raised back that runs from behind the seat to the fin */ canopy?: 'framed' | 'bubble' | 'spine'; /** keeps the looks of its time when everything is upgraded */ classic?: boolean; stealth: boolean; supercruise: boolean; smoke: boolean;
 }
 
 /** Parts that only some planes have: swivelling nozzles and lift doors, wing folds, hook and refuelling probe. */
@@ -50,7 +50,7 @@ export function normalise(a: Modular): Modular {
   if (!['carrier', 'vertical', 'rough'].includes(s.ops)) s.ops = 'runway';
   s.agile = !!s.agile; s.low = !!s.low && s.role !== 'aerobatic';
   s.mates = s.role === 'aerobatic' ? 'none' : s.mates ?? (s.body === 1 || s.crew === 'solo' ? 'wingman' : 'ai');
-  s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe;
+  s.fuel = [0.25, 0.5, 0.75].includes(s.fuel) ? s.fuel : 1; s.probe = !!s.probe; s.abreast = !!s.abreast && s.crew === 'two' && s.body > 1 && s.loc !== 'boom';
   if (!s.pts) s.pts = hang(s, [...(s.tanks ? [['tank', 1]] : []), ...(s.bomb === 'guided' ? [['pod', 1]] : []), ...(s.bomb !== 'none' ? [[s.bomb, s.bombs]] : []), ...(s.missile !== 'none' ? [[s.missile, s.missiles]] : []), ...(s.jammer ? [['jammer', 1]] : [])] as [StoreKey, number][]);
   const t = settle({ ...s, pts: clip(s, s.pts) }); t.pts = clip(t, t.pts); t.tanks = has(t.pts, 'tank'); t.jammer = has(t.pts, 'jammer');
   return t;
@@ -77,7 +77,7 @@ function tier(s: Modular): Tier {
 interface Frame { T: Tier; zN: number; zT: number; zc: number; body: Loft; k: number; /** warbird proportions */ wb: boolean; /** prop in the nose */ ne: boolean; fw: number; wz: number; wy: number; bw: number; radome: number; re: number; ex: [number, number][]; belly: (z: number) => number; r0: number; dw: number }
 
 function frame(s: Modular): Frame {
-  const T = tier(s), aero = s.role === 'aerobatic', wd = aero ? 0.9 : 1, f = s.stealth ? 1 : 0, sc = s.supercruise ? 1 : 0, two = s.crew === 'two', fx = 1 + 0.16 * f, { k, cs } = T;
+  const T = tier(s), aero = s.role === 'aerobatic', wd = aero ? 0.9 : 1, f = s.stealth ? 1 : 0, sc = s.supercruise ? 1 : 0, two = s.crew === 'two', ab = s.abreast ? 1 : 0, /* side by side: a broad, flatter nose */ fx = 1 + 0.16 * f, { k, cs } = T;
   const twin = s.loc === 'tail2', stack = s.loc === 'stack', ne = s.engine === 'prop' && (s.loc === 'nose' || s.loc === 'pushpull'), inT = s.loc === 'tail1' || twin || stack, push = s.engine === 'prop' && (s.loc === 'tail1' || s.loc === 'pushpull'), jetT = inT && !push;
   const zc = T.zc[s.seat], zT = (inT || push ? T.zT : T.zShut) - sc * 0.6 * k + (s.fins === 'none' ? (push ? 0.8 : 1.9) : s.fins === 'tailless' ? 0.6 : 0) * k, intake = s.intake === 'nose' && inT && !ne;
   { // Set the wing back. With a tailplane it stops just ahead of it; with no tailplane it runs back to the end of the body, and the body itself is shorter.
@@ -102,12 +102,12 @@ function frame(s: Modular): Frame {
     st.push({ z: zN, w: T.A[1] * 0.88, t: T.A[1] * 0.88, y: -0.05 }, { z: zN - 0.6 * k, w: T.A[1] * 1.01, t: T.A[1], y: -0.04 });
   } else {
     const p = s.body < 3 || aero ? 1.5 : 1.85;
-    for (const q of [0, 0.03, 0.1, 0.22, 0.4, 0.62, 0.82, 1]) { const r = rr * Math.max(0.03, 1 - (1 - q) ** p); st.push({ z: zN - q * rl, y: s.body === 1 ? -0.06 : -0.13, w: r * fx * (1 + 0.1 * f), t: r * (1 - 0.12 * f), f: f * 0.9, n: 2 }); }
+    for (const q of [0, 0.03, 0.1, 0.22, 0.4, 0.62, 0.82, 1]) { const r = rr * Math.max(0.03, 1 - (1 - q) ** p); st.push({ z: zN - q * rl, y: s.body === 1 ? -0.06 : -0.13, w: r * fx * (1 + 0.1 * f) * (1 + 0.42 * ab * Math.min(1, q * 1.6)), t: r * (1 - 0.12 * f) * (1 - 0.05 * ab), f: f * 0.9, n: ab ? 2.3 : 2 }); }
   }
   const put = (q: Sta) => { if (st[st.length - 1].z - q.z > 0.28) st.push(q); }, area = 1 - 0.13 * sc, slim = inT || ne ? 1 : 0.94, tw = cs * wd;
-  put({ z: Math.min(T.A[0], zN - rl - 0.5 * k), w: T.A[1] * fx, t: T.A[2], b: T.A[3], f: f * 0.9, n: T.A[4] });
-  put({ z: T.B[0], w: (twin ? 0.76 * tw : T.B[1]) * fx, t: T.B[2], b: T.B[3], f: f * 0.9, n: T.B[4] });
-  const cw = (twin ? 1.05 * tw : T.C[1]) * fx * area * slim;
+  put({ z: Math.min(T.A[0], zN - rl - 0.5 * k), w: T.A[1] * fx * (1 + 0.55 * ab), t: T.A[2], b: T.A[3], f: f * 0.9, n: T.A[4] + 0.4 * ab });
+  put({ z: T.B[0], w: (twin ? 0.76 * tw : T.B[1]) * fx * (1 + 0.38 * ab), t: T.B[2], b: T.B[3], f: f * 0.9, n: T.B[4] + 0.3 * ab });
+  const cw = (twin ? 1.05 * tw : T.C[1]) * fx * area * slim * (1 + 0.1 * ab);
   put({ z: T.C[0], w: cw, t: T.C[2], b: T.C[3], f: f * 0.8, n: twin ? 2.9 : T.C[4], tr: twin ? 0.06 : 0 });
   let dw = T.D[1];
   if (twin) { dw = 1.2 * tw * fx * (0.5 + apart / 2); put({ z: T.D[0], w: dw, t: 0.62 * tw, b: 0.62 * tw, f: f * 0.5, n: 3.1, tr: apart > 1 ? 0.4 : 0.2 }); put({ z: zT, w: 1.04 * tw * apart, t: 0.55 * tw, b: 0.55 * tw, n: 3.2, tr: apart > 1 ? 0.62 : 0.36 }); }
@@ -132,12 +132,12 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
   const k = F.T.kp, y = F.wy, x0 = F.bw * 0.55, b = F.bw, z = F.wz;
   const P = (x: number, zz: number, ch: number, th: number, dy = 0): WSta => ({ x, y: y + dy, z: z + zz * k, ch: ch * k, th: th * k });
   const ail = { u0: 0.66, u1: 0.94, c: 0.76, name: 'aileron' }, flap = { u0: 0.26, u1: 0.63, c: 0.76, name: 'flap' };
-  const aero = s.role === 'aerobatic', old = F.wb, cn = s.canards && !old ? 1 : 0, rx = [1.35, 0.75, 0][s.body - 1] + cn * 1.7; // shorter root extensions on shorter bodies, and much shorter with canards: they do the extension's job, and sit where it would
+  const aero = s.role === 'aerobatic', old = F.wb, rx = [1.35, 0.75, 0][s.body - 1]; // shorter root extensions on shorter bodies
   switch (s.wing) {
     case 'straight': { const sp = b + (old ? 5.9 : 4.7) * k * (aero ? 0.86 : 1), dh = old ? 0.34 : 0.16; return { st: [P(x0, -0.6, 2.35, 0.32), P(b, -0.6, 2.3, 0.3), P(sp, -0.95, 1.3, 0.13, dh)], round: old && !aero ? 0.92 : 0.35, ur: old && !aero ? 0.8 : 0.96, camber: 0.012, cuts: [flap, ail] }; }
     case 'ellipse': { const sp = b + 4.95 * k / 0.79, c0 = 2.85 * k, st: WSta[] = [{ x: x0, y, z: z - 0.1 * k, ch: c0, th: 0.36 * k }]; for (const t of [0.06, 0.18, 0.32, 0.46, 0.58, 0.69, 0.78, 0.86, 0.92, 0.965, 0.99, 1]) { const ch = Math.max(0.16, c0 * Math.sqrt(Math.max(0, 1 - t ** 2.15))), x = lerp(b, sp, t); st.push({ x, y: y + 0.4 * t, z: z - 0.1 * k - (c0 - ch) * 0.3, ch, th: (0.36 - 0.25 * t) * k * Math.min(1, 0.35 + ch / (c0 * 0.5)) }); } return { st, round: 0, ur: 0.9995, camber: 0.014, cuts: [{ u0: 0.14, u1: 0.46, c: 0.78, name: 'flap' }, { u0: 0.5, u1: 0.86, c: 0.76, name: 'aileron' }] }; }
     case 'taper': { const sp = b + 5.0 * k / (old ? 0.79 : 1); return { st: [P(x0, 0.0, 2.95, 0.34), P(b, -0.1, 2.85, 0.33), P(b + 0.75 * k, -0.42, 2.5, 0.3), P(sp, -0.95, 1.2, 0.12, 0.34)], round: 0.08, ur: 0.985, camber: 0.01, cuts: [{ u0: 0.2, u1: 0.55, c: 0.77, name: 'flap' }, { u0: 0.57, u1: 0.94, c: 0.77, name: 'aileron' }] }; }
-    case 'strake': { const q = Math.min(2, (rx + cn * 0.6) * 0.9); return { st: [P(x0, 3.0 - q, 7.1 - q, 0.1), P(b, 2.75 - q, 6.8 - q, 0.11), P(b + 0.2 * k, 2.1 - q * 0.8, 6.1 - q * 0.8, 0.12), P(b + 0.38 * k, 1.3 - q * 0.55, 5.25 - q * 0.55, 0.15), P(b + 0.52 * k, 0.55 - q * 0.3, 4.45 - q * 0.3, 0.19), P(b + 0.68 * k, 0.0, 3.85, 0.23), P(b + 3.8 * k, -2.55, 1.05, 0.06, -0.05)], round: 0.06, ur: 0.985, camber: 0.004, cuts: [{ u0: 0.27, u1: 0.63, c: 0.78, name: 'flap' }, { u0: 0.65, u1: 0.95, c: 0.76, name: 'aileron' }] }; }
+    case 'strake': { const q = rx * 0.9; return { st: [P(x0, 3.0 - q, 7.1 - q, 0.1), P(b, 2.75 - q, 6.8 - q, 0.11), P(b + 0.2 * k, 2.1 - q * 0.8, 6.1 - q * 0.8, 0.12), P(b + 0.38 * k, 1.3 - q * 0.55, 5.25 - q * 0.55, 0.15), P(b + 0.52 * k, 0.55 - q * 0.3, 4.45 - q * 0.3, 0.19), P(b + 0.68 * k, 0.0, 3.85, 0.23), P(b + 3.8 * k, -2.55, 1.05, 0.06, -0.05)], round: 0.06, ur: 0.985, camber: 0.004, cuts: [{ u0: 0.27, u1: 0.63, c: 0.78, name: 'flap' }, { u0: 0.65, u1: 0.95, c: 0.76, name: 'aileron' }] }; }
     case 'biplane': { const sp = b + 3.95 * k * (aero ? 0.94 : 1); return { st: [P(x0, -0.75, 1.6, 0.2), P(b, -0.75, 1.6, 0.19), P(sp, -0.75, 1.5, 0.15, 0.16)], round: 0.95, ur: 0.82, camber: 0.02, cuts: [{ ...ail, u0: 0.5, u1: 0.86 }] }; }
     case 'swept': return { st: [P(x0, 0.6, 3.9, 0.36), P(b, 0.35, 3.7, 0.34), P(b + 4.5 * k, -3.35, 1.35, 0.1, -0.1)], round: 0.25, ur: 0.97, camber: 0.004, cuts: [flap, ail] };
     case 'delta': return { st: [P(x0, 1.2, 7.0, 0.36), P(b, 0.75, 6.6, 0.34), P(b + 3.75 * k, -5.0, 0.55, 0.035, -0.06)], round: 0.1, ur: 0.985, camber: 0, cuts: [{ u0: 0.22, u1: 0.55, c: 0.87, name: 'flap' }, { u0: 0.57, u1: 0.9, c: 0.72, name: 'aileron' }] };
@@ -158,8 +158,7 @@ function planform(s: Modular, F: Frame): { st: WSta[]; round: number; ur: number
     }
     default: if (s.body === 3) { // modern swing wing: a chine grows out of the nose into a broad glove whose edge lines up with the panel when it is swept right back
       const { body } = F, H = hinge(true, F.k), sh = b + H.edge.x, zs = z + H.edge.z, m = H.m, zb = zs + (sh - b) * m, zf = F.zc + 1.1 * k, te = z - 4.75 * k, st: WSta[] = [], at = (x: number, le: number, t: number, th: number): WSta => ({ x, y, z: le, ch: le - t, th }), zj = zb - 0.25 * k;
-      const z1 = cn && !s.stealth ? lerp(zf, zj, 0.5) : zf; // with canards the chine starts behind them
-      for (let i = 0; i < 7; i++) { const t = i / 7, zz = lerp(z1, zj, t), x = body.at(zz).w + 0.03 + 0.3 * k * t * t; if (!st.length || x > st[st.length - 1].x + 0.02) st.push(at(x, zz, te, (0.07 + 0.2 * t) * k)); }
+      for (let i = 0; i < 7; i++) { const t = i / 7, zz = lerp(zf, zj, t), x = body.at(zz).w + 0.03 + 0.3 * k * t * t; if (!st.length || x > st[st.length - 1].x + 0.02) st.push(at(x, zz, te, (0.07 + 0.2 * t) * k)); }
       const xj = b + (zb - zj) / m; while (st.length && st[st.length - 1].x > xj - 0.03) st.pop();
       if (s.stealth) { // stealth shoulders: one straight edge from the nose chine out to the glove tip, in line with the panel when it is swept, and a trailing edge cut forward to match the swept panel's
         const line = (x: number) => zs + (sh - x) * m, back = (x: number, le: number) => Math.min(te + Math.max(0, x - b) * 0.95, le - 0.95 * k); let z0 = zj, x0 = xj; for (let i = 0; i < 40; i++) { const zz = zj + i * 0.15, x = sh - (zz - zs) / m; if (x <= body.at(zz).w + 0.04) break; z0 = zz; x0 = x; }
@@ -182,7 +181,7 @@ export function buildModular(spec: Modular, kit: Kit): Aircraft {
   const noseIn = tailJet && s.intake === 'nose', R = rect, apart = s.loc === 'apart' && s.engine !== 'prop', /** middle of each engine duct when they are set apart */ ax = F.bw * 0.96 + F.re * 1.02, ay = F.wy - F.re - 0.14 * k, az = F.zT + 1.5 * k;
 
   // ------------------------------------------------------------ crew station first: it shapes the body
-  const co: CockpitOpt = { zc, ...F.T.can, seats: two ? 2 : 1, style: s.stealth ? 'sleek' : s.canopy === 'framed' || (F.wb && !aero && s.canopy !== 'bubble') ? 'framed' : 'bubble', back: two ? 2.5 : F.T.can.back };
+  const co: CockpitOpt = { zc, ...F.T.can, seats: two ? 2 : 1, style: s.stealth ? 'sleek' : s.canopy === 'framed' || (F.wb && !aero && s.canopy !== 'bubble') ? 'framed' : 'bubble', back: s.abreast ? F.T.can.back * 1.12 : two ? 2.5 : F.T.can.back, abreast: s.abreast, width: F.T.can.width * (s.abreast ? 1.8 : 1) };
   carveTub(body, co);
   const c1 = zc + co.front! + 0.1, c2 = zc - co.back! - 0.12, c3 = F.T.c3;
   const nFwd = mk('Nose section', 'body', V(0, 0, 1.7)), nCk = mk('Cockpit section', 'body', V(0, 0, 0.8)), nMid = mk('Centre section', 'body', V()), nAft = mk('Tail section', 'body', V(0, 0, -1.1));
@@ -480,13 +479,13 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
   }
   if (hasT && s.fins !== 'vtail') for (const sd of [1, -1] as const) {
     const high = (s.fins === 'ttail' || s.fins === 'cross') && finTop, x0 = high ? 0 : apart ? ax + F.re * 0.72 + 0.3 * K : shelf ? body.at(tz - 1).w + 0.3 * K : body.at(tz - 1.4 * K).w * 0.7, sp = (old ? 1.75 : 2.15) * K, c0 = (old ? 1.15 : 1.9) * K, sw0 = old ? 0.2 * K : 1.35 * K, y = high ? finTop!.y : s.loc === 'tail2' ? -0.02 : old ? 0.12 : -0.05, z0 = high ? finTop!.z + c0 * 0.45 : tz - (old ? 0.45 : 1.0) * K;
-    // Behind a swing wing (F-111, F-14, MiG-23): a big all-moving tailplane with a long root reaching forward to just behind the glove, its leading edge swept to follow the
-    // wing's trailing edge when it is swept right back, a short tip, and the tips hanging out behind the tail. The root's trailing edge stays where it was.
-    let z = z0, sw = sw0, ch0 = c0, ch1 = c0 * (old ? 0.6 : 0.42), span = sp;
+    // Behind a swing wing (F-111, F-14): a big all-moving tailplane. Its leading edge runs parallel to the wing's trailing edge at full sweep, just behind it, so swept they
+    // read as one arrowhead; the root reaches forward under the glove to get there. The trailing edge is nearly straight across, a touch behind the nozzles, with square tips.
+    let z = z0, sw = sw0, ch0 = c0, ch1 = c0 * (old ? 0.6 : 0.42), span = sp, z1: number | null = null;
     if (s.wing === 'swing' && !old && !high && swTE.length > 4 && (s.fins === 'single' || s.fins === 'twin' || s.fins === 'canted')) {
-      const a = swTE[1], e = swTE[4], m = clamp((a.z - e.z) / (e.x - a.x), 0.95, 1.2), g0 = pf.st[0], glove = g0.z - g0.ch, back = z0 - c0; span = sp * 1.08;
-      let le = Math.min(glove - 0.28 * K, back + c0 * 1.75); for (const p of spTE) if (p.x > x0 - 0.2 && p.x < x0 + 0.3 + span + 0.4) le = Math.min(le, p.z - 0.2 * K + (p.x - x0) * m); // clear of the spread wing too
-      z = Math.max(le, back + c0 * 1.2); ch0 = z - back; sw = (0.3 + span) * m; ch1 = ch0 * 0.3;
+      const a = swTE[1], e = swTE[4], m = clamp((a.z - e.z) / (e.x - a.x), 1.0, 1.5), line = (x: number) => a.z - (x - a.x) * m, back = z0 - c0 - 0.15 * K; span = sp * 1.08;
+      let le = line(x0) - 0.14 * K; for (const p of spTE) if (p.x > x0 - 0.2 && p.x < x0 + 0.3 + span + 0.4) le = Math.min(le, p.z - 0.2 * K + (p.x - x0) * m); // clear of the spread wing too
+      z = clamp(le, back + c0 * 1.2, back + c0 * 2.3); ch0 = z - back; sw = (0.3 + span) * m; z1 = Math.min(back - 0.14 * (0.3 + span), z - sw - ch0 * 0.25); ch1 = z - sw - z1;
     }
     const w = new Wing([{ x: x0, y, z, ch: ch0, th: 0.12 * K }, { x: x0 + (high ? 0 : 0.3) + span, y, z: z - sw, ch: ch1, th: 0.05 * K }], sd, fr), n = mk('Stabiliser ' + (sd > 0 ? 'L' : 'R'), 'aero', V(sd * 1.5, high ? 1.6 : 0.1, -1.4), old ? V() : w.mid(0, 0.55));
     stab = { y, z, ch: ch0, th: 0.11 * K };
@@ -494,10 +493,11 @@ n.add('decal', lf.decal(zi - 0.35, 0.5, -0.005, 0.25, sd, R('intake')));
     else { n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'stab', side: sd }); if (!high && !shelf && !apart) nAft.s('dark', tube(0.14, 0.03, -0.03, 18).applyMatrix4(M(V(sd * body.at(z - ch0 * 0.55).w * 0.995, y, z - ch0 * 0.55), [0, Math.PI / 2, 0]))); }
   }
   if (s.canards) for (const sd of [1, -1] as const) {
-    // A jet's canards sit just ahead of the wing's leading edge (or its root extension) and a little above it, close-coupled. If the wing reaches far forward they move up beside the cockpit instead (long-coupled), never past the nose's taper. Its trailing edge clears the wing's leading edge all the way out.
+    // A jet's canards sit just ahead of the wing's leading edge (or its root extension) and a little above it, close-coupled. A long root extension or chine doesn't push them past the cockpit: there they sit on it, the way the Su-33's and J-20's do. Its trailing edge clears the wing's leading edge all the way out.
     const le = (x: number) => { const st = pf.st; let i = 0; while (i < st.length - 2 && st[i + 1].x < x) i++; const a = st[i], b = st[i + 1]; return lerp(a.z, b.z, clamp((x - a.x) / (b.x - a.x || 1))); };
-    const lite = F.wb || F.ne, clear = Math.max(...[0, 0.25, 0.5, 0.75, 1].map((f) => le(F.bw * 0.85 + 1.45 * K * f) + (0.3 + 1.35 + 0.2 * f) * K)), z = lite ? (F.wb ? 2.0 : 1.9) : Math.min(clear, F.zN - (s.radar >= 2 ? 3.0 : 2.5) * K), q = body.at(z - 0.6 * K);
-    const cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < F.T.zi + 0.4 ? body.at(z).w + 0.5 * F.T.cs : body.at(z).w * 0.8, y = lite ? 0.18 : clamp(F.wy + 0.4 * K, 0.3, q.y + q.t * 0.55);
+    const lite = F.wb || F.ne, clear = Math.max(...[0, 0.25, 0.5, 0.75, 1].map((f) => le(F.bw * 0.85 + 1.45 * K * f) + (0.3 + 1.35 + 0.2 * f) * K)), z = lite ? (F.wb ? 2.0 : 1.9) : Math.min(clear, F.zN - (s.radar >= 2 ? 3.0 : 2.5) * K, F.zc + 1.2 * K), q = body.at(z - 0.6 * K);
+    const zs = [z - 0.15 * K, z - 0.7 * K, z - 1.2 * K], top = Math.min(...zs.map((zz) => body.skinY(zz, 0))), y = lite ? 0.18 : Math.min(clamp(F.wy + 0.4 * K, 0.3, q.y + q.t * 0.55), top - 0.14), side = (zz: number) => { const o = V(), p = V(); body.raw(zz, 0.25, p); if (p.y <= y) return 0.05; for (let i = 1; i <= 60; i++) { body.raw(zz, (1.25 - i / 120) % 1, o); if (o.y <= y) { const t = clamp((p.y - y) / Math.max(1e-4, p.y - o.y)); return Math.abs(lerp(p.x, o.x, t)); } p.copy(o); } return body.at(zz).w; }; // the skin's half-width at the canard's height, faceted or round
+    const cheek = tailJet && s.intake === 'cheek', x0 = cheek && z < F.T.zi + 0.4 ? body.at(z).w + 0.5 * F.T.cs : Math.min(...zs.map(side)) - 0.03;
     const w = new Wing([{ x: x0, y, z, ch: 1.35 * K, th: 0.1 }, { x: x0 + 1.45 * K, y: y + 0.12, z: z - 1.05 * K, ch: 0.5 * K, th: 0.04 }], sd, { round: 0.2, ur: 0.95 }), n = mk('Canard ' + sd, 'aero', V(sd * 1.5, 0.3, 1.0), w.mid(0, 0.5)); n.outer = sd;
     n.add('paint', w.slab(0, 1, 0, 1)); controls.push({ node: n, axis: V(1, 0, 0), kind: 'canard', side: sd });
   }
