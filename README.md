@@ -217,7 +217,7 @@ Stock planes never change. The first time you change one, your version is saved 
 | Throttle | Slider on the right, stays where you leave it | W and S |
 | Guns | Hold Guns | Space |
 | Pick a target, next target (needs a flight computer or RIO) | Pick target, Next target | E |
-| Wingmen: call or attack, change weapon | Round blue button, the pill beside it | R, C |
+| Wingmen: call or attack, change orders | Round blue button, the pill beside it | R, C |
 | Cockpit view | Cockpit | V |
 | Radar screen mode: map, air, ground | Tap the radar screen (cockpit view) | M |
 | Radar off or on | Hold the radar screen, or the pause card | O |
@@ -384,7 +384,9 @@ Pick who flies with you on the Special tab.
 | Aim | Rarely misses | Misses about four in ten |
 | Attack | One target | Up to three targets at once |
 
-They have their own button: it calls them in, then sends them at your target or the nearest one. The small button beside it picks missiles or bombs. AI wingmen need a flight computer or a second seat. Anyone they go after breaks off from chasing you. Code: `wing.ts`.
+They have their own button: it calls them in, then sends them at your target or the nearest one. The small button beside it gives their orders: **Hunt air** (the default) and **Hunt ground** send them after the nearest enemy of that kind by themselves, spread over several targets and never more than about 6 nm from you; **Hunt both** (a fleet) puts the fighters on planes and the drones on the ground; **Stay close** keeps them beside you until you send them at your target. AI wingmen need a flight computer or a second seat.
+
+Enemy fighters fight back. One that a wingman is chasing, or that simply finds one close by, may turn on it instead of you, and comes back for you later. A wingman with a fighter on its tail breaks hard; a good pilot breaks earlier and longer than a drone, but neither always gets away. Gunfire wears them down and they can be shot out of the sky (a wingman 70, a drone 40). Enemies break when a missile is coming, and the better their pilot, the more often a wingman's missile misses. Code: `wing.ts`.
 
 ### Dropping bombs
 
