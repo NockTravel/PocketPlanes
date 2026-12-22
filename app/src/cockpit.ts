@@ -50,7 +50,7 @@ export class Cockpit {
     const brk = $('brake'), hold = (v: boolean) => (e: Event) => { e.preventDefault(); this.brk = v; brk.classList.toggle('on', v); };
     brk.addEventListener('pointerdown', (e) => { try { brk.setPointerCapture(e.pointerId); } catch { /* scripted pointers */ } hold(true)(e); }, s); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) brk.addEventListener(k, hold(false), s);
     $('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.fire(); }, s);
-    $('swap').addEventListener('click', () => this.f.swap(), s); $('wing').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.friends.press(); }, s); $('warm').addEventListener('click', () => this.f.friends.swap(), s); $('next').addEventListener('click', () => this.f.pickTarget(), s);
+    $('swap').addEventListener('click', () => this.f.swap(), s); $('mfd').addEventListener('click', () => this.f.mfdNext(), s); $('wing').addEventListener('pointerdown', (e) => { e.preventDefault(); this.f.friends.press(); }, s); $('warm').addEventListener('click', () => this.f.friends.swap(), s); $('next').addEventListener('click', () => this.f.pickTarget(), s);
     $('wheels').addEventListener('click', () => this.gear(), s);
     $('pause').addEventListener('click', () => this.card(true), s); $('eyes').addEventListener('click', () => this.look(), s); $('hover').addEventListener('click', () => { this.f.toggleHover(); this.rebase = true; }, s); $('act').addEventListener('click', () => this.act(), s);
     $('card').addEventListener('click', (e) => this.choose((e.target as HTMLElement).closest('button')), s);
@@ -135,7 +135,7 @@ export class Cockpit {
   frame(dt: number) {
     const f = this.f, el = this.view.renderer.domElement, w = el.clientWidth || 1, h = el.clientHeight || 1; this.frames += this.menu ? 0 : 1;
     if (!this.menu) { this.read(dt); f.update(dt); this.buttons(); if (f.sim.end || f.sortie?.result) { this.ended += dt; if (this.ended > (f.sim.end ? 1.6 : 0.7)) this.card(true); } }
-    f.draw(w, h); this.hud(w, h); const B = f.panel, key = B ? [B.x, B.y, B.w, B.h].map(Math.round).join() : ''; if (key !== this.spot) { this.spot = key; if (B) for (const k of ['x', 'y', 'w', 'h'] as const) $('fly').style.setProperty('--b' + k, `${Math.round(B[k])}px`); }
+    f.draw(w, h); this.hud(w, h); const B = f.panel, key = B ? [B.x, B.y, B.w, B.h, B.map.x, B.map.y, B.map.w, B.radar].map((v) => Math.round(+v)).join() : ''; if (key !== this.spot) { this.spot = key; $('mfd').hidden = !B?.radar; if (B) for (const k of ['x', 'y', 'w', 'h'] as const) { $('fly').style.setProperty('--b' + k, `${Math.round(B[k])}px`); $('fly').style.setProperty('--m' + k, `${Math.round(B.map[k])}px`); } }
     // keep it smooth: drop resolution a notch when frames run long
     this.slow = this.slow * 0.95 + (dt > 0.024 ? 0.05 : 0); if (!this.menu && this.slow > 0.85 && this.cut < 2 && this.frames > 90) { this.cut++; this.frames = 2; this.pr = Math.max(0.85, this.pr * 0.78); this.view.renderer.setPixelRatio(this.pr); this.slow = 0; }
   }

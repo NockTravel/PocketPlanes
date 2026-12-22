@@ -400,6 +400,8 @@ Turns are about 45% tighter than the wings alone would manage below the speed of
 
 Smooth steering: the stick picks a turn and a climb, and the plane banks and pulls to match without going past its safe g. A touch of rudder starts the turn while the wings are still rolling. Let go and the wings level: a climb carries on while there is speed for it, a dive pulls out, and with the wheels down it holds the approach path.
 
+The radar screen in the cockpit has three modes. Tap it to step round them: **A-A** shows only aircraft, with a line for where each tracked one is heading. **A-G** shows the ground, with SAM rings, sites found earlier (dim), and radars drawn as diamonds; with an anti-radar missile picked it reads **ARM**, rings the radars and dims everything else. **MAP** is north up and scales itself to take in home and the job: bases (H is home), sites found, the job markers, friends, the tanker and your own arrow. Picking a weapon switches the screen to suit (air-to-air missiles to A-A, bombs and air-to-ground missiles to A-G). Planes with no radar keep the compass.
+
 The cockpit view has two small mirrors (`mirrors.ts`). Anyone behind you is ringed in them. Full control, on the pause card, makes the stick roll and pull directly.
 
 In a hover the throttle's middle band holds height, and the stick turns and moves forward or back.

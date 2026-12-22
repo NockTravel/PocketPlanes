@@ -40,7 +40,7 @@ function plan(ac: Aircraft, tint: [number, number, number]): Plan {
   return { cv: make(...tint), red: make(255, 80, 60), k, zm };
 }
 /** Short names for a small screen. */ const CODE: Partial<Record<StoreKey, string>> = { heat: 'HEAT', radar: 'RADAR', long: 'LONG', iron: 'BOMB', guided: 'LASER', glide: 'GLIDE', arm: 'ANTI-RAD', ship: 'ANTI-SHIP', torp: 'TORP', rockets: 'ROCKET', tank: 'TANK', campod: 'CAMERA', camera: 'CAMERA', buoy: 'BUOY', crate: 'CRATE' };
-const RANGES = [2, 4, 8, 12].map((v) => v * 1852);
+const RANGES = [2, 4, 8, 12].map((v) => v * 1852), MAPS = [5, 10, 20, 40].map((v) => v * 1852);
 
 export class Cab {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(60, 1, 0.05, 6); private o: Office;
@@ -67,14 +67,14 @@ export class Cab {
     // sight glass
     if (o.sight !== 'none') { const k = { ring: 1, lens: 2, hud: 3 }[o.sight], gl = new THREE.MeshBasicMaterial({ color: k === 1 ? 0xd8e6d8 : 0xbdf0cf, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }); this.junk.push(gl); const w = [0, 0.075, 0.14, o.level > 2 ? 0.25 : 0.19][k], h = [0, 0.085, 0.14, 0.17][k], y = k === 1 ? -0.015 : 0.0, pane = new THREE.Mesh(keep(new THREE.PlaneGeometry(w, h)), gl); pane.position.set(0, y, -0.56); pane.rotation.x = -0.3; this.dash.add(pane); for (const s of [1, -1]) { const b = new THREE.Mesh(keep(new THREE.BoxGeometry(0.0035, h + 0.05, 0.007)), metal); b.position.set((s * w) / 2, y - 0.025, -0.565); b.rotation.x = -0.3; this.dash.add(b); } const base = new THREE.Mesh(keep(new THREE.BoxGeometry(w * 0.55, 0.03, 0.06)), hood); base.position.set(0, -0.15, -0.58); this.dash.add(base); if (k === 1) { const ring = new THREE.Mesh(keep(new THREE.TorusGeometry(0.02, 0.0012, 6, 28)), metal); ring.position.set(0, y + 0.02, -0.57); this.dash.add(ring); } }
   }
-  /** css px of the stores display, so a tap on it can change weapon */ rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** css px of the stores display, so a tap on it can change weapon */ rect = { x: 0, y: 0, w: 0, h: 0 }; /** and of the radar screen, so a tap changes what it shows */ mapRect = { x: 0, y: 0, w: 0, h: 0 }; private was = '';
   /** Size the picture for this screen. Upright phones get the map and stores left of the fire buttons, wide ones in the middle. */
   fit(main: THREE.PerspectiveCamera, w: number, h: number) {
     const tall = w < h, c = this.cam, F = this.face; c.fov = tall ? 62 : 54; c.aspect = w / h; c.setViewOffset(w, h, main.view?.offsetX ?? 0, main.view?.offsetY ?? 0, w, h); c.updateProjectionMatrix();
     const half = Math.tan((c.fov * Math.PI) / 360) * 0.5, px = (2 * half) / h; this.dash.position.y = tall ? 0.012 : 0.04; this.bow.scale.x = tall ? clamp((half * c.aspect) / 0.27, 0.62, 1) : 1;
     const size = tall ? Math.min(w * 0.315, 128) : Math.min(h * 0.275, 124), k = (size * px) / 0.15, gap = this.o.level === 4 ? 2 : 9, y = tall ? -0.184 - size * px * 0.5 - (this.o.frame === 'wide' ? 0.014 : 0) : (size / 2 + 5 - h * 0.53) * px - this.dash.position.y, at = (cx: number) => (cx - w / 2) * px, xs = tall ? [6 + size * 1.5 + gap, 6 + size / 2, 6 + size + gap / 2] : [w / 2 - (size + gap) / 2, w / 2 + (size + gap) / 2, w / 2 - size * 2 - gap * 1.6];
     ([F.map, F.arms, F.dial] as const).forEach((q, i) => { q.mesh.scale.setScalar(k); q.mesh.position.set(at(xs[i]), i === 2 && tall ? y - (size * 0.75 + 7) * px : y, -0.5); }); if (this.band) { this.band.position.set((F.map.mesh.position.x + F.arms.mesh.position.x) / 2, y, -0.503); this.band.scale.set((size * 2 + gap + 10) * px, (size + 10) * px, 1); }
-    this.font = Math.max(26, (13.2 * 256) / size); const v = new THREE.Vector3(F.arms.mesh.position.x, y + this.dash.position.y, -0.5).project(c); this.rect = { x: ((v.x + 1) / 2) * w - size / 2, y: ((1 - v.y) / 2) * h - size / 2, w: size, h: size };
+    this.font = Math.max(26, (13.2 * 256) / size); const box = (m: THREE.Mesh) => { const v = new THREE.Vector3(m.position.x, y + this.dash.position.y, -0.5).project(c); return { x: ((v.x + 1) / 2) * w - size / 2, y: ((1 - v.y) / 2) * h - size / 2, w: size, h: size }; }; this.rect = box(F.arms.mesh); this.mapRect = box(F.map.mesh);
   }
   /** How far down the screen the panel starts, 0 to 1. */ edge() { return (1 - new THREE.Vector3(0, -0.15 + this.dash.position.y, -0.5).project(this.cam).y) / 2; }
   /** Does it have a head-up display to draw climb bars on? */ get glass() { return this.o.sight === 'hud'; }
@@ -90,27 +90,58 @@ export class Cab {
   private clear(c: CanvasRenderingContext2D, round: boolean) { c.clearRect(0, 0, 256, 256); c.save(); c.beginPath(); if (round) c.arc(128, 128, 124, 0, 7); else c.roundRect(3, 3, 250, 250, this.o.level === 4 ? 4 : 10); c.clip(); c.fillStyle = round ? '#07170e' : this.o.level > 2 ? '#06121a' : '#050b0c'; c.fillRect(0, 0, 256, 256); }
 
   private radar(f: Flight) {
-    const { c, t } = this.face.map, L = this.o.level, A = f.aware, rnd = A.round, pic = L < 2, N = 256, far = f.seen.filter((q) => q.d < A.range)[Math.min(3, f.seen.length - 1)]?.d ?? A.range, scale = RANGES.find((v) => v >= Math.min(A.range, far * 1.25)) ?? RANGES[3], cx = N / 2, cy = rnd || !A.radar ? N / 2 : N - 34, R = rnd ? 112 : 196, s = f.sim, F = this.font, dim = L > 2 ? 'rgba(127,212,255,.4)' : 'rgba(143,240,168,.32)';
-    this.clear(c, pic); const hdg = (((-s.heading * 180) / Math.PI) % 360 + 360) % 360; c.strokeStyle = dim; c.fillStyle = L > 2 ? BLUE : GREEN; c.lineWidth = 2; this.type(c); c.textAlign = 'center';
+    const { c, t } = this.face.map, L = this.o.level, A = f.aware, N = 256, s = f.sim, F = this.font, mode = A.radar ? f.mfd : 'map';
+    if (mode + L !== this.was) { this.was = mode + L; this.gt = 0; }
+    const hdg = (((-s.heading * 180) / Math.PI) % 360 + 360) % 360;
+    if (!A.radar) { this.clear(c, L < 2); c.lineWidth = 2; this.type(c); c.textAlign = 'center'; }
     if (!A.radar) { // a compass until there's a radar to look at
       const ink = L < 1 ? INK : GREEN; if (L < 1) { c.fillStyle = '#12161a'; c.fillRect(0, 0, N, N); } c.strokeStyle = c.fillStyle = ink; c.lineWidth = 3;
       for (let d = 0; d < 360; d += 10) { const a = ((d - hdg) * Math.PI) / 180, x = Math.sin(a), y = -Math.cos(a), l = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[d], len = l ? 18 : d % 30 ? 7 : 13; c.beginPath(); c.moveTo(128 + x * 114, 128 + y * 114); c.lineTo(128 + x * (114 - len), 128 + y * (114 - len)); c.stroke(); if (l) c.fillText(l, 128 + x * 76, 128 + y * 76 + F * 0.35); }
       this.home(c, f, 128, 128, 92); c.fillStyle = L < 1 ? '#ff7d33' : GREEN; c.beginPath(); c.moveTo(128, 96); c.lineTo(138, 142); c.lineTo(128, 136); c.lineTo(118, 142); c.fill(); c.fillStyle = ink; c.fillText(String(Math.round(hdg) % 360).padStart(3, '0'), 128, 150 + F * 0.8); c.restore(); t.needsUpdate = true; return;
     }
-    if (L > 2) this.chart(c, f, cx, cy, scale / R); // colour sets draw the ground and the coast underneath
+    if (mode === 'map') { this.moving(f); return; }
+    // the radar: air contacts only, or the ground with its radars picked out for an anti-radar missile
+    const air = mode === 'air', rnd = A.round, pic = L < 2, arm = !air && f.types[f.pick]?.key === 'arm', list = f.seen.filter((m) => (m.t.kind === 'air') === air);
+    const far = list.filter((q) => q.d < A.range)[Math.min(3, list.length - 1)]?.d ?? A.range, scale = RANGES.find((v) => v >= Math.min(A.range, far * 1.25)) ?? RANGES[3], cx = N / 2, cy = rnd ? N / 2 : N - 34, R = rnd ? 112 : 196, dim = L > 2 ? 'rgba(127,212,255,.4)' : 'rgba(143,240,168,.32)';
+    this.clear(c, pic); c.strokeStyle = dim; c.lineWidth = 2; this.type(c); c.textAlign = 'center';
+    if (L > 2 && !air) this.chart(c, f, cx, cy, scale / R, s.heading); // colour sets draw the ground and the coast under the ground picture
     c.strokeStyle = dim; for (const k of [0.5, 1]) { c.beginPath(); c.arc(cx, cy, R * k, rnd ? 0 : -Math.PI / 2 - A.cone, rnd ? 7 : -Math.PI / 2 + A.cone); c.stroke(); }
     if (rnd) { if (L < 3) { c.beginPath(); c.moveTo(cx - R, cy); c.lineTo(cx + R, cy); c.moveTo(cx, cy - R); c.lineTo(cx, cy + R); c.stroke(); } } else for (const q of [-1, 1]) { c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.sin(A.cone) * R * q, cy - Math.cos(A.cone) * R); c.stroke(); }
     if (L < 3) { const w = rnd ? f.time * 2.4 : Math.sin(f.time * 2.2) * A.cone; c.strokeStyle = 'rgba(143,240,168,.5)'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.sin(w) * R, cy - Math.cos(w) * R); c.stroke(); }
-    const at = (p: THREE.Vector3) => { const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz), a = s.heading - Math.atan2(dx, dz); return { x: cx + Math.sin(a) * (d / scale) * R, y: cy - Math.cos(a) * (d / scale) * R, d, a: Math.atan2(Math.sin(a), Math.cos(a)) }; };
-    if (L > 2) for (const q of f.war.sites) if (q.found && q.sam && q.dead <= 0) { const p = at(q.pos); if (p.d > scale + q.sam.range) continue; c.beginPath(); c.arc(p.x, p.y, (q.sam.range / scale) * R, 0, 7); c.fillStyle = 'rgba(255,75,51,.16)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.7)'; c.stroke(); }
-    for (const m of f.seen) { const q = at(m.t.pos); if (q.d > scale || (!rnd && Math.abs(q.a) > A.cone)) continue; const lock = f.lock.t === m.t, air = m.t.kind === 'air'; c.fillStyle = c.strokeStyle = pic ? GREEN : lock || m.t.job ? RED : air ? AMBER : L > 2 ? '#ffd257' : GREEN; c.lineWidth = 3; c.beginPath(); if (air) { if (m.rank < A.tracks) { const h = s.heading - Math.atan2(m.t.vel.x, m.t.vel.z); c.moveTo(q.x, q.y); c.lineTo(q.x + Math.sin(h) * 18, q.y - Math.cos(h) * 18); c.stroke(); } c.beginPath(); c.arc(q.x, q.y, pic ? 7 : 6, 0, 7); c.fill(); } else c.fillRect(q.x - 4, q.y - 4, 8, 8); if (lock) { c.beginPath(); c.arc(q.x, q.y, 14, 0, 7); c.stroke(); } }
-    c.strokeStyle = BLUE; c.lineWidth = 3; if (L > 1) for (const m of f.friends.list) { const q = at(m.pos); if (q.d < scale) { c.beginPath(); c.arc(q.x, q.y, 5, 0, 7); c.stroke(); } } if (f.tanker) { const q = at(f.tanker.pos); if (q.d < scale) c.strokeRect(q.x - 7, q.y - 7, 14, 14); }
-    if (rnd) this.home(c, f, cx, cy, R); c.fillStyle = L > 2 ? INK : GREEN; c.textAlign = 'left'; this.type(c, F * 0.95); c.fillText(`${scale / 1852}`, pic ? 34 : 12, pic ? 74 : F + 4); if (!pic) { c.textAlign = 'right'; c.fillText(String(Math.round(hdg) % 360).padStart(3, '0'), 244, F + 4); } if (rnd) { c.fillStyle = L > 2 ? INK : GREEN; c.beginPath(); c.moveTo(cx, cy - 10); c.lineTo(cx + 7, cy + 8); c.lineTo(cx, cy + 4); c.lineTo(cx - 7, cy + 8); c.fill(); }
+    const at = (p: THREE.Vector3) => { const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz), a = s.heading - Math.atan2(dx, dz); return { x: cx + Math.sin(a) * (d / scale) * R, y: cy - Math.cos(a) * (d / scale) * R, d, a: Math.atan2(Math.sin(a), Math.cos(a)) }; }, off = (q: { d: number; a: number }) => q.d > scale || (!rnd && Math.abs(q.a) > A.cone);
+    if (!air && L > 2) for (const q of f.war.sites) if (q.found && q.sam && q.dead <= 0) { const p = at(q.pos); if (p.d > scale + q.sam.range) continue; c.beginPath(); c.arc(p.x, p.y, (q.sam.range / scale) * R, 0, 7); c.fillStyle = arm ? 'rgba(255,75,51,.24)' : 'rgba(255,75,51,.16)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.7)'; c.stroke(); }
+    // ground sites found earlier but out of sight just now, dim
+    if (!air && L > 1) for (const q of f.war.sites) if (q.found && q.dead <= 0 && !list.some((m) => m.t === q)) { const p = at(q.pos); if (off(p)) continue; c.strokeStyle = 'rgba(245,241,228,.45)'; c.lineWidth = 2; c.strokeRect(p.x - 4, p.y - 4, 8, 8); }
+    for (const m of list) { const q = at(m.t.pos); if (off(q)) continue; const lock = f.lock.t === m.t, plane = m.t.kind === 'air', emit = !plane && m.t.emit, faint = arm && !emit; c.fillStyle = c.strokeStyle = pic ? GREEN : lock || m.t.job ? RED : plane ? AMBER : faint ? 'rgba(255,210,87,.45)' : emit && arm ? RED : L > 2 ? '#ffd257' : GREEN; c.lineWidth = 3; c.beginPath();
+      if (plane) { if (m.rank < A.tracks) { const h = s.heading - Math.atan2(m.t.vel.x, m.t.vel.z), len = 10 + Math.min(16, m.t.vel.length() / 18); c.moveTo(q.x, q.y); c.lineTo(q.x + Math.sin(h) * len, q.y - Math.cos(h) * len); c.stroke(); } c.beginPath(); c.arc(q.x, q.y, pic ? 7 : 6, 0, 7); c.fill(); }
+      else if (emit) { c.moveTo(q.x, q.y - 8); c.lineTo(q.x + 8, q.y); c.lineTo(q.x, q.y + 8); c.lineTo(q.x - 8, q.y); c.closePath(); c.stroke(); if (arm) { const k = (f.time * 1.6 + m.t.seed) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.arc(q.x, q.y, 9 + k * 12, 0, 7); c.stroke(); c.globalAlpha = 1; } }
+      else c.fillRect(q.x - 4, q.y - 4, 8, 8);
+      if (lock) { c.beginPath(); c.arc(q.x, q.y, 14, 0, 7); c.stroke(); } }
+    c.strokeStyle = BLUE; c.lineWidth = 3; if (L > 1) for (const m of f.friends.list) { const q = at(m.pos); if (q.d < scale) { c.beginPath(); c.arc(q.x, q.y, 5, 0, 7); c.stroke(); } } if (air && f.tanker) { const q = at(f.tanker.pos); if (q.d < scale) c.strokeRect(q.x - 7, q.y - 7, 14, 14); }
+    if (rnd) this.home(c, f, cx, cy, R); c.fillStyle = L > 2 ? INK : GREEN; c.textAlign = 'left'; this.type(c, F * 0.95); c.fillText(`${scale / 1852}`, pic ? 34 : 12, pic ? 74 : F + 4); if (!pic) { c.textAlign = 'right'; c.fillText(String(Math.round(hdg) % 360).padStart(3, '0'), 244, F + 4); }
+    c.textAlign = 'left'; c.fillStyle = air ? (L > 2 ? AMBER : GREEN) : arm ? RED : L > 2 ? '#ffd257' : GREEN; c.fillText(air ? 'A-A' : arm ? 'ARM' : 'A-G', pic ? 34 : 12, pic ? 200 : 244);
+    if (rnd) { c.fillStyle = L > 2 ? INK : GREEN; c.beginPath(); c.moveTo(cx, cy - 10); c.lineTo(cx + 7, cy + 8); c.lineTo(cx, cy + 4); c.lineTo(cx - 7, cy + 8); c.fill(); }
     c.restore(); t.needsUpdate = true;
   }
-  /** Land and sea under the radar picture, nose up. */
-  private chart(c: CanvasRenderingContext2D, f: Flight, cx: number, cy: number, m: number) {
-    const s = f.sim, n = 32, g = (this.ground ??= Object.assign(document.createElement('canvas'), { width: n, height: n })), span = 300 * m; if ((this.gt -= 0.135) < 0) { this.gt = 0.4; const q = g.getContext('2d')!, im = q.createImageData(n, n), sn = Math.sin(s.heading), cs = Math.cos(s.heading); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const rt = ((i + 0.5) / n - 0.5) * span, up = (0.5 - (j + 0.5) / n) * span, x = s.pos.x + sn * up - cs * rt, z = s.pos.z + cs * up + sn * rt, y = height(x, z), k = clamp(y / 420); im.data.set(y < 0 ? [9, 44, 66, 255] : [22 + k * 66, 46 + k * 36, 30 + k * 22, 255], (j * n + i) * 4); } q.putImageData(im, 0, 0); }
+  /** North up: the bases, sites already found, the job, friends and the tanker, scaled to take in the way home. */
+  private moving(f: Flight) {
+    const { c, t } = this.face.map, L = this.o.level, s = f.sim, F = this.font, cx = 128, cy = 128, R = 112, pic = L < 2, col = L > 2, marks = f.sortie?.marks ?? [], d = (p: THREE.Vector3) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z);
+    const need = Math.max(d(f.home), ...marks.map((m) => d(m.p))) * 1.15, scale = MAPS.find((v) => v >= need) ?? MAPS[MAPS.length - 1], k = R / scale;
+    this.clear(c, pic); if (col) this.chart(c, f, cx, cy, scale / R, 0); else { c.strokeStyle = 'rgba(143,240,168,.18)'; c.lineWidth = 1.5; for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(cx + i * 50, 8); c.lineTo(cx + i * 50, 248); c.moveTo(8, cy + i * 50); c.lineTo(248, cy + i * 50); c.stroke(); } }
+    const at = (p: THREE.Vector3) => ({ x: cx - (p.x - s.pos.x) * k, y: cy - (p.z - s.pos.z) * k, d: d(p) }), ink = col ? INK : GREEN; this.type(c, F * 0.8); c.textAlign = 'center';
+    c.strokeStyle = col ? 'rgba(127,212,255,.4)' : 'rgba(143,240,168,.32)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.stroke();
+    for (const q of f.war.sites) if (q.found && q.dead <= 0) { const p = at(q.pos); if (p.d > scale * 1.1) continue; if (q.sam && col) { c.beginPath(); c.arc(p.x, p.y, q.sam.range * k, 0, 7); c.fillStyle = 'rgba(255,75,51,.14)'; c.fill(); c.strokeStyle = 'rgba(255,110,80,.6)'; c.lineWidth = 1.5; c.stroke(); } c.fillStyle = col ? (q.sam ? RED : '#ffd257') : GREEN; c.beginPath(); c.moveTo(p.x, p.y - 6); c.lineTo(p.x + 6, p.y + 5); c.lineTo(p.x - 6, p.y + 5); c.fill(); }
+    for (const b of f.fields()) { const p = at(b.p); if (p.d > scale * 1.1) continue; const me = b.p.distanceTo(f.home) < 400; c.strokeStyle = c.fillStyle = col ? BLUE : GREEN; c.lineWidth = 3; c.strokeRect(p.x - 6, p.y - 6, 12, 12); if (me) { c.fillStyle = ink; c.fillText('H', p.x, p.y - 10); } }
+    for (const m of marks) { const p = at(m.p); const e = Math.min(1, (R - 8) / Math.max(1, Math.hypot(p.x - cx, p.y - cy))), x = cx + (p.x - cx) * e, y = cy + (p.y - cy) * e; c.strokeStyle = col ? m.col : GREEN; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x + 9, y); c.lineTo(x, y + 9); c.lineTo(x - 9, y); c.closePath(); c.stroke(); }
+    for (const m of f.seen) if (m.t.kind === 'air') { const p = at(m.t.pos); if (p.d > scale) continue; c.fillStyle = col ? (m.t.job ? RED : AMBER) : GREEN; c.beginPath(); c.arc(p.x, p.y, 5, 0, 7); c.fill(); }
+    c.strokeStyle = col ? BLUE : GREEN; c.lineWidth = 3; for (const m of f.friends.list) { const p = at(m.pos); if (p.d < scale) { c.beginPath(); c.arc(p.x, p.y, 5, 0, 7); c.stroke(); } } if (f.tanker) { const p = at(f.tanker.pos); if (p.d < scale) c.strokeRect(p.x - 7, p.y - 7, 14, 14); }
+    c.save(); c.translate(cx, cy); c.rotate(-s.heading); c.fillStyle = col ? INK : GREEN; c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 4); c.lineTo(-8, 9); c.fill(); c.restore();
+    c.fillStyle = ink; this.type(c, F * 0.95); c.textAlign = 'left'; c.fillText(`${Math.round(scale / 1852)}`, pic ? 34 : 12, pic ? 74 : F + 4); c.textAlign = 'right'; if (!pic) c.fillText('N\u2191', 244, F + 4); c.textAlign = 'left'; c.fillText('MAP', pic ? 34 : 12, pic ? 200 : 244);
+    c.restore(); t.needsUpdate = true;
+  }
+  /** Land and sea under the radar picture, turned so `rot` is up. */
+  private chart(c: CanvasRenderingContext2D, f: Flight, cx: number, cy: number, m: number, rot: number) {
+    const s = f.sim, n = 32, g = (this.ground ??= Object.assign(document.createElement('canvas'), { width: n, height: n })), span = 300 * m; if ((this.gt -= 0.135) < 0) { this.gt = 0.4; const q = g.getContext('2d')!, im = q.createImageData(n, n), sn = Math.sin(rot), cs = Math.cos(rot); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const rt = ((i + 0.5) / n - 0.5) * span, up = (0.5 - (j + 0.5) / n) * span, x = s.pos.x + sn * up - cs * rt, z = s.pos.z + cs * up + sn * rt, y = height(x, z), k = clamp(y / 420); im.data.set(y < 0 ? [9, 44, 66, 255] : [22 + k * 66, 46 + k * 36, 30 + k * 22, 255], (j * n + i) * 4); } q.putImageData(im, 0, 0); }
     c.imageSmoothingEnabled = true; c.drawImage(g, cx - 150, cy - 150, 300, 300);
   }
   private home(c: CanvasRenderingContext2D, f: Flight, cx: number, cy: number, R: number) { const h = f.home, s = f.sim, a = s.heading - Math.atan2(h.x - s.pos.x, h.z - s.pos.z); c.strokeStyle = '#8ff0c4'; c.lineWidth = 4; c.beginPath(); c.moveTo(cx + Math.sin(a) * (R - 16), cy - Math.cos(a) * (R - 16)); c.lineTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); c.stroke(); }
